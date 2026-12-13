@@ -2,8 +2,10 @@ A made-up job of 20 steps, each taking a fraction of a second on a seeded runner
 which the page starts, follows to the end, cancels, or sets to fail at a chosen step. The server
 holds one job per session, so a reload, a second tab or a dropped connection finds the job where
 it is. Starting a job answers with the panel of the running job, and that panel holds the element
-that opens the job's event stream; each message replaces the panel, until the job ends and the
-last panel, which has no such element, closes it. Datastar opens the stream with
+that opens the job's event stream. Each message replaces the panel until the job ends; then the
+server ends the stream, and the finished panel has no such element. Datastar does not reopen a
+stream the server has ended; htmx would, but the finished panel removes the element, and htmx closes
+a connection whose element leaves the page. Datastar opens the stream with
 `data-init="@get(…)"` and morphs each `datastar-patch-elements` event into the panel; htmx opens it
 with `hx-sse:connect` and morphs each message into the panel (`hx-swap="outerMorph"`), or, in its
 poll mode, asks for the panel every second while the job runs. Kill streams drops the streams
@@ -17,8 +19,9 @@ ends once the job has finished. The stream belongs to a GET because a library re
 stream by sending the same request again. Sent again, a POST that starts work would start a second
 job, or find the first one running and say so, and the progress would stop. A GET only watches, so
 it can be sent any number of times, by a retry, a reload or a second tab. Datastar's own
-[progress bar](https://data-star.dev/examples/progress_bar) example has the same shape: its
-progress element opens a GET stream with `data-init`, and its finished panel holds no stream.
+[progress bar](https://data-star.dev/examples/progress_bar) example opens its stream the same way,
+from its progress element with `data-init="@get(…)"`; there, though, the GET itself drives the
+progress, with no separate start.
 
 The element that opens the stream has an id, `job-progress`, in both libraries, so each morph
 matches it to itself on every patch of the panel and leaves its attributes as they are. An
@@ -81,3 +84,150 @@ on, a reconnect sends the same request again: here, a POST that starts a job. Th
 streamed response that resumes another way, so htmx uses the same start-then-watch shape.
 
 ## Findings
+
+Observed in the lab in headless Brave over HTTP/2, with latency at 0 ms. Statements read from
+source rather than seen say so and cite the file and line. Within one run the three columns ran
+the same seeded job, so their timings match; jobs in different runs take different times.
+
+### Where the state lived
+
+- **Server, every column:** one job per session in the column's own runner. The state panel showed
+  `null` before the first job, then the job: id, steps, steps done, the step it fails at, status,
+  log and start time. Three seconds into a run all three showed job-2 at step 7.
+- **Browser, ds-sdk and ds-raw:** one signal, `failAt`, bound to the select; the signals panel
+  showed `{"failAt": 0}` throughout. Datastar sends every signal with each request: `GET /watch`
+  carried `datastar={"failAt":0}` in its query, URL-encoded, and `POST /start` carried
+  `{"failAt":0}` as its body, 12 B.
+- **Browser, htmx:** the URL, `/x/longjob/htmx/` or `/x/longjob/htmx/?mode=poll`, and the form's
+  `fail_at` whenever the start form was on the page; while a job ran the panel showed "no form
+  values". `POST /start` carried `fail_at=0`, 9 B, and `GET /watch` carried nothing.
+
+### Requests and bytes for one run
+
+Reset, then Start in the three panes at once, until all three showed the finished job.
+
+- **Stream mode, gzip off, a job of 7.4 s:**
+  - ds-sdk: `POST /start` 374 B (one event) and `GET /watch` 11,811 B (21 events): 2 requests,
+    12,185 B.
+  - ds-raw: 373 B and 11,790 B: 2 requests, 12,163 B.
+  - htmx: `POST /start` 487 B (`text/html`) and `GET /watch` 14,335 B (21 events): 2 requests,
+    14,822 B.
+  - The page load before it was 1,054 B, 1,054 B and 1,158 B; with it the totals read
+    "3 req · 12.9 KB", "12.9 KB" and "15.6 KB".
+- **Stream mode, gzip on, a job of 7.5 s, bytes sent:** ds-sdk 246 B and 953 B, 1,199 B; ds-raw
+  245 B and 957 B, 1,202 B; htmx 275 B and 1,050 B, 1,325 B. The totals read
+  "3 req · 1.7 KB (12.9 KB raw)", "1.7 KB (12.9 KB raw)" and "1.8 KB (15.6 KB raw)".
+- **htmx poll mode** (the Datastar panes streamed alongside, with the numbers above):
+  - gzip off, a job of 8.1 s: `POST /start` 495 B and 8 `GET /progress` of 600 B to 1,121 B, one a
+    second: 9 requests, 6,384 B.
+  - gzip on, a job of 8.6 s: `POST /start` and 9 polls: 10 requests, 3,243 B sent (6,934 B before
+    compression). Each poll's answer is compressed on its own, 301 B to 405 B.
+  - Switching to poll mode loads the page again (`GET /?mode=poll`), so the totals read
+    "12 req · 4.2 KB (9.0 KB raw)" and "11 req · 8.5 KB".
+  - The finished job showed at the next poll: in the 8.6 s run, 9,085 ms after Start, against
+    8,559 ms in the streaming panes; in the 8.1 s run a poll came just after the end, and the
+    finished job showed 3 ms after it did in the streaming panes.
+
+### Bytes per event
+
+The htmx stream sends no envelope: the target and swap sit on the `hx-sse:connect` element, so a
+message is `data: `, the panel and the blank line, 8 B around the HTML. Datastar's framing is the
+dashboard's, 48 B (ds-raw) and 49 B (ds-sdk) with `elements `. Yet htmx's events were larger: 683 B
+on average, against 561 B (ds-raw) and 562 B (ds-sdk), gzip off. The difference is in the panel's
+HTML. At step 5 the running panel was 456 B in Datastar and 618 B in htmx:
+
+- 112 B: the Stream/Poll switch, which only the htmx panel has, since only the htmx column has two
+  modes;
+- 25 B: the progress element's `hx-sse:connect`, `hx-target` and `hx-swap`, against Datastar's
+  `data-init="@get(…)"`;
+- 25 B: the Cancel button's `hx-post`, `hx-target` and `hx-swap`, against
+  `data-on:click="@post(…)"`.
+
+templ escapes each `'` quoting a URL in a Datastar expression as `&#39;`, 16 B in a running panel,
+counted in the two 25 B figures. Without the switch an htmx running-panel event would be 514 B,
+against 504 B for ds-raw. The finished panel differed by 145 B: the switch, and a start `<form>`
+with `hx-post`, `hx-target` and `hx-swap`, against Datastar's `div` and `data-on:click`. With gzip
+on, an event cost 44.9 B (ds-sdk), 45.1 B (ds-raw) and 49.5 B (htmx) on average, 23 B to 282 B
+each; the first, which the compressor has nothing earlier to refer back to, is the largest.
+
+Read from source: Datastar also patches an answer of type `text/html` (`fetch.ts:610-622`), so
+`POST /start` could answer with plain HTML, as htmx's does; both Datastar columns answer with a
+stream of one event.
+
+### Line counts
+
+From the source panel, and the same in the two independent counts described in the dashboard's
+notes; no file here has a `/*` inside a string.
+
+- **ds-sdk:** 132 lines (`ds/views.templ` 60, `dssdk/handlers.go` 72), nothing shared in the
+  repository; datastar-go's package holds 995 lines of code outside the panel.
+- **ds-raw:** 151 lines (`ds/views.templ` 60, `dsraw/handlers.go` 91) + 193 shared
+  (`internal/dsraw` 82, `internal/sse` 111). Of the shared lines this example uses 71 of
+  `internal/dsraw` (all but `PatchSignals`) and the 57 of `internal/sse` that write events. Its
+  handler is 19 lines longer than ds-sdk's: it renders each panel to a string before sending it,
+  and answers 500 when a stream cannot start.
+- **htmx:** 202 lines (`hx/handlers.go` 113, `hx/views.templ` 89) + 111 shared (`internal/sse`). Its
+  extra lines carry the poll mode: the `/progress` route, the mode in every route and the switch.
+
+### Kill streams
+
+- **Mid-job, at step 5:** "killed 3 open requests", and every `/watch` failed with
+  `net::ERR_HTTP2_PROTOCOL_ERROR`. htmx opened a new `/watch` 539 ms later, ds-sdk and ds-raw
+  1,035 ms later. The first patch of each new stream brought the pane to the current step: 300 ms
+  after the last reconnect all three showed step 10. All three ran to "succeeded", with 2 `/watch`
+  requests each.
+- **Twice in one job:** ds-sdk and ds-raw reconnected after 1,030 ms, then 2,028 ms; htmx after
+  535 ms, then 591 ms. Datastar's wait doubles within one `@get`, and each running panel makes a new
+  one, so each job starts again at 1 s (Configuration).
+- **htmx in poll mode:** "killed 2 open requests", the two Datastar streams, which came back after
+  1,054 ms; htmx's polls went on, one a second.
+- **Console:** the browser's `Failed to load resource: net::ERR_HTTP2_PROTOCOL_ERROR` for each
+  stream, and htmx's `htmx:sse:error: network error` once per kill; Datastar logged nothing of its
+  own.
+
+### Hidden page
+
+Simulated as in the dashboard's notes: each pane's `document.hidden` and `visibilityState`
+overridden and a `visibilitychange` event dispatched, since headless Brave stays `visible`.
+
+- **Hidden at step 3 for 2.5 s:** all three closed `/watch` 4 ms after the hide and made no request
+  while hidden, and each pane stayed at step 3. On show ds-sdk and ds-raw opened `/watch` 2 ms
+  later and showed step 11, the current step, within 150 ms; htmx opened it 621 ms later and showed
+  step 12 within 750 ms.
+- **Hidden from step 3 until the job had finished, 9.5 s:** on show ds-sdk and ds-raw opened
+  `/watch` 2 ms later and htmx 636 ms later. Each got the finished panel and its stream ended; no
+  request followed in the next 3 s.
+
+htmx's `pauseOnBackground` acts here as in the dashboard: it ends the request on hide and
+reconnects about half a second after the show.
+
+### Poll mode: Start again
+
+After a job had finished in poll mode, "Start again" started a new one. While it ran, the panel's
+root carried `hx-get`, `hx-trigger="every 1s"` and `hx-swap` again, and 8 polls followed, 1 s
+apart. Once the job had finished the root carried none of them, and no request followed in 4 s.
+
+### The SDK against the standard library
+
+As in the dashboard's notes, read from source in datastar-go v1.2.2: `Connection: keep-alive` on
+HTTP/1 only (absent here on HTTP/2), and a mutex that one writer per stream never contends
+(`dssdk/handlers.go:67-91`). For this example:
+
+- `datastar.NewSSE` panics when its first flush fails, on `POST /start` and `GET /watch`
+  (`dssdk/handlers.go:55`, `:73`); ds-raw answers 500 on both (`dsraw/handlers.go:55-59`,
+  `:81-85`), and htmx on `/watch` (`hx/handlers.go:93-97`).
+- `POST /start` reads the signals from the request body with no cap on its size, in both columns
+  (`dssdk/handlers.go:39` through `datastar/signals.go:104-113`; `dsraw/handlers.go:39` through
+  `internal/dsraw/dsraw.go:37-42`).
+- Neither handles a `\r` in the HTML; the panels here hold none.
+
+### What was awkward
+
+- Both libraries resume a dropped stream by sending its request again, so in neither can the POST
+  that starts the job be the stream; both start with a POST and watch with a GET (Configuration).
+- The browser lists the htmx pane's last `/watch` of a job as `net::ERR_ABORTED` (3 of the 4 runs
+  checked) because the morph removes the connecting element as the server ends the stream; it is
+  cosmetic, and the wire panel records the stream's clean end with all its bytes.
+- Poll mode shows each change up to a second late and makes a request a second while the job runs;
+  Kill streams does not reach it, since it holds nothing open.
+- No column keeps a workaround.

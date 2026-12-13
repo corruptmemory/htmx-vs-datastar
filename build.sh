@@ -16,6 +16,9 @@ DATASTAR_DIR="$VENDOR_DIR/datastar"
 NORMALIZE_VERSION="3.0.1"
 NORMALIZE_BASE="https://cdn.jsdelivr.net/npm/modern-normalize@${NORMALIZE_VERSION}"
 CERT_DIR="$ROOT_DIR/certs"
+SMOKE_LISTEN="127.0.0.1:8444"
+SMOKE_BROWSER="/usr/bin/brave-origin"
+SMOKE_WAIT=3 # seconds each comparison page runs before it is checked
 
 function usage() {
   cat <<'EOF'
@@ -34,12 +37,15 @@ Options:
   -r, --run [ARGS] Run the app; everything after --run goes to it, so it must be last
   -t, --test [ARGS] Run go test; everything after --test goes to it (default ./...), so it must be last
   -R, --race       Run all tests with the race detector (needs a C toolchain)
+  -s, --smoke      Build, serve on 127.0.0.1:8444 and open every comparison page in
+                   headless Brave with playwright-cli; fail on a console error or an
+                   empty wire panel
   -c, --clean      Remove build artifacts
 
 Flags only record what to do. The steps then run once each in one fixed
 order, whatever order the flags are given in: clean, refresh, certs,
-generate, test, race, build, then --develop or --run (one of them; they do not return).
-A step switches on what it needs: --develop builds first, and a build,
+generate, test, race, build, smoke, then --develop or --run (one of them; they do not return).
+A step switches on what it needs: --develop and --smoke build first, and a build,
 test or run with no generated templates generates first.
 
 Examples:
@@ -47,15 +53,18 @@ Examples:
   ./build.sh --generate --build
   ./build.sh --run
   ./build.sh --test -run 'TestX' ./cmd/app/
+  ./build.sh --smoke
 EOF
 }
 
 function check_available() {
-  local name="$1"
-  if ! command -v "$name" >/dev/null 2>&1; then
-    echo "ERROR: required program missing: $name"
-    exit 1
-  fi
+  local name
+  for name in "$@"; do
+    if ! command -v "$name" >/dev/null 2>&1; then
+      echo "ERROR: required program missing: $name"
+      exit 1
+    fi
+  done
 }
 
 function has_generated_templates() {
@@ -194,12 +203,138 @@ function run_certs() {
   (cd "$ROOT_DIR" && mkcert -cert-file certs/lab.pem -key-file certs/lab-key.pem localhost 127.0.0.1 ::1)
 }
 
+# check_smoke is the smoke test's preflight: the programs, browser and certificate it needs.
+# A certificate that --certs is about to make is not checked.
+function check_smoke() {
+  check_available playwright-cli mkcert curl
+  if [[ ! -x "$SMOKE_BROWSER" ]]; then
+    echo "ERROR: browser missing: $SMOKE_BROWSER"
+    exit 1
+  fi
+  if [[ "$DO_CERTS" != "true" && ( ! -f "$CERT_DIR/lab.pem" || ! -f "$CERT_DIR/lab-key.pem" ) ]]; then
+    echo "ERROR: no TLS certificate in $CERT_DIR; run ./build.sh --certs"
+    exit 1
+  fi
+}
+
+# What run_smoke has started, for stop_smoke.
+SMOKE_DIR=""     # scratch directory: browser config, playwright-cli output, server log
+SMOKE_PID=""     # the app serving the smoke test
+SMOKE_SESSION="" # the playwright-cli browser session
+
+# pw runs playwright-cli in the smoke test's browser session, inside the scratch directory, so
+# its output files stay out of the repository.
+function pw() {
+  (cd "$SMOKE_DIR" && playwright-cli -s="$SMOKE_SESSION" "$@")
+}
+
+# stop_smoke stops whatever run_smoke started: the browser, the server and the scratch
+# directory. It runs on every exit (trap) and does nothing once all is stopped.
+function stop_smoke() {
+  if [[ -n "$SMOKE_SESSION" ]]; then
+    pw close >/dev/null 2>&1 || true
+    SMOKE_SESSION=""
+  fi
+  if [[ -n "$SMOKE_PID" ]]; then
+    kill "$SMOKE_PID" 2>/dev/null || true
+    wait "$SMOKE_PID" 2>/dev/null || true
+    SMOKE_PID=""
+  fi
+  if [[ -n "$SMOKE_DIR" ]]; then
+    rm -rf "$SMOKE_DIR"
+    SMOKE_DIR=""
+  fi
+}
+
+# smoke_fail reports why the smoke test cannot go on, with the end of the server's log, and
+# exits; the trap stops everything.
+function smoke_fail() {
+  echo "ERROR: smoke test: $1"
+  if [[ -n "$SMOKE_DIR" && -s "$SMOKE_DIR/server.log" ]]; then
+    echo "--- last lines of the server log"
+    tail -n 20 "$SMOKE_DIR/server.log"
+  fi
+  exit 1
+}
+
+# run_smoke serves the built app on SMOKE_LISTEN and opens each comparison page the index
+# links to in headless Brave. After SMOKE_WAIT seconds a page fails when its console holds an
+# error, from the page or any pane, or when any of its #wire-<col> lists is empty.
+function run_smoke() {
+  local base="https://$SMOKE_LISTEN"
+  local ca bin
+  ca="$(mkcert -CAROOT)/rootCA.pem"
+  bin="$(resolve_bin_path)"
+  echo "==> Smoke test on $base/"
+  if (exec 3<>"/dev/tcp/${SMOKE_LISTEN%:*}/${SMOKE_LISTEN##*:}") 2>/dev/null; then
+    echo "ERROR: smoke test: something already listens on $SMOKE_LISTEN"
+    exit 1
+  fi
+  trap stop_smoke EXIT
+  trap 'exit 130' INT TERM
+  SMOKE_DIR="$(mktemp -d)"
+  (cd "$ROOT_DIR" && exec "$bin" serve --listen "$SMOKE_LISTEN") >"$SMOKE_DIR/server.log" 2>&1 &
+  SMOKE_PID=$!
+  local tries=0
+  until curl -fsS --cacert "$ca" -o /dev/null "$base/ping" 2>/dev/null; do
+    if ! kill -0 "$SMOKE_PID" 2>/dev/null; then
+      smoke_fail "the server exited before answering /ping"
+    fi
+    tries=$((tries + 1))
+    if ((tries > 50)); then
+      smoke_fail "no answer from $base/ping after 10 s"
+    fi
+    sleep 0.2
+  done
+
+  local slugs
+  slugs="$(curl -fsS --cacert "$ca" "$base/" | grep -o 'href="/x/[a-z0-9-]*"' | sed -e 's|^href="/x/||' -e 's|"$||')" ||
+    smoke_fail "the index links to no comparison page"
+
+  cat >"$SMOKE_DIR/cli.config.json" <<EOF
+{"browser": {"launchOptions": {"executablePath": "$SMOKE_BROWSER", "headless": true}}}
+EOF
+  SMOKE_SESSION="lab-smoke-$$"
+  pw open --config="$SMOKE_DIR/cli.config.json" >/dev/null ||
+    smoke_fail "playwright-cli could not open $SMOKE_BROWSER"
+
+  # The eval answers with the number of wire lists, then the ids of the empty ones.
+  local wire_check='() => { const lists = [...document.querySelectorAll("ol.wire[id^=wire-]")]; return [lists.length, ...lists.filter((l) => l.children.length === 0).map((l) => l.id)].join(" "); }'
+  local slug console wire lists empty pages=0 failed=0
+  for slug in $slugs; do
+    pages=$((pages + 1))
+    pw goto "$base/x/$slug" >/dev/null || smoke_fail "the browser could not open $base/x/$slug"
+    sleep "$SMOKE_WAIT"
+    console="$(pw --raw console error)" || smoke_fail "could not read the console of /x/$slug"
+    wire="$(pw --raw eval "$wire_check")" || smoke_fail "could not read the wire panels of /x/$slug"
+    read -r lists empty <<<"$(tr -d '"' <<<"$wire")"
+    if [[ "$console" != *"(Errors: 0,"* ]]; then
+      echo "FAIL /x/$slug: the console has errors:"
+      sed -n 's/^/    /p' <<<"$console"
+      failed=$((failed + 1))
+    elif [[ "$lists" == "0" || -n "$empty" ]]; then
+      echo "FAIL /x/$slug: empty wire panels after ${SMOKE_WAIT} s: ${empty:-no wire panels at all}"
+      failed=$((failed + 1))
+    else
+      echo "ok   /x/$slug: $lists wire panels filled, no console errors"
+    fi
+  done
+  stop_smoke
+  trap - EXIT INT TERM
+  if ((failed > 0)); then
+    echo "ERROR: smoke test failed on $failed of $pages pages"
+    exit 1
+  fi
+  echo "==> Smoke test passed: $pages pages"
+}
+
 # --- Parse: record what was asked for; run nothing. ---
 DO_REFRESH_NORMALIZE=false
 DO_REFRESH_HTMX=false
 DO_REFRESH_DATASTAR=false
 DO_CERTS=false
 DO_RACE=false
+DO_SMOKE=false
 TEST_ARGS=()
 DO_DEVELOP=false
 DO_GENERATE=false
@@ -241,6 +376,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     -R|--race)
       DO_RACE=true
+      shift
+      ;;
+    -s|--smoke)
+      DO_SMOKE=true
       shift
       ;;
     -N|--refresh-normalize)
@@ -285,7 +424,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 # --- Implied steps: a step switches on what it needs; no step calls another. ---
-if [[ "$DO_DEVELOP" == "true" ]]; then
+if [[ "$DO_DEVELOP" == "true" || "$DO_SMOKE" == "true" ]]; then
   DO_BUILD=true
 fi
 if [[ "$DO_BUILD" == "true" || "$DO_TEST" == "true" || "$DO_RACE" == "true" || "$DO_RUN" == "true" ]] && ! has_generated_templates; then
@@ -298,10 +437,13 @@ if [[ "$DO_DEVELOP" == "true" && "$DO_RUN" == "true" ]]; then
 fi
 
 # --- Run: each requested step once, in this order. ---
-# Preflight: mkcert before any slow step; find or install air before any slow step, so a host that
-# cannot develop fails first.
+# Preflight: mkcert, and what the smoke test needs, before any slow step; find or install air
+# before any slow step, so a host that cannot develop fails first.
 if [[ "$DO_CERTS" == "true" ]]; then
   check_available mkcert
+fi
+if [[ "$DO_SMOKE" == "true" ]]; then
+  check_smoke
 fi
 if [[ "$DO_DEVELOP" == "true" ]]; then
   AIR_CMD="$(ensure_air | tail -n 1)"
@@ -342,6 +484,10 @@ fi
 
 if [[ "$DO_BUILD" == "true" ]]; then
   run_build
+fi
+
+if [[ "$DO_SMOKE" == "true" ]]; then
+  run_smoke
 fi
 
 # Last: these run the app and do not return.

@@ -15,8 +15,10 @@ import (
 // Pane names one column of one example: the iframe whose traffic an entry
 // belongs to.
 type Pane struct {
+	// Example is the example's slug, such as "dashboard".
 	Example string `json:"example"`
-	Column  string `json:"column"`
+	// Column is the column's name, such as "ds-sdk".
+	Column string `json:"column"`
 }
 
 // Kind says what an [Entry] describes.

@@ -75,12 +75,21 @@ certificate authority (restart the browser afterwards):
 mkcert -install
 ```
 
+## Running
+
+```sh
+./build.sh --refresh-vendor --certs --develop
+```
+
+Then open <https://127.0.0.1:8443/>. `./build.sh --help` lists the other steps; `./build.sh --smoke`
+opens every comparison page in a headless browser and fails on a console error or an empty wire
+panel.
+
 ## Status
 
-Designed, not yet built. The design is in
+Examples 1 and 2 are built, each with its findings in its `notes.md`; examples 3 to 13 are
+planned. The design is in
 [docs/superpowers/specs/2026-12-12-htmx-vs-datastar-lab-design.md](docs/superpowers/specs/2026-12-12-htmx-vs-datastar-lab-design.md).
-Once the server exists, `./build.sh --help` lists how to build and run it, and
-`./build.sh --certs` makes the lab's certificate.
 
 ## License
 

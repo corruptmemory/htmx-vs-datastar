@@ -11,3 +11,7 @@ config.toml
 
 # Local TLS certificates, made by ./build.sh --certs
 certs/
+
+# Browser automation output (Playwright MCP, playwright-cli)
+.playwright-mcp/
+.playwright-cli/

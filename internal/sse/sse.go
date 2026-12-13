@@ -14,10 +14,16 @@ import (
 // Event is one server-sent event. The zero value of a field means the field
 // is omitted from the wire form.
 type Event struct {
-	Name  string        `json:"name,omitempty"`
-	ID    string        `json:"id,omitempty"`
+	// Name is the event's type, sent as its event field; an event without
+	// one reaches a client as a plain message.
+	Name string `json:"name,omitempty"`
+	// ID is the event's id field.
+	ID string `json:"id,omitempty"`
+	// Retry is the event's retry field, the reconnection delay it asks the
+	// client to use, sent in whole milliseconds.
 	Retry time.Duration `json:"retry,omitempty"`
-	Data  string        `json:"data"`
+	// Data is the event's data, one data field per line.
+	Data string `json:"data"`
 }
 
 // Bytes returns the event's wire form: its event, id and retry fields when

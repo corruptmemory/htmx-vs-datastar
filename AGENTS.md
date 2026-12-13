@@ -58,5 +58,8 @@ The design is the source of truth; check it before deciding an architectural que
 - `./build.sh --build`: build `bin/app`.
 - `./build.sh --test [ARGS]`: run `go test` with `ARGS` (default `./...`); it takes the rest of the line.
 - `./build.sh --race`: run all tests with the race detector (needs a C toolchain).
+- `./build.sh --smoke`: build, serve on 127.0.0.1:8444 and open every comparison page in headless
+  Brave with playwright-cli; it fails when a page's console shows an error or a wire panel is still
+  empty after 3 s. It needs playwright-cli, mkcert and the certificate from `--certs`.
 - `./build.sh --develop`: build once, then run air.
 - `./build.sh --run [ARGS]`: run the app with `ARGS`; it takes the rest of the line.
