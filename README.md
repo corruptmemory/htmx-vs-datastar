@@ -62,8 +62,26 @@ All data is synthetic and generated from a seed. Nothing calls an outside servic
 
 Frontend libraries are vendored into the binary; there is no npm or node.
 
+The lab serves HTTPS only, so the browser uses HTTP/2 and every pane's event stream shares one
+connection. Over HTTP/1.1 the browser's limit of six connections per host would stall requests and
+blame the libraries for it.
+
+## Setup
+
+Once per machine, install [mkcert](https://github.com/FiloSottile/mkcert) and trust its local
+certificate authority (restart the browser afterwards):
+
+```sh
+mkcert -install
+```
+
 ## Status
 
 Designed, not yet built. The design is in
 [docs/superpowers/specs/2026-12-12-htmx-vs-datastar-lab-design.md](docs/superpowers/specs/2026-12-12-htmx-vs-datastar-lab-design.md).
-Once the server exists, `./build.sh --help` lists how to build and run it.
+Once the server exists, `./build.sh --help` lists how to build and run it, and
+`./build.sh --certs` makes the lab's certificate.
+
+## License
+
+[MIT](LICENSE). Vendored libraries keep their own licenses, which sit beside them.

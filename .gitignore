@@ -8,3 +8,6 @@ config.toml
 # Per-user agent settings and worktrees
 .claude/settings.local.json
 .claude/worktrees/
+
+# Local TLS certificates, made by ./build.sh --certs
+certs/

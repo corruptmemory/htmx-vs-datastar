@@ -1,8 +1,8 @@
 # htmx vs Datastar: a comparison lab
 
-Design, 2026-12-12. Status: approved direction, with one open question (plain HTTP or HTTP/2,
-near the end). This document is the source of truth for the build. Calls made while writing it,
-rather than agreed in conversation, are marked "a design call".
+Design, 2026-12-12. Status: complete, awaiting approval. This document is the source of truth for
+the build. Calls made while writing it, rather than agreed in conversation, are marked "a design
+call".
 
 ## Intent
 
@@ -119,7 +119,9 @@ defaults suited to running the lab locally:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `server.listen` | `127.0.0.1:8080` | Listen address |
+| `server.listen` | `127.0.0.1:8443` | Listen address (HTTPS only; see Transport) |
+| `server.tls_cert` | `certs/lab.pem` | TLS certificate, made by `./build.sh --certs` |
+| `server.tls_key` | `certs/lab-key.pem` | TLS key |
 | `lab.default_latency` | `0ms` | Added delay on example responses until a session picks its own |
 | `lab.seed` | `1` | Seed for every synthetic dataset |
 | `inspect.body_limit` | `64KiB` | Largest request or response body the wire inspector records whole |
@@ -338,8 +340,9 @@ Notes on these:
 ## Build order
 
 1. **Scaffold and lab.** Scaffold with `go-web-scaffold`; replace htmx 2 with htmx 4.0.2 in
-   `build.sh`; add the Datastar, Chart.js and SortableJS refresh flags; pin the toolchain; build the
-   lab shell, the inspector, latency, reset and the source viewer.
+   `build.sh`; add the Datastar, Chart.js and SortableJS refresh flags and `--certs`; pin the
+   toolchain; serve over TLS; build the lab shell, the inspector, latency, compression, reset and
+   the source viewer.
 2. **Examples 1 and 2.** They prove streams end to end through the inspector, in all three panes.
 3. **Examples 3 to 7.**
 4. **Examples 8a and 8b.**
@@ -362,20 +365,27 @@ written. Datastar is built first in examples 1–7.
 - Small library facts this document could not confirm (attribute spellings, extension file names):
   check them against the official docs for the pinned versions, and record surprises in the notes.
 
-## Open question: plain HTTP or HTTP/2
+## Transport: TLS with HTTP/2
 
-Over HTTP/1.1 a browser opens at most six connections to one host and port, shared by every tab.
-Three panes' event streams, the inspector's stream and the panes' own requests come close to that
-in examples 1 and 2, and pass it in example 10 with several users open. Requests then wait in the
-browser's queue, which would look like a library's latency. Browsers speak HTTP/2 only over TLS.
-Options:
+Decided 2026-12-12. Over HTTP/1.1 a browser opens at most six connections to one host and port,
+shared by every tab. Three panes' event streams, the inspector's stream and the panes' own requests
+come close to that in examples 1 and 2, and pass it in example 10 with several users open; requests
+would then wait in the browser's queue and look like a library's latency. Browsers speak HTTP/2
+only over TLS, so the lab serves HTTPS only, and one connection carries every stream, as in
+production. (Rejected: plain HTTP with a port per pane, which avoids certificates but makes the
+panes cross-origin and measures HTTP/1.1.)
 
-- **TLS with HTTP/2:** one connection carries every stream. A local certificate from `mkcert` (in
-  Arch's `extra` repository) is trusted by the browser; without it, the lab makes a self-signed one
-  at startup and the browser warns once. Closest to how such apps run in production.
-- **Plain HTTP, a port per pane:** the lab on one port, each column on its own, so each gets its own
-  six connections; the session cookie still works, since cookies ignore the port. No certificates,
-  but the panes become cross-origin and the numbers come from HTTP/1.1.
+- **Certificates.** `./build.sh --certs` runs `mkcert` to write `certs/lab.pem` and
+  `certs/lab-key.pem` for `localhost`, `127.0.0.1` and `::1`, after a preflight check that `mkcert`
+  is installed. Each machine needs `mkcert` (Arch `extra`) and one `mkcert -install`, which trusts
+  its local CA in the system store and the browser's. `certs/` is gitignored.
+- **Fallback.** If the configured files are missing at startup, the lab makes a self-signed
+  certificate in memory, logs a warning that names `./build.sh --certs`, and serves with it; the
+  browser warns once.
+- **Config.** `server.tls_cert` and `server.tls_key` (defaults `certs/lab.pem` and
+  `certs/lab-key.pem`); `server.listen` defaults to `127.0.0.1:8443`.
+- Go's `http.Server` negotiates HTTP/2 over TLS by itself. The wire panel shows each request's
+  protocol, so an HTTP/1.1 fallback is visible.
 
 ## Follow-up outside this repository
 
