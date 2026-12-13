@@ -15,8 +15,8 @@ import (
 // New returns the dashboard served at base, showing the cards of feed:
 //
 //   - GET / renders the page.
-//   - GET /stream sends a patch of each card that feed updates, until the
-//     request ends.
+//   - GET /stream sends a patch of every card's current state, then a patch
+//     of each card that feed updates, until the request ends.
 func New(base string, feed *metrics.Feed) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -26,6 +26,11 @@ func New(base string, feed *metrics.Feed) http.Handler {
 		updates, stop := feed.Subscribe()
 		defer stop()
 		sse := datastar.NewSSE(w, r)
+		// Read after subscribing: an update in between arrives twice, and
+		// morphing the same card again changes nothing.
+		if err := sse.PatchElementTempl(ds.Cards(feed.Cards())); err != nil {
+			return
+		}
 		for {
 			select {
 			case <-r.Context().Done():

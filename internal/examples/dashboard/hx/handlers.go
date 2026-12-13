@@ -15,8 +15,8 @@ import (
 // New returns the dashboard served at base, showing the cards of feed:
 //
 //   - GET / renders the page.
-//   - GET /stream sends a message for each card that feed updates, until
-//     the request ends.
+//   - GET /stream sends a message with every card's current state, then a
+//     message for each card that feed updates, until the request ends.
 func New(base string, feed *metrics.Feed) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -28,6 +28,15 @@ func New(base string, feed *metrics.Feed) http.Handler {
 		stream, err := sse.NewWriter(w, r)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		// Read after subscribing: an update in between arrives twice, and
+		// morphing the same card again changes nothing.
+		var snapshot strings.Builder
+		if err := Partials(feed.Cards()).Render(r.Context(), &snapshot); err != nil {
+			return
+		}
+		if err := stream.Send(sse.Event{Data: snapshot.String()}); err != nil {
 			return
 		}
 		for {

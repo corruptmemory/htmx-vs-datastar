@@ -46,6 +46,14 @@ templ Card(c metrics.Card) {
 	</article>
 }
 
+// Cards is every one of cards, one after another, for a single patch that
+// replaces each by its id.
+templ Cards(cards []metrics.Card) {
+	for _, c := range cards {
+		@Card(c)
+	}
+}
+
 // sparkPoints returns the points of a polyline drawing values from left to
 // right across a 100 by 30 box, the lowest value at the bottom and the
 // highest at the top.

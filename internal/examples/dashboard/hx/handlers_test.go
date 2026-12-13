@@ -48,10 +48,18 @@ func TestStreamSendsPartials(t *testing.T) {
 		feed := metrics.NewFeed(clock.System{}, 1, metrics.DefaultSpecs)
 		defer feed.Close()
 		events := streamFor(t, New(base, feed), 1100*time.Millisecond)
-		// In the first 1.1s: queue at 0.5s, then orders, queue, p95 and
-		// throughput at 1s.
-		if len(events) != 5 {
-			t.Fatalf("got %d events, want 5: %+v", len(events), events)
+		// The snapshot at once, then in the first 1.1s: queue at 0.5s, then
+		// orders, queue, p95 and throughput at 1s.
+		if len(events) != 6 {
+			t.Fatalf("got %d events, want 6: %+v", len(events), events)
+		}
+		ids := []string{"orders", "queue", "errors", "p95", "users", "throughput"}
+		assertSnapshot(t, events[0], ids)
+		updates := []string{"queue", "orders", "queue", "p95", "throughput"}
+		for i, id := range updates {
+			if !strings.Contains(events[i+1].Data, `id="card-`+id+`"`) {
+				t.Errorf("update %d: want card %q, got %q", i, id, events[i+1].Data)
+			}
 		}
 		for i, e := range events {
 			if e.Name != "" {
@@ -110,6 +118,23 @@ func TestStreamSetupFailure(t *testing.T) {
 // noFlush is a ResponseWriter that cannot flush, so no event stream can start
 // on it.
 type noFlush struct{ http.ResponseWriter }
+
+// assertSnapshot fails unless e carries every card, with the ids in order.
+func assertSnapshot(t *testing.T, e sse.Event, ids []string) {
+	t.Helper()
+	pos := 0
+	for _, id := range ids {
+		i := strings.Index(e.Data[pos:], `id="card-`+id+`"`)
+		if i < 0 {
+			t.Errorf("snapshot: card %q missing or out of order in %q", id, e.Data)
+			return
+		}
+		pos += i + 1
+	}
+	if got := strings.Count(e.Data, `id="card-`); got != len(ids) {
+		t.Errorf("snapshot has %d cards, want %d", got, len(ids))
+	}
+}
 
 // streamFor serves GET /stream from h for d of the bubble's time, then ends
 // the request, waits for the handler to return and returns the events it

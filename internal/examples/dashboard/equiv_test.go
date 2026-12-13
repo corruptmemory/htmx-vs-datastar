@@ -68,9 +68,10 @@ func TestSDKAndRawEmitSameEvents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ds-raw stream: %v", err)
 	}
-	// In 3.1s: queue ×6, orders ×3, p95 ×3, throughput ×3, errors and users.
-	if len(sdkEvents) != 17 {
-		t.Fatalf("ds-sdk sent %d events, want 17", len(sdkEvents))
+	// The snapshot, then in 3.1s: queue ×6, orders ×3, p95 ×3, throughput ×3,
+	// errors and users.
+	if len(sdkEvents) != 18 {
+		t.Fatalf("ds-sdk sent %d events, want 18", len(sdkEvents))
 	}
 	if !reflect.DeepEqual(sdkEvents, rawEvents) {
 		t.Errorf("events differ:\nds-sdk %+v\nds-raw %+v", sdkEvents, rawEvents)

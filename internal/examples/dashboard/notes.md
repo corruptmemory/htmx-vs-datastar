@@ -8,6 +8,10 @@ which shows how each library notices and reconnects, and what the cards show unt
 
 ## Configuration
 
+Each stream begins with one event holding every card's current state, sent right after the server
+subscribes to the feed, so that a page which has just reconnected shows current values at once
+instead of stale ones until each card's next update (up to 3 s for the slowest).
+
 The Datastar page opens its stream with
 `@get('…/stream', {retry: 'always', retryMaxCount: Infinity, retryMaxWait: 5000})`. Datastar's own
 live-update example, [DBmon](https://data-star.dev/examples/dbmon), passes no options and relies

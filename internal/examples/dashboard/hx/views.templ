@@ -33,6 +33,14 @@ templ Partial(c metrics.Card) {
 	</hx-partial>
 }
 
+// Partials is the stream message that updates every one of cards: a
+// [Partial] for each.
+templ Partials(cards []metrics.Card) {
+	for _, c := range cards {
+		@Partial(c)
+	}
+}
+
 // Card is one metric card: its title, its value and unit, a sparkline of
 // its history when it keeps one, and the time of its latest reading. Its
 // root's id is "card-" and the card's ID, which [Partial] aims at.

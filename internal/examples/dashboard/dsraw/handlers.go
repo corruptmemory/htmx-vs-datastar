@@ -15,8 +15,8 @@ import (
 // New returns the dashboard served at base, showing the cards of feed:
 //
 //   - GET / renders the page.
-//   - GET /stream sends a patch of each card that feed updates, until the
-//     request ends.
+//   - GET /stream sends a patch of every card's current state, then a patch
+//     of each card that feed updates, until the request ends.
 func New(base string, feed *metrics.Feed) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -28,6 +28,15 @@ func New(base string, feed *metrics.Feed) http.Handler {
 		stream, err := dsraw.NewStream(w, r)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		// Read after subscribing: an update in between arrives twice, and
+		// morphing the same card again changes nothing.
+		html, err := dsraw.RenderString(r.Context(), ds.Cards(feed.Cards()))
+		if err != nil {
+			return
+		}
+		if err := stream.PatchElements(html, dsraw.Patch{}); err != nil {
 			return
 		}
 		for {
