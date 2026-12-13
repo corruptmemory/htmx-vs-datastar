@@ -2,6 +2,7 @@ package dssdk
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -25,13 +26,13 @@ func TestPageRenders(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET / = %d, want 200", rec.Code)
 		}
-		body := rec.Body.String()
+		body := html.UnescapeString(rec.Body.String())
 		tests := []struct {
 			name string
 			sub  string
 			want int
 		}{
-			{"stream URL", base + "/stream", 1},
+			{"stream", `data-init="@get('` + base + `/stream', {retry: 'always', retryMaxCount: Infinity, retryMaxWait: 5000})"`, 1},
 			{"cards", `id="card-`, len(metrics.DefaultSpecs)},
 		}
 		for _, tt := range tests {
@@ -85,6 +86,31 @@ func TestStreamReleasesOnDisconnect(t *testing.T) {
 		}
 	})
 }
+
+// TestStreamSetupFailure pins the SDK's answer to a response that cannot
+// stream: datastar.NewSSE panics, which net/http recovers by resetting the
+// stream.
+func TestStreamSetupFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		feed := metrics.NewFeed(clock.System{}, 1, metrics.DefaultSpecs)
+		defer feed.Close()
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("GET /stream on a writer that cannot flush did not panic")
+				}
+			}()
+			New(base, feed).ServeHTTP(noFlush{httptest.NewRecorder()}, httptest.NewRequest("GET", "/stream", nil))
+		}()
+		if n := feed.Subscribers(); n != 0 {
+			t.Errorf("after the failed setup: %d subscribers, want 0", n)
+		}
+	})
+}
+
+// noFlush is a ResponseWriter that cannot flush, so no event stream can start
+// on it.
+type noFlush struct{ http.ResponseWriter }
 
 // streamFor serves GET /stream from h for d of the bubble's time, then ends
 // the request, waits for the handler to return and returns the events it

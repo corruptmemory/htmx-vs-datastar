@@ -89,6 +89,28 @@ func TestStreamReleasesOnDisconnect(t *testing.T) {
 	})
 }
 
+func TestStreamSetupFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		feed := metrics.NewFeed(clock.System{}, 1, metrics.DefaultSpecs)
+		defer feed.Close()
+		rec := httptest.NewRecorder()
+		New(base, feed).ServeHTTP(noFlush{rec}, httptest.NewRequest("GET", "/stream", nil))
+		if rec.Code != http.StatusInternalServerError {
+			t.Errorf("GET /stream on a writer that cannot flush = %d, want 500", rec.Code)
+		}
+		if ct := rec.Header().Get("Content-Type"); strings.HasPrefix(ct, "text/event-stream") {
+			t.Errorf("Content-Type %q: the failure answers as a stream", ct)
+		}
+		if n := feed.Subscribers(); n != 0 {
+			t.Errorf("after the failed setup: %d subscribers, want 0", n)
+		}
+	})
+}
+
+// noFlush is a ResponseWriter that cannot flush, so no event stream can start
+// on it.
+type noFlush struct{ http.ResponseWriter }
+
 // streamFor serves GET /stream from h for d of the bubble's time, then ends
 // the request, waits for the handler to return and returns the events it
 // sent.

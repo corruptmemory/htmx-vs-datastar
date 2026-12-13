@@ -12,11 +12,13 @@ import (
 
 // Page is the dashboard: a card for each of cards. When it loads it opens
 // the event stream at base + "/stream", whose patches replace each card as
-// it changes.
+// it changes, and keeps it open for as long as the page is.
 templ Page(base string, cards []metrics.Card) {
 	@lab.DatastarPage("Live dashboard") {
 		<main class="dash">
-			<section id="cards" class="cards" data-init={ "@get('" + base + "/stream')" }>
+			// A live stream: reconnect after a clean end too, never give up,
+			// and wait at most 5s between attempts.
+			<section id="cards" class="cards" data-init={ fmt.Sprintf("@get('%s/stream', {retry: 'always', retryMaxCount: Infinity, retryMaxWait: 5000})", base) }>
 				for _, c := range cards {
 					@Card(c)
 				}

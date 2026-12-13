@@ -18,6 +18,9 @@ The design is the source of truth; check it before deciding an architectural que
   prefer official patterns and official extensions, and do not handicap either side.
 - When an implementation needs a workaround, keep it visible and record it in the example's
   `notes.md`.
+- Configure each library as a developer would once the pattern needs it, following its docs. A
+  default that fails the pattern is not something to keep for purity. Record each such setting,
+  and the default behaviour it replaces, in the example's `notes.md`.
 - In examples 1–7, build the Datastar implementation first; it leads, htmx follows.
 - Datastar: the free core only, v1.0.5. No Pro attributes, actions or tools. Docs:
   https://data-star.dev/.

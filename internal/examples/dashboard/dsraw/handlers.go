@@ -27,6 +27,7 @@ func New(base string, feed *metrics.Feed) http.Handler {
 		defer stop()
 		stream, err := dsraw.NewStream(w, r)
 		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		for {

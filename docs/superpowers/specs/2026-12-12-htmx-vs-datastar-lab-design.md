@@ -60,6 +60,10 @@ These would make the lab fail even if it worked:
 - **A straw man.** Each implementation must be idiomatic for its library: follow the library's own
   docs and examples, prefer its official patterns and official extensions, and do not handicap
   either side. When an implementation needs a workaround, keep it and document it; do not hide it.
+  Configure each library as a developer would once the pattern needs it, following its docs:
+  comparing defaults with defaults is hit or miss, since each library picks defaults that suit some
+  cases and not others. A default that fails the pattern is not kept for purity; each such setting,
+  and the default behaviour it replaces, is recorded in the example's `notes.md`.
 - **Lab plumbing in the example code.** The source a reader sees must be what a developer would
   write for that pattern. Inspector hooks, pane identity and the latency knob live outside the
   example packages, and their code is never shown or counted as the example's.
