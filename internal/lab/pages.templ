@@ -136,7 +136,7 @@ templ Compare(ex Example, prefs Prefs, notes string) {
 			<p class="lede compare-lede">{ ex.Lede }</p>
 			<main class="panes">
 				for _, col := range Columns {
-					@pane(ex.Slug, col, ex.Impls[col].Sources)
+					@pane(ex.Slug, col, ex.Impls[col])
 				}
 			</main>
 			if notes != "" {
@@ -149,11 +149,11 @@ templ Compare(ex Example, prefs Prefs, notes string) {
 	}
 }
 
-// pane is column col of example slug on its comparison page: a heading with
-// a toggle that hides the pane, the column's page in an iframe, and its
-// panels. The ids of the panels the page's script fills end in the column's
-// name.
-templ pane(slug string, col Column, sources []Source) {
+// pane is column col of example slug, implemented by impl, on its comparison
+// page: a heading with a toggle that hides the pane, the column's page in an
+// iframe, and its panels. The ids of the panels the page's script fills end
+// in the column's name.
+templ pane(slug string, col Column, impl Impl) {
 	<section class="pane" id={ colID("pane", col) } data-column={ string(col) }>
 		<header class="pane-head">
 			<h2>{ col.Label() }</h2>
@@ -177,12 +177,20 @@ templ pane(slug string, col Column, sources []Source) {
 			<pre id={ colID("client", col) } class="state"></pre>
 		</section>
 		<section class="panel source">
-			<h3>source <span class="counts">{ sourceCounts(sources) }</span></h3>
-			if len(sources) == 0 {
+			<h3>source <span class="counts">{ sourceCounts(impl.Sources) }</span></h3>
+			if len(impl.Domain) > 0 {
+				<p class="domain">
+					domain code, not counted:
+					for _, d := range impl.Domain {
+						<code>{ d }</code>
+					}
+				</p>
+			}
+			if len(impl.Sources) == 0 {
 				<p class="muted">No source files.</p>
 			} else {
 				<div class="tabs" role="tablist" aria-label={ col.Label() + " source files" }>
-					for i, src := range sources {
+					for i, src := range impl.Sources {
 						<button
 							type="button"
 							role="tab"
@@ -197,7 +205,7 @@ templ pane(slug string, col Column, sources []Source) {
 						</button>
 					}
 				</div>
-				for i, src := range sources {
+				for i, src := range impl.Sources {
 					<div role="tabpanel" id={ fileID("file", col, i) } aria-labelledby={ fileID("tab", col, i) } hidden?={ i > 0 }>
 						<p class="path">{ src.Path }</p>
 						<pre><code>{ src.Text }</code></pre>

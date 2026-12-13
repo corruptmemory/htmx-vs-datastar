@@ -1,6 +1,8 @@
 package examples
 
 import (
+	"regexp"
+	"slices"
 	"testing"
 	"testing/synctest"
 
@@ -46,6 +48,40 @@ func TestSourcesEndOutsideComments(t *testing.T) {
 		}
 		if checked == 0 {
 			t.Error("no source files checked")
+		}
+	})
+}
+
+// TestDomainMatchesImports checks that each column names, for its source
+// panel, exactly the domain packages its sources import.
+func TestDomainMatchesImports(t *testing.T) {
+	const module = "github.com/corruptmemory/htmx-vs-datastar/"
+	imports := regexp.MustCompile(`"` + regexp.QuoteMeta(module) + `(internal/domain/[a-z0-9]+)"`)
+	synctest.Test(t, func(t *testing.T) {
+		examples := All(Deps{Clock: clock.System{}, Seed: 1})
+		defer func() {
+			for _, ex := range examples {
+				if ex.Close != nil {
+					ex.Close()
+				}
+			}
+		}()
+		for _, ex := range examples {
+			for _, col := range lab.Columns {
+				impl := ex.Impls[col]
+				var want []string
+				for _, src := range impl.Sources {
+					for _, m := range imports.FindAllStringSubmatch(src.Text, -1) {
+						if !slices.Contains(want, m[1]) {
+							want = append(want, m[1])
+						}
+					}
+				}
+				slices.Sort(want)
+				if got := slices.Sorted(slices.Values(impl.Domain)); !slices.Equal(got, want) {
+					t.Errorf("%s, %s: Domain %q, want the imported %q", ex.Slug, col, impl.Domain, want)
+				}
+			}
 		}
 	})
 }

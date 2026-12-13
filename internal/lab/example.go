@@ -36,6 +36,11 @@ type Impl struct {
 	// Sources are the column's source files: its own first, then shared
 	// ones.
 	Sources []Source
+	// Domain holds the repository paths of the domain packages the column's
+	// code uses, such as "internal/domain/metrics". The source panel names
+	// them without counting their lines: every column of the example uses
+	// the same ones.
+	Domain []string
 }
 
 // Example is one example of the lab, implemented once per column.

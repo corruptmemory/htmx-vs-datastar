@@ -2,8 +2,8 @@ package lab
 
 // DatastarPage is the page shell of a Datastar pane, around its children: the
 // lab's base styles, Datastar, a hidden element that Datastar keeps filled
-// with the page's signals as JSON, and the script that reports those
-// signals to the comparison page.
+// with the page's signals as JSON, and the script that reports the page's
+// client state, those signals included, to the comparison page.
 templ DatastarPage(title string) {
 	<!DOCTYPE html>
 	<html lang="en">
@@ -21,8 +21,8 @@ templ DatastarPage(title string) {
 
 // HTMXPage is the page shell of an htmx pane, around its children: the lab's
 // base styles, htmx, then each of exts, the names of htmx's own extensions
-// such as "hx-sse", and the script that reports the page's URL and form
-// values to the comparison page.
+// such as "hx-sse", and the script that reports the page's client state to
+// the comparison page.
 templ HTMXPage(title string, exts ...string) {
 	<!DOCTYPE html>
 	<html lang="en">

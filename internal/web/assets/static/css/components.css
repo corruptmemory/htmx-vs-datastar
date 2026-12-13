@@ -64,13 +64,13 @@
   padding: var(--space-4);
 }
 
-.cards {
+.dash .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
   gap: var(--space-3);
 }
 
-.card {
+.dash .card {
   display: grid;
   gap: var(--space-1);
   align-content: start;
@@ -80,23 +80,23 @@
   background: var(--color-surface);
 }
 
-.card-title {
+.dash .card-title {
   font-family: var(--font-sans);
   font-size: 0.9rem;
   font-weight: 600;
   color: var(--color-muted);
 }
 
-.card-unit,
-.card-time {
+.dash .card-unit,
+.dash .card-time {
   color: var(--color-muted);
 }
 
-.card-time {
+.dash .card-time {
   font-size: 0.8rem;
 }
 
-.spark {
+.dash .spark {
   width: 100%;
   height: 2rem;
   color: var(--color-brand);

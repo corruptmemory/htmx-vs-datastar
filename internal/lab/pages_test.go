@@ -182,6 +182,11 @@ func TestCompareRendersPanes(t *testing.T) {
 		Source{Path: "internal/examples/demo/hx/views.templ", Kind: SourceTempl, Text: "templ Page()", Lines: 5},
 		Source{Path: "internal/examples/demo/hx/handlers.go", Kind: SourceGo, Text: "package hx", Lines: 4},
 	)
+	for _, col := range []Column{DSSDK, HTMX} {
+		impl := ex.Impls[col]
+		impl.Domain = []string{"internal/domain/demo", "internal/domain/other"}
+		ex.Impls[col] = impl
+	}
 
 	tests := []struct {
 		name        string
@@ -247,6 +252,14 @@ func TestCompareRendersPanes(t *testing.T) {
 				}
 				if col != DSRaw && strings.Contains(pane, "shared") {
 					t.Errorf("%s pane mentions shared code it does not have", col)
+				}
+			}
+			for _, col := range Columns {
+				pane := paneSection(t, body, col)
+				listed := strings.Contains(pane, "<code>internal/domain/demo</code>") &&
+					strings.Contains(pane, "<code>internal/domain/other</code>")
+				if want := col != DSRaw; listed != want {
+					t.Errorf("%s pane lists the domain packages: %v, want %v", col, listed, want)
 				}
 			}
 			if !strings.Contains(paneSection(t, body, DSSDK), "if a &lt; b {}") {
@@ -345,6 +358,37 @@ func TestPageRoutes(t *testing.T) {
 			}
 			if !strings.Contains(body, tt.wantBody) {
 				t.Errorf("body lacks %q", tt.wantBody)
+			}
+		})
+	}
+}
+
+func TestRenderNotes(t *testing.T) {
+	tests := []struct {
+		name    string
+		md      string
+		present []string
+		absent  []string
+	}{
+		{"table", "| a | b |\n|---|--:|\n| 1 | 2 |\n", []string{"<table>", "<th>a</th>", "<td>1</td>"}, []string{"| a |"}},
+		{"raw html left out", "<script>alert(1)</script>\n\ntext\n", []string{"text"}, []string{"<script>"}},
+		{"dangerous link left out", "[x](javascript:alert(1))\n", []string{"x"}, []string{"javascript:"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			html, err := renderNotes(tt.md)
+			if err != nil {
+				t.Fatalf("renderNotes: %v", err)
+			}
+			for _, s := range tt.present {
+				if !strings.Contains(html, s) {
+					t.Errorf("%q lacks %q", html, s)
+				}
+			}
+			for _, s := range tt.absent {
+				if strings.Contains(html, s) {
+					t.Errorf("%q has %q", html, s)
+				}
 			}
 		})
 	}

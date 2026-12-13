@@ -11,8 +11,8 @@ import templruntime "github.com/a-h/templ/runtime"
 
 // DatastarPage is the page shell of a Datastar pane, around its children: the
 // lab's base styles, Datastar, a hidden element that Datastar keeps filled
-// with the page's signals as JSON, and the script that reports those
-// signals to the comparison page.
+// with the page's signals as JSON, and the script that reports the page's
+// client state, those signals included, to the comparison page.
 func DatastarPage(title string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -57,8 +57,8 @@ func DatastarPage(title string) templ.Component {
 
 // HTMXPage is the page shell of an htmx pane, around its children: the lab's
 // base styles, htmx, then each of exts, the names of htmx's own extensions
-// such as "hx-sse", and the script that reports the page's URL and form
-// values to the comparison page.
+// such as "hx-sse", and the script that reports the page's client state to
+// the comparison page.
 func HTMXPage(title string, exts ...string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

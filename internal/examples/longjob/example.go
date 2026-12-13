@@ -39,6 +39,7 @@ func New(clk clock.Clock, seed uint64) lab.Example {
 	views := lab.Package{FS: ds.Files, Dir: dir + "ds"}
 	dsrawLib := lab.Package{FS: shareddsraw.Files, Dir: "internal/dsraw", Shared: true}
 	sseLib := lab.Package{FS: sse.Files, Dir: "internal/sse", Shared: true}
+	domain := []string{"internal/domain/jobs"}
 	return lab.Example{
 		Slug:   slug,
 		Number: "2",
@@ -51,16 +52,19 @@ func New(clk clock.Clock, seed uint64) lab.Example {
 				Handler: dssdk.New(base(lab.DSSDK), runners[lab.DSSDK]),
 				State:   runners[lab.DSSDK],
 				Sources: lab.MustSources(views, lab.Package{FS: dssdk.Files, Dir: dir + "dssdk"}),
+				Domain:  domain,
 			},
 			lab.DSRaw: {
 				Handler: dsraw.New(base(lab.DSRaw), runners[lab.DSRaw]),
 				State:   runners[lab.DSRaw],
 				Sources: lab.MustSources(views, lab.Package{FS: dsraw.Files, Dir: dir + "dsraw"}, dsrawLib, sseLib),
+				Domain:  domain,
 			},
 			lab.HTMX: {
 				Handler: hx.New(base(lab.HTMX), runners[lab.HTMX]),
 				State:   runners[lab.HTMX],
 				Sources: lab.MustSources(lab.Package{FS: hx.Files, Dir: dir + "hx"}, sseLib),
+				Domain:  domain,
 			},
 		},
 		Close: func() {

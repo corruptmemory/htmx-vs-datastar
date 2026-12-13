@@ -1,6 +1,7 @@
 // compare.js runs a comparison page. It opens the lab stream of the page's
 // example and fills each column's panels from it: the wire entries, newest
-// first, with running totals of requests and bytes, and the server state.
+// first, with running totals of requests and bytes (an open stream's bytes
+// so far included), and the server state.
 // It shows the client state each pane posts (see pane.js), posts the
 // latency and gzip prefs, resets the example and reloads its panes, kills
 // its open streams, and switches the source panels' tabs.
@@ -10,7 +11,7 @@
   const slug = document.body.dataset.slug;
   const columns = Array.from(document.querySelectorAll(".pane"), (pane) => pane.dataset.column);
   const maxRows = 200; // wire rows kept per column
-  const totals = {}; // per column: {requests, wire, raw, streams}
+  const totals = {}; // per column: {requests, wire, raw, open}
   const status = document.getElementById("lab-status");
 
   // el returns a new element of type tag with class name cls and text.
@@ -46,11 +47,13 @@
     status.textContent = text;
   }
 
-  // --- Totals: requests are exchange entries; bytes are those of plain
-  // responses (their exchange entry) and of streams (their end entry), since
-  // a stream's event entries carry running totals. A stream's bytes count
-  // only when its exchange was counted, so a stream that ends just after
-  // the panel was cleared counts in neither.
+  // --- Totals: requests are exchange entries. Bytes are those of finished
+  // responses, wire and raw, plus those an open stream has sent so far.
+  // Every entry of a request carries the request's running byte counts, so
+  // an open stream's bytes are its newest entry's, replacing the ones
+  // before; its end entry moves them to the finished total. A stream's
+  // bytes count only when its exchange was counted, so a stream that ends
+  // just after the panel was cleared counts in neither.
 
   function isStream(entry) {
     return (entry.respType || "").startsWith("text/event-stream");
@@ -58,23 +61,28 @@
 
   function showTotals(col) {
     const t = totals[col];
-    document.getElementById("totals-" + col).textContent =
-      `${t.requests} req · ${sizes(t.wire, t.raw)}`;
+    let wire = t.wire;
+    let raw = t.raw;
+    for (const sent of t.open.values()) {
+      wire += sent.wire;
+      raw += sent.raw;
+    }
+    document.getElementById("totals-" + col).textContent = `${t.requests} req · ${sizes(wire, raw)}`;
   }
 
   function count(entry) {
     const t = totals[entry.pane.column];
+    const sent = { wire: entry.wireBytes, raw: entry.rawBytes };
     if (entry.kind === "exchange") {
       t.requests++;
-      if (isStream(entry)) {
-        t.streams.add(entry.req);
-      }
     }
-    const plainResponse = entry.kind === "exchange" && !isStream(entry);
-    const countedStreamEnd = entry.kind === "end" && t.streams.delete(entry.req);
-    if (plainResponse || countedStreamEnd) {
-      t.wire += entry.wireBytes;
-      t.raw += entry.rawBytes;
+    if (entry.kind === "exchange" && isStream(entry)) {
+      t.open.set(entry.req, sent);
+    } else if (entry.kind === "event" && t.open.has(entry.req)) {
+      t.open.set(entry.req, sent);
+    } else if (entry.kind === "exchange" || (entry.kind === "end" && t.open.delete(entry.req))) {
+      t.wire += sent.wire;
+      t.raw += sent.raw;
     }
     showTotals(entry.pane.column);
   }
@@ -196,7 +204,7 @@
   function clearWire() {
     for (const col of columns) {
       document.getElementById("wire-" + col).replaceChildren();
-      totals[col] = { requests: 0, wire: 0, raw: 0, streams: new Set() };
+      totals[col] = { requests: 0, wire: 0, raw: 0, open: new Map() };
       showTotals(col);
     }
   }
@@ -213,7 +221,13 @@
     }
     say("");
   });
-  stream.addEventListener("error", () => say("lab stream lost; reconnecting"));
+  stream.addEventListener("error", () =>
+    say(
+      stream.readyState === EventSource.CLOSED
+        ? "lab stream closed; reload the page to reopen it"
+        : "lab stream lost; reconnecting",
+    ),
+  );
   stream.addEventListener("wire", (e) => addEntry(JSON.parse(e.data)));
   stream.addEventListener("state", (e) => {
     const msg = JSON.parse(e.data);
@@ -225,18 +239,27 @@
 
   // --- Client state, posted by each pane's pane.js.
 
-  function describeClient(msg) {
-    if (msg.kind === "page") {
-      const lines = ["url " + msg.state.url];
-      for (const [name, value] of msg.state.forms) {
-        lines.push(`${name} = ${value}`);
-      }
-      if (msg.state.forms.length === 0) {
-        lines.push("no form values");
-      }
-      return lines.join("\n");
+  // describeClient formats a pane's client state (see pane.js): its URL,
+  // its signals in a Datastar pane, its controls' values, its disabled
+  // controls, and in an htmx pane the elements whose request is in flight.
+  function describeClient(state) {
+    const lines = ["url " + state.url];
+    if (state.signals !== undefined) {
+      lines.push("signals " + JSON.stringify(state.signals, null, 2));
     }
-    return JSON.stringify(msg.state, null, 2);
+    for (const [name, value] of state.controls) {
+      lines.push(`${name} = ${value}`);
+    }
+    if (state.controls.length === 0) {
+      lines.push("no control values");
+    }
+    for (const d of state.disabled) {
+      lines.push("disabled " + d);
+    }
+    for (const d of state.requesting || []) {
+      lines.push("requesting " + d);
+    }
+    return lines.join("\n");
   }
 
   window.addEventListener("message", (e) => {
@@ -248,7 +271,7 @@
     if (e.source !== frame.contentWindow) {
       return;
     }
-    document.getElementById("client-" + msg.column).textContent = describeClient(msg);
+    document.getElementById("client-" + msg.column).textContent = describeClient(msg.state);
   });
 
   // --- Controls.

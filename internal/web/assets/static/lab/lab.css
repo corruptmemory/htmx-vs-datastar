@@ -418,6 +418,16 @@ body.compare {
   max-height: 28rem;
 }
 
+.source .domain {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+
+.source .domain code {
+  margin-left: var(--space-1);
+  font-family: var(--lab-mono);
+}
+
 /* --- Notes --- */
 
 .notes {
@@ -429,4 +439,15 @@ body.compare {
 
 .notes h2 {
   margin-top: var(--space-3);
+}
+
+.notes table {
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.notes th,
+.notes td {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
 }
