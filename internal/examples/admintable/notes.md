@@ -155,6 +155,11 @@ against 1,412 B for the filter), and htmx's Back, a whole page, was the largest 
   in ds-sdk against 88,629 B on the same build, before the edit signals were keyed by user. With
   gzip on the saving was 2 to 10 B an answer, 13,861 B against 13,945 B. Datastar's docs and
   examples write `@get('/endpoint')`, so the column keeps the quotes.
+- **htmx, considered and not built: `hx-boost` on the links.** Each sort and page link carries its
+  URL twice, in `href` for a reload or a new tab and in `hx-get` for `/rows`, 6 links in a table
+  with a next and a previous page. A boosted link would follow its `href` alone, but `GET /` would
+  then answer the section to a boosted request and the whole page otherwise, beside htmx's history
+  restore, which asks for the same URL.
 - **Datastar, considered and not built: one array for the selection.** Datastar's bulk-update
   example binds every row's checkbox to one array, `selections`. Datastar 1.0.5 gives each bound
   element its index in the array once, when it binds (read from source, the `bind` plugin in
