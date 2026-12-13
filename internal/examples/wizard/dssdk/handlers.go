@@ -128,7 +128,10 @@ func New(base string, desk *wizard.Desk) http.Handler {
 			showInvalid(datastar.NewSSE(w, r), ve)
 		case errors.Is(err, wizard.ErrNotTested):
 			askForTest(datastar.NewSSE(w, r))
-		case err != nil:
+		case err != nil || r.Context().Err() != nil:
+			if err == nil {
+				err = r.Context().Err() // created, but the request has ended
+			}
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		default:
 			templ.Handler(ds.Done(base, ws)).ServeHTTP(w, r)

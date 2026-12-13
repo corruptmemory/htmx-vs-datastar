@@ -70,7 +70,11 @@ text changes for a screen reader to announce the change. In the browser a proper
   answered at once with the fields and their messages, replaced as on a failing Next, and an empty
   `#conn-result`; any other answer morphs the fields in without messages, which clears those a
   malformed test left. `#conn-result` is patched in the default mode: the morph matches it by id
-  and changes its text.
+  and changes its text. It cannot be the text alone, aimed by `datastar-selector` and
+  `datastar-mode` headers as htmx's result is aimed by `hx-target`: the same answer patches step
+  3's fields, and a plain answer's headers give all its elements one selector and one mode. A
+  stream could aim the text with an event of its own, at about 141 B of framing for the two events
+  against the element's 38 B of tags (counted).
 - Create's success patches `#wizard` with the done view, in the default mode.
 - Answers: Datastar patches a `text/html` answer as elements, each by its id, and an
   `application/json` answer as signals, as it does the events of a stream
@@ -318,9 +322,9 @@ Raw bytes unless stated; "counted" means worked out from the answers above, not 
 From the source panel. Every column also uses `internal/domain/wizard`, which the panel names
 without counting.
 
-- **ds-sdk:** 270 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dssdk/handlers.go` 110),
+- **ds-sdk:** 273 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dssdk/handlers.go` 113),
   nothing shared in the repository.
-- **ds-raw:** 295 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dsraw/handlers.go` 135) + 196
+- **ds-raw:** 298 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dsraw/handlers.go` 138) + 196
   shared (`internal/dsraw` 85, `internal/sse` 111).
 - **htmx:** 233 lines (`hx/handlers.go` 95, `hx/views.templ` 138, the `<style>` rules included).
 
@@ -338,6 +342,9 @@ without counting.
   a test the request's end cut short: both columns check the request's context before rendering
   the result (`TestTestClientGoneAfterResult` in each column). The stream answered 200 with no
   events; templ's handler, left to find the ended context itself, would answer 500.
+- Create checks the same way: a workspace created after its client has gone is kept, and the
+  answer is 503 with the context's error in place of the done view
+  (`TestCreateClientGone` in each column), where templ's handler answered 500.
 
 ### What was awkward
 

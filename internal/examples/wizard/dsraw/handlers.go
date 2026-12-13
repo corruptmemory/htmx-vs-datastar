@@ -138,7 +138,10 @@ func New(base string, desk *wizard.Desk) http.Handler {
 			if s := stream(w, r); s != nil {
 				askForTest(ctx, s)
 			}
-		case err != nil:
+		case err != nil || ctx.Err() != nil:
+			if err == nil {
+				err = ctx.Err() // created, but the request has ended
+			}
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		default:
 			templ.Handler(ds.Done(base, ws)).ServeHTTP(w, r)

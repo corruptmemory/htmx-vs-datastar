@@ -326,6 +326,25 @@ func TestTestClientGoneAfterResult(t *testing.T) {
 	})
 }
 
+func TestCreateClientGone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		desk := wizard.NewDesk(clock.System{}, 1)
+		defer desk.Close()
+		h := New(base, desk)
+		plain(t, h, "/test", signals(3, nil), "text/html")
+		rec := serve(h, request(goneCtx{t.Context()}, "POST", "/create", signals(4, nil)))
+		// The workspace is created, but the request has ended, so it is
+		// answered as a creation that could not finish: 503, with no done
+		// view.
+		if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "wiz-done") {
+			t.Errorf("POST /create = %d %q, want 503 and no done view", rec.Code, rec.Body.String())
+		}
+		if ws := desk.Snapshot(sess).(map[string]any)["workspaces"].([]wizard.Workspace); len(ws) != 1 {
+			t.Errorf("created %+v, want the one workspace", ws)
+		}
+	})
+}
+
 func TestCreateOutOfOrder(t *testing.T) {
 	tests := []struct {
 		name    string
