@@ -1,0 +1,144 @@
+package hx
+
+import (
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/jobs"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/uploads"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the upload page: links to the sample files, the upload form, the
+// line shown while an upload is in flight, the line for problems with a
+// file, and the [Panel] of job, or of no job when has is false. Choosing a
+// file writes its name and size into the uploading line's label. The form
+// posts itself as multipart/form-data to base + "/upload" and morphs the
+// answer into #job, or, on a 422, puts it inside #upload-msg; while the
+// request is in flight the uploading line carries htmx's request class,
+// which shows it, and the Upload button is disabled.
+templ Page(base string, job jobs.Job, has bool) {
+	@lab.HTMXPage("Upload, then process", []string{"hx-sse"}) {
+		<main class="upload-page">
+			<p class="upload-samples">
+				Sample files:
+				for _, n := range uploads.SampleSizes {
+					<a href={ templ.SafeURL(base + "/sample.csv?rows=" + strconv.Itoa(n)) }>{ rows(n) }</a>
+				}
+			</p>
+			<form
+				id="upload-form"
+				class="upload-form"
+				enctype="multipart/form-data"
+				hx-post={ base + "/upload" }
+				hx-encoding="multipart/form-data"
+				hx-target="#job"
+				hx-swap="outerMorph"
+				hx-status:422="target:#upload-msg swap:innerHTML"
+				hx-indicator="#upload-sending"
+				hx-disable="find button"
+			>
+				<label for="file">CSV file</label>
+				<input id="file" type="file" name="file" accept=".csv,text/csv" hx-on:change="const f = this.files[0]; document.getElementById('upload-label').textContent = f ? 'Uploading ' + f.name + ' (' + Math.ceil(f.size / 1024).toLocaleString() + ' KB)…' : 'Uploading…'"/>
+				<button class="button">Upload</button>
+			</form>
+			<div id="upload-sending" class="upload-sending htmx-indicator">
+				<label id="upload-label" for="upload-progress">Uploading…</label>
+				<progress id="upload-progress"></progress>
+			</div>
+			@message(false)
+			@Panel(base, job, has)
+		</main>
+	}
+}
+
+// Uploaded is the answer to a good upload: the panel of job, and
+// #upload-msg emptied out of band.
+templ Uploaded(base string, job jobs.Job) {
+	@Panel(base, job, true)
+	@message(true)
+}
+
+// Problem is the answer to a bad upload: msg alone, which the form's
+// hx-status:422 puts inside #upload-msg.
+templ Problem(msg string) {
+	{ msg }
+}
+
+// message is the empty line for problems with an upload. With oob set only
+// its content is swapped, out of band, so it stays the element that
+// assistive technology watches for changes.
+templ message(oob bool) {
+	<p
+		id="upload-msg"
+		role="alert"
+		if oob {
+			hx-swap-oob="innerHTML"
+		}
+	></p>
+}
+
+// Panel shows the session's job, which processes an uploaded file. With no
+// job it says so. While the job runs it shows the file's name, the job's
+// progress and a Cancel button; its progress element opens the event stream
+// at base + "/watch", each of whose messages replaces the panel until the
+// job ends. Once the job has finished it shows the file's name and the job's
+// status, with no stream to open. Either way it counts the row errors found
+// so far and lists the first 20. The root's id is "job", which every swap
+// targets.
+templ Panel(base string, job jobs.Job, has bool) {
+	<section id="job" class="job-panel">
+		if !has {
+			<p class="job-status">No file processed yet.</p>
+		} else {
+			<p class="job-status"><strong>{ job.Name }</strong> { string(job.Status) }</p>
+			if !job.Finished() {
+				<div id="job-progress" class="job-progress" hx-sse:connect={ base + "/watch" } hx-target="#job" hx-swap="outerMorph">
+					<progress max={ strconv.Itoa(job.Steps) } value={ strconv.Itoa(job.Done) }></progress>
+					<span>{ strconv.Itoa(job.Percent()) }%</span>
+				</div>
+				<button class="button" hx-post={ base + "/cancel" }>Cancel</button>
+			}
+			@rowErrors(job.Errors)
+		}
+	</section>
+}
+
+// rowErrors counts errs, the row errors found so far, lists the first
+// [shownErrors] of them, and says how many more there are.
+templ rowErrors(errs []string) {
+	<p class="upload-count">{ errorCount(len(errs)) }</p>
+	if len(errs) > 0 {
+		<ul class="upload-errors">
+			for _, e := range errs[:min(len(errs), shownErrors)] {
+				<li>{ e }</li>
+			}
+		</ul>
+	}
+	if len(errs) > shownErrors {
+		<p class="upload-more">and { strconv.Itoa(len(errs) - shownErrors) } more</p>
+	}
+}
+
+// shownErrors is the most row errors a panel lists.
+const shownErrors = 20
+
+// errorCount says how many row errors there are: "No row errors", "1 row
+// error" or "<n> row errors".
+func errorCount(n int) string {
+	switch n {
+	case 0:
+		return "No row errors"
+	case 1:
+		return "1 row error"
+	}
+	return strconv.Itoa(n) + " row errors"
+}
+
+// rows labels a sample of n rows, such as "2,000 rows".
+func rows(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s + " rows"
+}

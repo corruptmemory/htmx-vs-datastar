@@ -9,6 +9,7 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/chart"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/dashboard"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/longjob"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/upload"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/wizard"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
 )
@@ -30,5 +31,6 @@ func All(d Deps) []lab.Example {
 		chart.New(d.Clock, d.Seed),
 		busyform.New(d.Clock, d.Seed),
 		wizard.New(d.Clock, d.Seed),
+		upload.New(d.Clock, d.Seed),
 	}
 }

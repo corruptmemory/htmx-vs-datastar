@@ -432,3 +432,51 @@
   gap: var(--space-3);
   justify-items: start;
 }
+
+.upload-page {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-2);
+}
+
+.upload-samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.upload-form,
+.upload-sending {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.upload-form .button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* One line high when empty, so a message moves nothing below it. */
+.upload-page #upload-msg {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--color-brand);
+}
+
+.upload-count,
+.upload-more {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.upload-errors {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}

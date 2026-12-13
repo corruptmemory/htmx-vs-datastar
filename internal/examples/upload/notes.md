@@ -1,0 +1,304 @@
+A page that uploads a CSV of made-up customers, which the server checks and then processes as a
+job that reports bad rows without stopping. The page offers three sample files of 200, 2,000 and
+20,000 rows, generated from the lab's seed with a few bad rows in each. An upload is checked whole
+before anything starts: a file that cannot be processed at all (empty, a wrong header, no rows,
+not valid CSV, over 20,000 rows or over 5 MiB) is refused with a message and starts nothing. A
+file that passes starts a job on the long job's runner (example 5), whose 20 steps each take a
+slice of the rows and add that slice's row errors as they complete. The answer to the upload is
+the panel of the running job, and that panel holds the element that opens the job's event stream,
+as in the long job. Datastar posts the form with `@post(…, {contentType: 'form'})` and morphs
+`datastar-patch-elements` events; htmx posts it with `hx-post` and `hx-encoding`, and follows the
+job with `hx-sse:connect`.
+
+## Configuration
+
+**The server, the same in every column.** `POST /upload` wraps the body in `http.MaxBytesReader`
+at 5 MiB, then reads the file with `r.FormFile("file")` and checks it with `uploads.Parse`.
+
+- A body over 5 MiB, whether the file or any other part makes it so, is "The file is over 5 MiB."
+  The limit counts the whole body: the multipart envelope around one file was 190 B here
+  (126,786 B for the 126,596 B 2,000-row file), so a file within about that much of 5 MiB is
+  refused too. The 20,000-row cap stops a well-formed file long before that: the largest sample is
+  1.3 MB.
+- No file part, or a file part with no file chosen, is "Choose a file to upload." The input has no
+  `required`, so the browser lets an empty form through and the server says so.
+- A file that cannot be processed gives its own message: "The file is empty.", "The file has no
+  rows after the header.", "The first line must be the header id,name,email,country,plan,signed_up.",
+  "Line 1 is not valid CSV." for an image, and "The file has more than 20,000 rows."
+- A job already running in the session is "A job is already running."
+- A body that is not multipart at all (JSON, no content type, a broken envelope) answers 400; no
+  page sends one.
+
+The file is never stored: the handler parses it and keeps only the job's row errors. Under the
+5 MiB cap, `FormFile`'s 32 MiB in-memory limit keeps the whole part in memory.
+
+`GET /sample.csv?rows=N` answers `text/csv; charset=utf-8` with `Content-Disposition: attachment;
+filename="customers-N.csv"` for N of 200, 2,000 or 20,000, and 400 for anything else.
+
+**Datastar.**
+
+- `{contentType: 'form'}` on the form's `@post`. The default, `'json'`, sends the signals, not the
+  form. In form mode Datastar builds `new FormData(form)` and sends it as `multipart/form-data`
+  only when the form's `enctype` attribute says so; otherwise it sends the form URL-encoded, which
+  carries the file as the text `[object File]` (What was awkward; read from source,
+  `internal/web/assets/static/vendor/datastar/datastar.js:8`:
+  `let Z=b.getAttribute("enctype")==="multipart/form-data";Z||(j["Content-Type"]="application/x-www-form-urlencoded")`).
+  So the form carries `enctype="multipart/form-data"`; the
+  [actions reference](https://data-star.dev/reference/actions) says of it, "This should be used
+  when uploading files." A form request sends no signals.
+- `data-on:submit` on the form: Datastar prevents the browser's own submit for a `submit` handler on
+  a form ([attributes reference](https://data-star.dev/reference/attributes), `data-on`).
+- `data-indicator:_uploading` on the form, true while a request the form started is in flight
+  (`datastar.js:9`); `data-attr:disabled="$_uploading"` on the Upload button; and
+  `data-show="$_uploading"` on the uploading line, with `style="display: none"` so it stays hidden
+  before Datastar runs, as the reference advises for `data-show`. By default nothing marks the
+  request in flight.
+- The button is disabled because the default `requestCancellation: 'auto'` aborts an earlier
+  request with the same method and URL, from any element (`datastar.js:6`): a second Upload would
+  abort the first upload and start again.
+- `data-on:change` on the file input puts `el.files[0]`'s name and size in the local signals
+  `_file.name` and `_file.size`, which the uploading line's `data-text` shows.
+- The running panel opens `GET /watch` with `data-init="@get('…/watch')"` and keeps every fetch
+  default, for the reasons the long job's notes give.
+
+**htmx.**
+
+- `hx-encoding="multipart/form-data"`, the attribute htmx's docs name for file uploads
+  ([hx-encoding](https://four.htmx.org/reference/attributes/hx-encoding/)). htmx sends multipart
+  when `hx-encoding`, or failing that the form's `enctype`, says so, and URL-encoded otherwise
+  (read from source, `internal/web/assets/static/vendor/htmx/htmx.min.js`:
+  `"multipart/form-data"!==(this.#E(t,"hx-encoding")??s?.enctype)`). The form also carries
+  `enctype`, the look both columns share, so here the attribute repeats it (Lighter markup).
+- `hx-target="#job"` and `hx-swap="outerMorph"`: the default target is the form and the default
+  swap `innerHTML` (`defaultSwap:"innerHTML"`); the answer is the panel, morphed in place.
+- `hx-status:422="target:#upload-msg swap:innerHTML"`. htmx 4.0.2 swaps every response except 204
+  and 304 (`noSwap:[204,304]`), so without it a refused file's 422 would replace the panel with the
+  bare message. With it, the message goes inside `#upload-msg`.
+- `hx-indicator="#upload-sending"`: without it htmx's request class goes on the requesting element,
+  the form, and the uploading line sits after the form. htmx's own indicator CSS
+  (`includeIndicatorCSS`, on by default) shows the line while the class is on it.
+- `hx-disable="find button"` disables Upload while the request runs. By default nothing is
+  disabled, and the default `hx-sync`, "queue first", would send a second Upload after the first
+  had finished, to be told a job is running.
+- `hx-on:change` on the file input writes the file's name and size into the uploading line's
+  label.
+- The running panel's `#job-progress` carries `hx-sse:connect="…/watch"`, `hx-target="#job"` and
+  `hx-swap="outerMorph"`, the long job's stream mode. There is no poll mode here.
+- Cancel answers 204 in every column, which htmx does not swap; the stream brings the canceled
+  panel, as it does in Datastar.
+
+## Findings
+
+Observed in the lab in headless Brave over HTTP/2, with latency at 500 ms and gzip on unless
+stated. Statements read from source rather than seen say so. Every upload chose its file with
+Playwright's `setInputFiles`, which also lets the image past the input's
+`accept=".csv,text/csv"`, as a person can by choosing "All files" in the picker. KB means 1,024 B.
+
+### The sequence
+
+Reset, then in each pane in turn: tag `#upload-msg` with a property; download the 2,000-row
+sample by its link; upload a 1,795 B PNG; press Upload with no file; upload a 6 MiB CSV; upload
+the 2,000-row sample; upload the 200-row sample while that job runs; watch the job to its end;
+download the 20,000-row sample, upload it and watch it to its end.
+
+All three panes showed the same, in the same order:
+
+| step | `#upload-msg` | panel |
+|---|---|---|
+| image | Line 1 is not valid CSV. | No file processed yet. |
+| no file | Choose a file to upload. | No file processed yet. |
+| 6 MiB | The file is over 5 MiB. | No file processed yet. |
+| 2,000 rows | empty | customers-2000.csv running, 1 row error after the first step |
+| 200 rows while it ran | A job is already running. | the 2,000-row job going on |
+| 2,000 rows, at the end | A job is already running. | succeeded, 60 row errors, 20 listed, "and 40 more" |
+| 20,000 rows | empty | customers-20000.csv running |
+| 20,000 rows, at the end | empty | succeeded, 735 row errors, 20 listed, "and 715 more" |
+
+- The downloads were `customers-2000.csv` and `customers-20000.csv`, 126,596 B and 1,305,482 B.
+- The first row error in both jobs was "Row 85: the sign-up date must be YYYY-MM-DD."
+- Each job's `/watch` stream ended once the job had finished, and no request followed.
+- `#upload-msg` keeps the last message until the next answer: "A job is already running." stayed
+  through the end of the 2,000-row job, and the next good upload emptied it.
+- The browser logged "Failed to load resource: the server responded with a status of 422" four
+  times, once for each refused upload in the htmx pane. Datastar answers a refused file with 200
+  and an event, so its panes logged nothing.
+
+### `#upload-msg` keeps its node
+
+A property set on `#upload-msg` before the sequence was still on it after every answer, in every
+pane: the four refusals, the two good uploads that emptied it, and the job's patches of the panel
+beside it. Datastar morphs the element by its id; htmx swaps the 422's text into it, and the good
+upload's out-of-band copy with `hx-swap-oob="innerHTML"` replaces only its content. Not checked
+with a screen reader.
+
+### What each pane could show during an upload
+
+Both libraries send the request with `fetch` (`datastar.js:9`, `await fetch(o,{…,signal:H})`;
+`htmx.min.js`, `e.fetch(e.request.action,e.request)`), and neither file holds any upload progress:
+no `XMLHttpRequest`, and not the word "progress", in either (read from source). A `fetch` reports
+nothing until the response's headers arrive, so neither library can say how much of the file has
+gone. Each pane shows what the browser knows before sending: the file's name and size, read from
+the input's `File` on `change`, beside a `<progress>` with no value, which the browser draws as
+indeterminate.
+
+Sampled 100 ms and 400 ms after each Upload click:
+
+- **Datastar:** the uploading line was shown at 100 ms (`display: flex`), labelled "Uploading
+  customers-2000.csv (124 KB)…" or "Uploading customers-20000.csv (1,275 KB)…", or "Uploading…"
+  with no file chosen, and Upload was disabled; the line was hidden and the button enabled again
+  once the answer came.
+- **htmx:** the same label and the same disabled button, with the line still fading in at 100 ms
+  (opacity 0.23 to 0.32, htmx's 200 ms transition) and fully shown at 400 ms.
+
+A real percentage would need code outside both libraries: an `XMLHttpRequest` with
+`upload.onprogress` posting the same `FormData`, the same hand-written script in either column.
+Not built. On this machine the upload itself is too quick to watch: the wire panel timed each
+20,000-row upload at 509 ms to 514 ms, 500 ms of it the lab's latency.
+
+The 6 MiB file did not have to be sent whole. The server read 5 MiB and 1 B, the most the limit
+lets through (the wire panel's request body, 5,242,881 B, against the file's 6,291,539 B), and
+answered at once: the wire panel timed it at 514 ms to 515 ms, 500 ms of it the lab's latency, and
+each pane showed the message.
+
+### Where the state lived
+
+- **Server, every column:** one job per session in the column's own runner. The state panel showed
+  `null` before the first good upload, then the job: id, steps, steps done, status, the file's
+  name, and the row errors so far. The file itself is not kept.
+- **Browser, ds-sdk and ds-raw:** the URL, the file input, and the local signals `_file` (name and
+  size) and `_uploading`. Datastar sends no signal whose name starts with `_` (the default
+  `filterSignals` excludes `/(^|\.)_/`, `datastar.js:6`), and a form request sends none, so no
+  request carried them: `GET /watch` went out with `datastar=%7B%7D`, the empty object.
+- **Browser, htmx:** the URL and the file input, which the client panel showed as
+  `file = customers-20000.csv`. During an upload the client panel showed
+  `disabled button.button "Upload"` and `requesting div#upload-sending` in htmx, and
+  `disabled button.button "Upload"` with `"_uploading": true` in Datastar.
+
+### Requests and bytes for the sequence
+
+Bytes are raw / sent with gzip. The page is from a fresh session; every other answer is from the
+sequence above.
+
+| request | ds-sdk | ds-raw | htmx |
+|---|--:|--:|--:|
+| page | 1,808 / 847 | 1,808 / 847 | 1,794 / 820 |
+| image refused | 109 / 144 | 108 / 143 | 24 / 49 |
+| no file | 109 / 144 | 108 / 143 | 24 / 49 |
+| 6 MiB refused | 108 / 143 | 107 / 142 | 23 / 48 |
+| 2,000 rows accepted | 543 / 391 | 541 / 387 | 469 / 292 |
+| its `/watch` | 27,153 / 1,239 | 27,590 / 1,270 | 26,750 / 1,203 |
+| busy | 110 / 145 | 109 / 144 | 25 / 50 |
+| 20,000 rows accepted | 544 / 392 | 542 / 388 | 470 / 293 |
+| its `/watch` | 28,559 / 1,247 | 30,051 / 1,287 | 29,251 / 1,246 |
+
+- **The uploads were the same in every column:** 1,978 B for the image, 188 B with no file,
+  126,786 B for 2,000 rows, 12,469 B for 200 rows and 1,305,673 B for 20,000 rows, each the file
+  and a multipart envelope of about 190 B. Neither library compresses a request body. The headers
+  differ, which the wire panel does not count: Datastar adds `Datastar-Request: true`, htmx
+  `HX-Request`, `HX-Request-Type`, `HX-Source`, `HX-Target` and `HX-Current-URL`.
+- **A refused file:** Datastar answers with one event holding the whole `#upload-msg` element,
+  108 B to 110 B; htmx with the message alone and status 422, 23 B to 25 B. With gzip on, answers
+  this small grow by 25 B to 35 B.
+- **An accepted file:** the panel is the same 409 B in both libraries. Datastar's other 134 B are
+  two events, the panel and the emptied `#upload-msg`, each with its event line and `elements`
+  prefix; htmx's other 60 B are the emptied `#upload-msg` with `hx-swap-oob="innerHTML"`. The
+  lighter form of each is measured below.
+- **The `/watch` streams** sent 19 to 21 events, the count depending on how far the job had got
+  when the stream opened, so their totals differ by run, not by library. The long job's notes
+  compare bytes per event.
+- **The sample downloads,** the same in each column: 126,596 B (25,527 B with gzip) and
+  1,305,482 B (247,296 B).
+
+### Lighter markup, measured and not adopted
+
+Each was built in a scratch copy, run in the browser and measured as above, unless it says
+"counted".
+
+- **Datastar: one event for an accepted file.** A `datastar-patch-elements` event patches every
+  top-level element in it by its id ([SSE events](https://data-star.dev/reference/sse_events)).
+  Sent as one event with `templ.Join(ds.Panel(…), ds.Message(""))`, the answer was 494 / 311 B
+  against 543 / 391 B, and `#upload-msg` was emptied and kept its node. Not adopted: the column
+  sends one patch for each part of the page, each only if the one before succeeded, as the earlier
+  examples do.
+- **htmx: `<hx-partial id="upload-msg"></hx-partial>`** in place of the out-of-band
+  `<p … hx-swap-oob="innerHTML">`. htmx 4's partial swaps the inner HTML of the element with its id
+  ([hx-partial](https://four.htmx.org/reference/tags/hx-partial/)). The answer was 450 / 276 B
+  against 469 / 292 B, and `#upload-msg` was emptied and kept its node. Not adopted: the column
+  uses `hx-swap-oob`, as the earlier examples do for an element out of band.
+- **htmx: no `hx-encoding`.** With the attribute removed from the form in the live pane, the
+  200-row upload still went as `multipart/form-data` (12,469 B) and the job ran to "succeeded",
+  because htmx falls back to the form's `enctype`. The page would be 34 B smaller, 8 B with gzip.
+  Dropping `enctype` and keeping `hx-encoding` would save 30 B in htmx alone (counted). Not
+  adopted: htmx's docs name `hx-encoding` for uploads, and both columns' forms share
+  `enctype="multipart/form-data"`, which the Datastar column needs.
+- **htmx: the uploading line inside the form.** htmx would then show it with no `hx-indicator`,
+  since the request class lands on the form and its indicator CSS shows an `.htmx-indicator`
+  inside a requesting element: 51 B less on the page, the attribute and the line's `id` (counted).
+  Not adopted: both columns show the line under the form.
+- **Datastar: the file as base64 in a signal,** the approach of Datastar's
+  [file upload example](https://data-star.dev/examples/file_upload): an input with
+  `data-bind:csv` and `@post` in the default JSON mode, the server decoding the base64. The signal
+  must not start with `_`, or Datastar would not send it. With the 2,000-row file the signal held
+  168,796 B of base64, the POST body was 168,867 B against the multipart upload's 126,786 B
+  (+33%), and the job ran to "succeeded". The signal then went with every later request:
+  `GET /watch` carried the whole file again in its URL, a query of 168,932 B. With the 20,000-row
+  file the POST body was 1,740,716 B, and the `/watch` URL of 1,740,826 B never reached the server;
+  the same URL fetched by hand from the pane failed with `TypeError: Failed to fetch`. Keeping the
+  signal out of later requests would take a patch that empties it or a `filterSignals` option on
+  each of them. The example's own form says "Pick anything less than 1MB". Not adopted: the
+  [actions reference](https://data-star.dev/reference/actions) says `multipart/form-data` "should
+  be used when uploading files".
+- **Datastar: backtick strings.** ``@post(`…/upload`, {contentType: `form`})`` would avoid four
+  `&#39;`, 16 B on the page, and the running panel's two URLs 16 B in each answer and event that
+  carries it (counted). Not adopted: Datastar's docs write `@post('/endpoint')`, as the earlier
+  examples' columns keep.
+
+### The long job's runner, reused
+
+The runner is example 5's, unchanged in shape: one job per session, `Start` refusing a second
+with `ErrBusy`, `Cancel`, and `Watch` for the stream. A checked file becomes its spec through
+`Result.Spec(name)`: the file's name, 20 steps (fewer for a file of fewer rows), and each bad row's
+message on the step that processes that row. A step adds its messages when it completes, so the
+count and the list grow with the progress bar, and a bad row never fails the job. The panel and
+its `/watch` stream follow the long job's shape in every column.
+
+### Line counts
+
+From the source panel. Every column also uses `internal/domain/jobs` and
+`internal/domain/uploads`, which the panel names without counting.
+
+- **ds-sdk:** 192 lines (`ds/views.templ` 80, `dssdk/handlers.go` 112), nothing shared in the
+  repository.
+- **ds-raw:** 207 lines (`ds/views.templ` 80, `dsraw/handlers.go` 127) + 196 shared
+  (`internal/dsraw` 85, `internal/sse` 111).
+- **htmx:** 221 lines (`hx/handlers.go` 117, `hx/views.templ` 104) + 111 shared (`internal/sse`).
+
+Each column reads the file and turns errors into messages in its own two small functions, `read`
+and `problem`, the same in all three.
+
+### The SDK against the standard library
+
+- The ds-raw handler is 15 lines longer than ds-sdk's: it renders each element to a string before
+  sending it, and answers 500 when a stream cannot start, where the SDK's `NewSSE` panics (each
+  column's `TestStreamSetupFailure`).
+- The SDK ends each event with one more blank line, 1 B an event. `TestSDKAndRawEmitSameEvents`
+  runs the page, every refused file, an accepted one, a busy one, the running page, `/watch`, a
+  sample and Cancel in both columns, and finds the same events.
+
+### What was awkward
+
+- **Neither library can show upload progress.** Both send with `fetch`, so each pane can name the
+  file and its size and show an indeterminate bar, nothing more (What each pane could show).
+- **The uploading line moves the page in Datastar and holds its place in htmx.** `data-show` hides
+  with `display: none` (`datastar.js:9`), so the panel moves down a line when an upload starts and
+  back when it ends. htmx's indicator CSS hides with `opacity:0; visibility: hidden`, so the line
+  keeps its room and the htmx panel sits a line lower at rest. Each column keeps its library's
+  default.
+- **Datastar's form mode depends on an HTML attribute.** With `enctype` removed from the form in
+  the ds-sdk pane, the upload went URL-encoded as `file=%5Bobject+File%5D`, 22 B, and the server
+  answered 400. The page showed nothing; only the browser's console logged the 400.
+- **The obvious Datastar approach doesn't scale.** The official example's base64 signal costs a
+  third more on the upload and goes with every later request until it is emptied (Lighter markup).
+- **A refused file answers 422 in htmx,** which the browser logs as an error in the console;
+  Datastar answers 200, which it does not.
+- No column keeps a workaround.
