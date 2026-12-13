@@ -233,14 +233,17 @@ sequence above. Run again with gzip off, every answer was sent at its raw size.
   `hx-status:422="target:#upload-msg swap:innerHTML"`, 50 B of the page's 1,794 B, compressed with
   the rest of the page when gzip is on.
 - **The refusals' headers over HTTP/2.** HPACK sends a header in full the first time on a
-  connection and as an index into a table after that. Measured with the DevTools protocol (the
-  HEADERS frame, `Network.responseReceived`'s `encodedDataLength`), pressing Upload with no file in
-  one pane on a fresh connection, gzip off: the first refusal's headers were 79 B in each Datastar
-  column against 42 B for htmx's first 422, and every later one 15 B against 13 B. With gzip on,
-  later ones were 17 B against 15 B. Without the two headers, answering the element whole
-  (Lighter markup), Datastar's later ones were 13 B, as htmx's are. An answer in a new second
-  carried the new `Date`, about 23 B more, in every column. The three panes share one connection,
-  so in the lab the second Datastar pane reuses the entries the first one added.
+  connection and after that as an index into a table, 1 B a header here. Measured with the
+  DevTools protocol (the HEADERS frame, `Network.responseReceived`'s `encodedDataLength`), pressing
+  Upload with no file in one pane on a fresh connection, gzip off: the first refusal's headers were
+  79 B in each Datastar column against 42 B for htmx's first 422, and every later one 15 B against
+  13 B. In a run of both gzip modes, later ones were 15 B against 13 B with gzip off and 17 B
+  against 15 B with gzip on. Answering the element whole, without the two headers (Lighter
+  markup), the same run gave 13 B against 13 B with gzip off and 15 B against 17 B with gzip on:
+  later headers vary by a few bytes with what the table holds, and the two headers' own share is
+  their 2 B of references. An answer in a new second carried the new `Date`, about 23 B more, in
+  every column. The three panes share one connection, so in the lab the second Datastar pane
+  reuses the entries the first one added.
 - **An accepted file:** the panel is the same 409 B in both libraries. Datastar's other 36 B are
   the emptied `#upload-msg`; htmx's other 60 B are the same element with
   `hx-swap-oob="innerHTML"`, which sends it out of band. The Datastar answer is 24 B smaller, 17 B
@@ -272,11 +275,12 @@ Each was built in a scratch copy, run in the browser and measured as above, unle
   into the element with its id in the default mode, as it does the accepted answer's elements. The
   image and no file were 60 / 85 B, the 6 MiB file 59 / 84 B and the busy refusal 61 / 86 B,
   against 24 / 49 B, 24 / 49 B, 23 / 48 B and 25 / 50 B; the 36 B are the element's tags. Its
-  headers were 13 B a refusal once HTTP/2 had indexed them, 2 B fewer than with the two headers.
-  The morph kept the element, its role and the messages, and the uploading line hid and the button
-  came back, as with the two headers. Not adopted: htmx sends the message alone into the kept element, and
-  Datastar does the same with two headers, 36 B less a body for 2 B more of headers once indexed
-  and 37 B more on a connection's first refusal.
+  later headers were 13 B with gzip off and 15 B with gzip on, 2 B fewer than with the two headers
+  (Requests and bytes). The morph kept the element, its role and the messages, and the uploading
+  line hid and the button came back, as with the two headers. Not adopted: htmx sends the message
+  alone into the kept element, and Datastar does the same with two headers: 36 B less a body, for
+  2 B more of headers on each later refusal, and on a connection's first refusal 79 B of headers
+  against htmx's 42 B.
 - **htmx: `<hx-partial id="upload-msg"></hx-partial>`** in place of the out-of-band
   `<p … hx-swap-oob="innerHTML">`. htmx 4's partial swaps the inner HTML of the element with its id
   ([hx-partial](https://four.htmx.org/reference/tags/hx-partial/)). The answer was 450 / 276 B
