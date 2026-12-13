@@ -55,6 +55,14 @@ after every answer, in all three panes (Findings).
   replaced, then `<p id="form-msg" role="status"></p>`. A good save answers 200 with four, in the
   default mode: the cleared form, the status line with its message, `#saved`, then
   `{"name":"","email":"","plan":"","seats":""}`, which empties the fields.
+- Both answers stay event streams, though Datastar also patches a plain answer: `text/html` as
+  elements, each by its id, or `application/json` as signals
+  ([actions reference](https://data-star.dev/reference/actions), "Response Handling"; read from
+  source, `datastar.js:9`). A good save patches signals as well as elements, and a plain answer
+  carries one kind of patch. A failed save patches elements only, but in two modes, the form
+  replaced and the status line morphed, and a plain `text/html` answer gives every element one
+  mode, the default or the one its `datastar-mode` header names. Both were measured, and each
+  lost one of the two (Lighter markup).
 - `requestCancellation` stays `'auto'` (`fetch.ts:43`): a second `@post` to the same URL would
   abort the first (`:58-62`). No second request reached it (Findings).
 
@@ -235,7 +243,10 @@ counts them (response bodies):
   Datastar's `data-bind`, `data-on:submit`, `data-indicator`, `data-attr` and `data-text`.
   Datastar's other 152 B were the two events' framing, 68 B and 49 B (the event line, the
   `mode replace` line in the first, the `elements` prefix and the blank lines), and the 35 B status
-  line; htmx's other 59 B the status line with `hx-swap-oob="innerHTML"`.
+  line; htmx's other 59 B the status line with `hx-swap-oob="innerHTML"`. The framing is a cost
+  chosen, not one Datastar imposes: as one `text/html` body the same answer was 1,403 B, 53 B
+  under htmx's, and lost either the status line's element or focus on a repeated failure
+  (Lighter markup).
 - The good save's answer carried a form of 1,033 B in Datastar against 1,075 B in htmx; Datastar's
   other 395 B were four events' framing, the status line, `#saved` and the emptied signals, htmx's
   other 201 B the status line and the list out of band.
@@ -274,6 +285,20 @@ Raw bytes unless stated; "counted" means worked out from the answers above, not 
   against 1,428 / 796 B, gzip off / on. A failed save's two patches cannot share an event: the
   form is replaced and the status line morphed. Not adopted: the column keeps one patch for each
   part of the page, the shape the plan sets out, and records the cost here.
+- **Datastar: a failed save as one `text/html` body, with `datastar-mode: replace`.** Datastar reads
+  an HTML answer's mode from that response header (read from source, `datastar.js:9`, the
+  `"selector","mode",…` it reads as `datastar-*` headers). The form and the emptied status line,
+  joined with `templ.Join`, were 1,403 B (544 B with gzip) in both Datastar columns against
+  1,520 B and 1,518 B (669 B and 667 B) as two events, and the taken email 1,178 B (491 B) against
+  1,295 B and 1,293 B (611 B and 609 B). The header adds 20 B of name and value, which the wire
+  panel does not count. Name took focus on both empty saves and Email on the taken one, but the
+  status line was replaced with the form: the property set on `#form-msg` was gone after the first
+  failed save, in both Datastar panes. Not adopted: the status line must stay the element a screen
+  reader watches.
+- **Datastar: the same body in the default mode,** with no header: the same bytes, and
+  `#form-msg` kept its element through every answer, but the second empty save left focus on
+  `<body>` in both Datastar panes, as the morphed form's unchanged `data-init` did not run again.
+  Not adopted: focus on the first invalid field is part of the pattern.
 - **htmx: `<hx-partial id="form-msg">`.** htmx 4's partial targets the element with its id and
   swaps its inner HTML by default ([docs](https://four.htmx.org/docs), "Partials"), 20 B shorter
   than `<p id="form-msg" role="status" hx-swap-oob="innerHTML">`. It ran the sequence with the same
