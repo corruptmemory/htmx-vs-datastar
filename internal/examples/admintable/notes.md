@@ -68,7 +68,7 @@ the choices the pattern needed.
   the answer, as in htmx, whose failed save answers 422.
 - Every other answer stays an event stream. A plain answer carries one kind of patch, elements
   (`text/html`), signals (`application/json`) or a script (`text/javascript`), and each of these
-  carries two:
+  carries two or three:
   - `GET /rows`: the query's signals, the section in mode `replace`, and the push script; with
     `back=1`, the signals and the section.
   - `GET /users/{id}/edit`: the row's edit signals, then the edit row.

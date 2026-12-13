@@ -224,7 +224,8 @@ so both columns keep their markup.
   errors. The running panel shrank by 16 B and the finished panel by 8 B, and every answer and
   event that carries one with it: the stream was 11,483 B against 11,811 B (ds-raw 11,462 B against
   11,790 B). The page shrank by 8 B, to 1,046 B. With gzip on the stream sent 947 B against 951 B
-  (ds-raw 952 B against 957 B). Datastar's docs and examples write the URL in single quotes,
+  (ds-raw 952 B against 957 B), measured on an earlier build with a job of 7.1 s; gzip figures
+  shift by a few bytes from run to run. Datastar's docs and examples write the URL in single quotes,
   `@get('/endpoint')`.
 - **Datastar: an event stream for `POST /start`'s answer,** the way both columns answered before:
   one `datastar-patch-elements` event holding the panel. It was 374 B in ds-sdk and 373 B in ds-raw
@@ -296,9 +297,9 @@ apart. Once the job had finished the root carried none of them, and no request f
 
 As in the dashboard's notes, read from source in datastar-go v1.2.2: `Connection: keep-alive` on
 HTTP/1 only (absent here on HTTP/2), and a mutex that one writer per stream never contends
-(`dssdk/handlers.go:69-93`). For this example:
+(`dssdk/handlers.go:68-92`). For this example:
 
-- `datastar.NewSSE` panics when its first flush fails, on `GET /watch` (`dssdk/handlers.go:75`),
+- `datastar.NewSSE` panics when its first flush fails, on `GET /watch` (`dssdk/handlers.go:74`),
   by the SDK's design for a fault of the environment; ds-raw answers 500 there
   (`dsraw/handlers.go:74-78`), and htmx on its `/watch` (`hx/handlers.go:93-97`). `POST /start`
   answers HTML and needs no flush. As the dashboard's notes describe, the app's `Recoverer` turns the

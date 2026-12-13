@@ -235,10 +235,11 @@ sequence above. Run again with gzip off, every answer was sent at its raw size.
 Each was built in a scratch copy, run in the browser and measured as above, unless it says
 "counted".
 
-- **Datastar: an event stream for the upload's answer,** the way the earlier examples answer, built
-  and run first. A refused file was one `datastar-patch-elements` event, 108 B to 110 B (143 B to
-  145 B with gzip), against 59 B to 61 B (84 B to 86 B) as HTML. An accepted file was two events,
-  the panel and then the emptied `#upload-msg`, 541 B to 544 B (387 B to 392 B), or 494 / 311 B
+- **Datastar: an event stream for the upload's answer,** as examples 1 to 6 still answer where
+  one answer patches signals and elements, or elements in two modes; built and run first. A refused
+  file was one `datastar-patch-elements` event, 108 B to 110 B (143 B to 145 B with gzip), against
+  59 B to 61 B (84 B to 86 B) as HTML. An accepted file was two events, the panel and then the
+  emptied `#upload-msg`, 541 B to 544 B (387 B to 392 B), or 494 / 311 B
   as one event holding both ([SSE events](https://data-star.dev/reference/sse_events): an event
   patches every top-level element in it by its id), against 445 B to 446 B (273 B to 276 B) as
   HTML. The elements, the morph by id and the node kept were the same; the event framing was all

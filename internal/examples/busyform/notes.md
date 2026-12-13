@@ -62,7 +62,7 @@ after every answer, in all three panes (Findings).
   carries one kind of patch. A failed save patches elements only, but in two modes, the form
   replaced and the status line morphed, and a plain `text/html` answer gives every element one
   mode, the default or the one its `datastar-mode` header names. Both were measured, and each
-  lost one of the two (Lighter markup).
+  lost one of the two, so the stream's framing is what keeping both costs (Lighter markup).
 - `requestCancellation` stays `'auto'` (`fetch.ts:43`): a second `@post` to the same URL would
   abort the first (`:58-62`). No second request reached it (Findings).
 
@@ -243,9 +243,10 @@ counts them (response bodies):
   Datastar's `data-bind`, `data-on:submit`, `data-indicator`, `data-attr` and `data-text`.
   Datastar's other 152 B were the two events' framing, 68 B and 49 B (the event line, the
   `mode replace` line in the first, the `elements` prefix and the blank lines), and the 35 B status
-  line; htmx's other 59 B the status line with `hx-swap-oob="innerHTML"`. The framing is a cost
-  chosen, not one Datastar imposes: as one `text/html` body the same answer was 1,403 B, 53 B
-  under htmx's, and lost either the status line's element or focus on a repeated failure
+  line; htmx's other 59 B the status line with `hx-swap-oob="innerHTML"`. The framing is what
+  keeping both the status line's element and focus costs in Datastar with these views: as one
+  `text/html` body the answer was 1,403 B, 53 B under htmx's, but a plain answer gives all its
+  elements one mode, and it lost either the status line's element or focus on a repeated failure
   (Lighter markup).
 - The good save's answer carried a form of 1,033 B in Datastar against 1,075 B in htmx; Datastar's
   other 395 B were four events' framing, the status line, `#saved` and the emptied signals, htmx's

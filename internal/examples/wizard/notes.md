@@ -318,9 +318,9 @@ Raw bytes unless stated; "counted" means worked out from the answers above, not 
 From the source panel. Every column also uses `internal/domain/wizard`, which the panel names
 without counting.
 
-- **ds-sdk:** 267 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dssdk/handlers.go` 107),
+- **ds-sdk:** 270 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dssdk/handlers.go` 110),
   nothing shared in the repository.
-- **ds-raw:** 292 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dsraw/handlers.go` 132) + 196
+- **ds-raw:** 295 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dsraw/handlers.go` 135) + 196
   shared (`internal/dsraw` 85, `internal/sse` 111).
 - **htmx:** 233 lines (`hx/handlers.go` 95, `hx/views.templ` 138, the `<style>` rules included).
 
@@ -334,9 +334,10 @@ without counting.
   runs the page and answers of `/next`, `/test` and `/create` in both columns, failing, passing
   and bad requests, and finds the same status and Content-Type for every answer, the same events
   in each stream and the same body in each plain answer.
-- A test that passes after its client has gone is still remembered. The stream answered 200 with
-  no events; templ's handler renders nothing once the request's context has ended and answers
-  500. Neither reaches anyone (`TestTestClientGoneAfterResult` in each column).
+- A test that passes after its client has gone is still remembered, and the answer is 503, as for
+  a test the request's end cut short: both columns check the request's context before rendering
+  the result (`TestTestClientGoneAfterResult` in each column). The stream answered 200 with no
+  events; templ's handler, left to find the ended context itself, would answer 500.
 
 ### What was awkward
 

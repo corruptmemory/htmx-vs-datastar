@@ -105,7 +105,10 @@ func New(base string, desk *wizard.Desk) http.Handler {
 			if s := stream(w, r); s != nil && patchElement(ctx, s, ds.Fields(3, ve), dsraw.Patch{Mode: "replace"}) == nil {
 				patchElement(ctx, s, ds.ConnResult(""), dsraw.Patch{})
 			}
-		case err != nil && (errors.Is(err, wizard.ErrClosed) || ctx.Err() != nil):
+		case errors.Is(err, wizard.ErrClosed) || ctx.Err() != nil:
+			if err == nil {
+				err = ctx.Err() // the test passed, but the request has ended
+			}
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		default:
 			msg := ds.Connected(sig.Host, sig.Port)

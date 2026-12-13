@@ -100,7 +100,10 @@ func New(base string, desk *wizard.Desk) http.Handler {
 			if sse.PatchElementTempl(ds.Fields(3, ve), datastar.WithModeReplace()) == nil {
 				sse.PatchElementTempl(ds.ConnResult(""))
 			}
-		case err != nil && (errors.Is(err, wizard.ErrClosed) || r.Context().Err() != nil):
+		case errors.Is(err, wizard.ErrClosed) || r.Context().Err() != nil:
+			if err == nil {
+				err = r.Context().Err() // the test passed, but the request has ended
+			}
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		default:
 			msg := ds.Connected(sig.Host, sig.Port)

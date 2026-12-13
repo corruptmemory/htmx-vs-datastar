@@ -315,11 +315,10 @@ func TestTestClientGoneAfterResult(t *testing.T) {
 		desk := wizard.NewDesk(clock.System{}, 1)
 		defer desk.Close()
 		rec := serve(New(base, desk), request(goneCtx{t.Context()}, "POST", "/test", signals(3, nil)))
-		// The test passed, so the answer is the usual one. templ renders
-		// nothing once the request's context has ended and answers 500,
-		// which the client that has gone never reads.
-		if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "conn-result") {
-			t.Errorf("POST /test = %d %q, want 500 and no result", rec.Code, rec.Body.String())
+		// The test passed, but the request has ended, so it is answered
+		// as one that could not finish: 503, with no result.
+		if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "conn-result") {
+			t.Errorf("POST /test = %d %q, want 503 and no result", rec.Code, rec.Body.String())
 		}
 		if !desk.Tested(sess, "db.example.com", "5432") {
 			t.Error("passed test not remembered")

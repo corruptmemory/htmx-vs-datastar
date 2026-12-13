@@ -186,7 +186,8 @@ func goodRange(t *testing.T) *http.Request {
 }
 
 // htmlAnswer returns the body of rec, failing t unless it is a 200
-// text/html answer, which Datastar patches as elements, each by its id.
+// text/html answer with no datastar-mode header, which Datastar patches as
+// elements, each by its id in the default mode.
 func htmlAnswer(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()
 	if rec.Code != http.StatusOK {
@@ -194,6 +195,9 @@ func htmlAnswer(t *testing.T, rec *httptest.ResponseRecorder) string {
 	}
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Errorf("Content-Type %q, want text/html", ct)
+	}
+	if mode := rec.Header().Get("datastar-mode"); mode != "" {
+		t.Errorf("datastar-mode %q, want none: the default mode", mode)
 	}
 	return rec.Body.String()
 }
