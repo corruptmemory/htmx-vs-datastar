@@ -126,9 +126,10 @@ defaults suited to running the lab locally:
 | `server.listen` | `127.0.0.1:8443` | Listen address (HTTPS only; see Transport) |
 | `server.tls_cert` | `certs/lab.pem` | TLS certificate, made by `./build.sh --certs` |
 | `server.tls_key` | `certs/lab-key.pem` | TLS key |
-| `lab.default_latency` | `0ms` | Added delay on example responses until a session picks its own |
+| `lab.default_latency_ms` | `0` | Added delay on example responses, in milliseconds (0, 50, 200 or 500), until a session picks its own |
+| `lab.compression` | `"gzip"` | Response compression, `gzip` or `off`, until a session picks its own |
 | `lab.seed` | `1` | Seed for every synthetic dataset |
-| `inspect.body_limit` | `64KiB` | Largest request or response body the wire inspector records whole |
+| `inspect.body_limit_bytes` | `65536` | Largest request or response body the wire inspector records whole, in bytes |
 | `inspect.entries` | `500` | Wire entries kept per session and pane |
 
 ### URLs
@@ -232,8 +233,8 @@ notes ▸
   counts that column's open streams.
 - **Wire capture.** Middleware on `/x/{example}/{impl}/` wraps the `ResponseWriter`: it records the
   request, tees the response to the store as it is written, keeps `http.Flusher` working, and for
-  event streams splits the teed bytes into events. Bodies over `inspect.body_limit` are recorded
-  truncated, with their full size. The store is an actor holding a bounded buffer per session and
+  event streams splits the teed bytes into events. Bodies over `inspect.body_limit_bytes` are
+  recorded truncated, with their full size. The store is an actor holding a bounded buffer per session and
   pane, publishing new entries to subscribers.
 - **Server state.** Each domain store offers a snapshot for a session as JSON and notifies the lab
   when it changes; the lab streams snapshots to the state panel.

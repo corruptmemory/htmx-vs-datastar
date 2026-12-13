@@ -49,7 +49,7 @@ func Valid(s string) bool {
 // Middleware makes the request's session ID available through From. A
 // well-formed cookie is kept as is; a missing or malformed one is replaced
 // by a fresh random ID sent in a Secure, HttpOnly, SameSite=Lax session
-// cookie. If the system cannot supply randomness it responds with 500.
+// cookie.
 func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie(CookieName); err == nil && Valid(c.Value) {
@@ -57,10 +57,7 @@ func Middleware(next http.Handler) http.Handler {
 			return
 		}
 		var b [idBytes]byte
-		if _, err := rand.Read(b[:]); err != nil {
-			http.Error(w, "cannot create session", http.StatusInternalServerError)
-			return
-		}
+		rand.Read(b[:]) // never fails: the program crashes instead
 		id := ID(hex.EncodeToString(b[:]))
 		http.SetCookie(w, &http.Cookie{
 			Name:     CookieName,

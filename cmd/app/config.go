@@ -102,7 +102,8 @@ func (s settings) validate() error {
 }
 
 // loadSettings reads the TOML file at configPath over the defaults and validates the result.
-// A missing file at the default path means the defaults.
+// A missing file at the default path means the defaults. A key the configuration does not
+// have is an error that names it.
 func loadSettings(configPath string) (settings, error) {
 	out := defaultSettings()
 	_, statErr := os.Stat(configPath)
@@ -113,8 +114,16 @@ func loadSettings(configPath string) (settings, error) {
 		return out, fmt.Errorf("config file error for %q: %w", configPath, statErr)
 	}
 	var cfg fileConfig
-	if _, err := toml.DecodeFile(configPath, &cfg); err != nil {
+	md, err := toml.DecodeFile(configPath, &cfg)
+	if err != nil {
 		return out, fmt.Errorf("config parse error for %q: %w", configPath, err)
+	}
+	if unknown := md.Undecoded(); len(unknown) > 0 {
+		names := make([]string, len(unknown))
+		for i, k := range unknown {
+			names[i] = k.String()
+		}
+		return out, fmt.Errorf("config error in %q: unknown keys: %s", configPath, strings.Join(names, ", "))
 	}
 	override(&out.Server.Listen, cfg.Server.Listen)
 	override(&out.Server.TLSCert, cfg.Server.TLSCert)

@@ -81,3 +81,40 @@ func TestGenConfigListsEveryKey(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadSettingsFile(t *testing.T) {
+	tests := []struct {
+		name    string
+		toml    string
+		wantErr []string // substrings of the error; none for success
+	}{
+		{"known keys", "[server]\nlisten = \"127.0.0.1:9443\"\n[inspect]\nentries = 50\n", nil},
+		{"unknown key", "[lab]\ndefault_latency = 200\n", []string{"unknown", "lab.default_latency"}},
+		{"unknown section", "[labs]\nseed = 2\n", []string{"labs.seed"}},
+		{"two unknown keys", "[inspect]\nbody_limit = 1024\nentry = 5\n", []string{"inspect.body_limit", "inspect.entry"}},
+		{"invalid value", "[lab]\ncompression = \"br\"\n", []string{"compression"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.toml")
+			if err := os.WriteFile(path, []byte(tt.toml), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := loadSettings(path)
+			if len(tt.wantErr) == 0 {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("no error, want one naming %q", tt.wantErr)
+			}
+			for _, want := range tt.wantErr {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q lacks %q", err, want)
+				}
+			}
+		})
+	}
+}
