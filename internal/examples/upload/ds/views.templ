@@ -43,9 +43,16 @@ templ Page(base string, job jobs.Job, has bool) {
 // Message is the line for problems with an upload, holding msg. Its id is
 // "upload-msg", which a patch matches it by; a patch in the default mode
 // morphs it, so it stays the element that assistive technology watches for
-// changes.
+// changes. A refusal's [Problem] goes inside it.
 templ Message(msg string) {
 	<p id="upload-msg" role="alert">{ msg }</p>
+}
+
+// Problem is the answer to a refused upload: msg alone, escaped, which
+// Datastar puts inside #upload-msg as the answer's datastar-selector and
+// datastar-mode headers say.
+templ Problem(msg string) {
+	{ msg }
 }
 
 // Accepted is the answer to an accepted file: the [Panel] of its running

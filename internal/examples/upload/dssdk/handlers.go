@@ -25,13 +25,14 @@ import (
 //   - GET /sample.csv?rows=N answers a CSV of N made-up customers, N one of
 //     [uploads.SampleSizes], as a download; any other N is answered 400.
 //   - POST /upload reads the multipart form's file, at most
-//     [uploads.MaxBytes] of body, and checks it. It answers text/html, which
-//     Datastar patches as elements, each by its id. A file that cannot be
-//     processed, no file, or a job already running is answered with
-//     #upload-msg holding a message saying so, and starts nothing.
-//     Otherwise it starts a job that reports the file's bad rows, and
-//     answers with the panel of the running job, whose progress element
-//     opens GET /watch, and #upload-msg emptied. A body that is not a
+//     [uploads.MaxBytes] of body, and checks it. It answers text/html. A
+//     file that cannot be processed, no file, or a job already running is
+//     answered with a message saying so, alone, with datastar-selector and
+//     datastar-mode headers that have Datastar put it inside #upload-msg,
+//     and starts nothing. Otherwise it starts a job that reports the file's
+//     bad rows, and answers with the panel of the running job, whose
+//     progress element opens GET /watch, and #upload-msg emptied, which
+//     Datastar patches as elements, each by its id. A body that is not a
 //     multipart form is answered 400.
 //   - POST /cancel cancels the running job and answers 204; GET /watch
 //     shows the result.
@@ -61,11 +62,15 @@ func New(base string, runner *jobs.Runner, seed uint64) http.Handler {
 		if err == nil {
 			job, err = runner.Start(session.From(r.Context()), res.Spec(name))
 		}
-		// The answer is one text/html body, not a stream: Datastar morphs
-		// each of its elements into the element with the same id.
+		// The answer is one text/html body, not a stream. A refusal is its
+		// message alone, which the headers have Datastar put inside
+		// #upload-msg; Datastar morphs each element of any other answer
+		// into the element with the same id.
 		switch msg := problem(err); {
 		case msg != "":
-			templ.Handler(ds.Message(msg)).ServeHTTP(w, r)
+			w.Header().Set("datastar-selector", "#upload-msg")
+			w.Header().Set("datastar-mode", "inner")
+			templ.Handler(ds.Problem(msg)).ServeHTTP(w, r)
 		case errors.Is(err, jobs.ErrClosed):
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case err != nil:

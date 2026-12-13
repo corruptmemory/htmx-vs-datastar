@@ -44,18 +44,26 @@ record per session of its last answer, shared between `POST /upload` and `GET /w
 column. The clear costs 36 B in Datastar and 60 B in htmx once a job (counted), in streams of
 26,393 B to 30,107 B here. It also empties a file problem shown while the job ran.
 
-**Datastar.**
+**Datastar.** Two headers on a refusal replace defaults.
 
-- **`POST /upload` answers `text/html`.** Datastar patches a 200 `text/html` answer as elements,
-  each morphed into the element with its id, as it does a `datastar-patch-elements` event
-  ([actions reference](https://data-star.dev/reference/actions), "Response Handling"; read from
-  source, `datastar.js:9`:
-  `if(ce?.includes("text/html"))return await k("datastar-patch-elements",…)`). A refused file is
-  answered with `#upload-msg` holding its message; an accepted one with the panel of the running
-  job and `#upload-msg` emptied. Each answer is one body, so it needs no stream. datastar-go v1.2.2
-  writes event streams only, so ds-sdk writes this answer with templ's handler, as ds-raw does,
-  and the two columns' `/upload` code is the same. `GET /watch` stays an event stream. The
+- **`POST /upload` answers `text/html`.** Datastar patches a 200 `text/html` answer as it does a
+  `datastar-patch-elements` event ([actions reference](https://data-star.dev/reference/actions),
+  "Response Handling"; read from source, `datastar.js:9`:
+  `if(ce?.includes("text/html"))return await k("datastar-patch-elements",…)`). An accepted file is
+  answered with the panel of the running job and `#upload-msg` emptied, each morphed into the
+  element with its id, the default. Each answer is one body, so it needs no stream. datastar-go
+  v1.2.2 writes event streams only, so ds-sdk writes this answer with templ's handler, as ds-raw
+  does, and the two columns' `/upload` code is the same. `GET /watch` stays an event stream. The
   event-stream answer was built and measured too (Lighter markup).
+- **A refused file is answered with its message alone,** escaped by templ, and two headers:
+  `datastar-selector: #upload-msg`, in place of the default, no selector, under which each element
+  of the body is patched into the element with its id; and `datastar-mode: inner`, in place of the
+  default, `outer`, which morphs the element whole. With both, the message goes inside
+  `#upload-msg` in place of its content, as htmx's `innerHTML` swap puts it. A body with no element
+  has no id to match, and Datastar refuses a mode other than `outer` or `replace` without a
+  selector (`PatchElementsExpectedSelector`, `datastar.js:9`), so the answer needs both. The
+  accepted answer cannot take this form: its two elements, the panel and the emptied line, could
+  not share one selector.
 - `{contentType: 'form'}` on the form's `@post`. The default, `'json'`, sends the signals, not the
   form. In form mode Datastar builds `new FormData(form)` and sends it as `multipart/form-data`
   only when the form's `enctype` attribute says so; otherwise it sends the form URL-encoded, which
@@ -146,8 +154,10 @@ All three panes showed the same, in the same order:
 
 A property set on `#upload-msg` before the sequence was still on it after every answer, in every
 pane: the four refusals, the two good uploads that emptied it, the job's patches of the panel
-beside it, and the job's last message that emptied it. Datastar morphs the element by its id; htmx swaps the 422's text into it, and the good
-upload's out-of-band copy with `hx-swap-oob="innerHTML"` replaces only its content. Not checked
+beside it, and the job's last message that emptied it. Datastar puts a refusal's message inside
+it, as the answer's headers say, and morphs the emptied element of a good upload and of the job's
+last message by its id; htmx swaps the 422's text into it, and the good upload's out-of-band copy
+with `hx-swap-oob="innerHTML"` replaces only its content. Its `role="alert"` stayed. Not checked
 with a screen reader.
 
 ### What each pane could show during an upload
@@ -201,12 +211,12 @@ sequence above. Run again with gzip off, every answer was sent at its raw size.
 | request | ds-sdk | ds-raw | htmx |
 |---|--:|--:|--:|
 | page | 1,808 / 847 | 1,808 / 847 | 1,794 / 820 |
-| image refused | 60 / 85 | 60 / 85 | 24 / 49 |
-| no file | 60 / 85 | 60 / 85 | 24 / 49 |
-| 6 MiB refused | 59 / 84 | 59 / 84 | 23 / 48 |
+| image refused | 24 / 49 | 24 / 49 | 24 / 49 |
+| no file | 24 / 49 | 24 / 49 | 24 / 49 |
+| 6 MiB refused | 23 / 48 | 23 / 48 | 23 / 48 |
 | 2,000 rows accepted | 445 / 274 | 445 / 273 | 469 / 292 |
 | its `/watch` | 27,647 / 1,303 | 27,626 / 1,299 | 26,810 / 1,251 |
-| busy | 61 / 86 | 61 / 86 | 25 / 50 |
+| busy | 25 / 50 | 25 / 50 | 25 / 50 |
 | 20,000 rows accepted | 446 / 276 | 446 / 275 | 470 / 293 |
 | its `/watch` | 30,107 / 1,320 | 30,087 / 1,317 | 29,311 / 1,293 |
 
@@ -215,11 +225,22 @@ sequence above. Run again with gzip off, every answer was sent at its raw size.
   and a multipart envelope of about 190 B. Neither library compresses a request body. The headers
   differ, which the wire panel does not count: Datastar adds `Datastar-Request: true`, htmx
   `HX-Request`, `HX-Request-Type`, `HX-Source`, `HX-Target` and `HX-Current-URL`.
-- **A refused file:** Datastar answers with the whole `#upload-msg` element, 59 B to 61 B; htmx
-  with the message alone and status 422, 23 B to 25 B. The 36 B between them are the element's
-  tags. htmx names the target on the page instead, in the form's 50 B `hx-status:422` attribute;
-  Datastar could name it in response headers (Lighter markup). With gzip on, answers this small
-  grow by 25 B.
+- **A refused file:** both libraries answer with the message alone, 23 B to 25 B, Datastar with
+  200 and htmx with 422. With gzip on, answers this small grow by 25 B. The headers differ, and the
+  wire panel counts bodies only. Datastar names the target in each refusal's headers,
+  `datastar-selector: #upload-msg` and `datastar-mode: inner`, 46 B of names and values (54 B as
+  HTTP/1.1 header lines). htmx names it once, in the page: the form's
+  `hx-status:422="target:#upload-msg swap:innerHTML"`, 50 B of the page's 1,794 B, compressed with
+  the rest of the page when gzip is on.
+- **The refusals' headers over HTTP/2.** HPACK sends a header in full the first time on a
+  connection and as an index into a table after that. Measured with the DevTools protocol (the
+  HEADERS frame, `Network.responseReceived`'s `encodedDataLength`), pressing Upload with no file in
+  one pane on a fresh connection, gzip off: the first refusal's headers were 79 B in each Datastar
+  column against 42 B for htmx's first 422, and every later one 15 B against 13 B. With gzip on,
+  later ones were 17 B against 15 B. Without the two headers, answering the element whole
+  (Lighter markup), Datastar's later ones were 13 B, as htmx's are. An answer in a new second
+  carried the new `Date`, about 23 B more, in every column. The three panes share one connection,
+  so in the lab the second Datastar pane reuses the entries the first one added.
 - **An accepted file:** the panel is the same 409 B in both libraries. Datastar's other 36 B are
   the emptied `#upload-msg`; htmx's other 60 B are the same element with
   `hx-swap-oob="innerHTML"`, which sends it out of band. The Datastar answer is 24 B smaller, 17 B
@@ -238,20 +259,24 @@ Each was built in a scratch copy, run in the browser and measured as above, unle
 - **Datastar: an event stream for the upload's answer,** as examples 1 to 6 still answer where
   one answer patches signals and elements, or elements in two modes; built and run first. A refused
   file was one `datastar-patch-elements` event, 108 B to 110 B (143 B to 145 B with gzip), against
-  59 B to 61 B (84 B to 86 B) as HTML. An accepted file was two events, the panel and then the
+  59 B to 61 B (84 B to 86 B) for the element as HTML, the next alternative. An accepted file was
+  two events, the panel and then the
   emptied `#upload-msg`, 541 B to 544 B (387 B to 392 B), or 494 / 311 B
   as one event holding both ([SSE events](https://data-star.dev/reference/sse_events): an event
   patches every top-level element in it by its id), against 445 B to 446 B (273 B to 276 B) as
   HTML. The elements, the morph by id and the node kept were the same; the event framing was all
   of the difference. Not adopted: an answer of one body needs no stream, and Datastar's docs list
   `text/html` among the answers an action handles (Configuration).
-- **Datastar: an HTML answer that names its target in headers,** as the docs' own example does. With
-  `datastar-selector: #upload-msg` and `datastar-mode: inner`, a refused file's body would be the
-  message alone, 23 B to 25 B as in htmx, and the target would travel in two response headers,
-  46 B of names and values before HTTP/2 compresses headers, which the wire panel does not count
-  (counted, not run). Not adopted: answered as elements matched by id, Datastar's default, both
-  paths answer the same way and need no headers; the accepted file's two elements could not share
-  one selector.
+- **Datastar: a refusal answered as the element,** the way both columns answered before:
+  `<p id="upload-msg" role="alert">` holding the message, with no headers, which Datastar morphs
+  into the element with its id in the default mode, as it does the accepted answer's elements. The
+  image and no file were 60 / 85 B, the 6 MiB file 59 / 84 B and the busy refusal 61 / 86 B,
+  against 24 / 49 B, 24 / 49 B, 23 / 48 B and 25 / 50 B; the 36 B are the element's tags. Its
+  headers were 13 B a refusal once HTTP/2 had indexed them, 2 B fewer than with the two headers.
+  The morph kept the element, its role and the messages, and the uploading line hid and the button
+  came back, as with the two headers. Not adopted: htmx sends the message alone into the kept element, and
+  Datastar does the same with two headers, 36 B less a body for 2 B more of headers once indexed
+  and 37 B more on a connection's first refusal.
 - **htmx: `<hx-partial id="upload-msg"></hx-partial>`** in place of the out-of-band
   `<p … hx-swap-oob="innerHTML">`. htmx 4's partial swaps the inner HTML of the element with its id
   ([hx-partial](https://four.htmx.org/reference/tags/hx-partial/)). The answer was 450 / 276 B
@@ -300,9 +325,9 @@ its `/watch` stream follow the long job's shape in every column.
 From the source panel. Every column also uses `internal/domain/jobs` and
 `internal/domain/uploads`, which the panel names without counting.
 
-- **ds-sdk:** 195 lines (`ds/views.templ` 90, `dssdk/handlers.go` 105), nothing shared in the
+- **ds-sdk:** 200 lines (`ds/views.templ` 93, `dssdk/handlers.go` 107), nothing shared in the
   repository.
-- **ds-raw:** 206 lines (`ds/views.templ` 90, `dsraw/handlers.go` 116) + 196 shared
+- **ds-raw:** 211 lines (`ds/views.templ` 93, `dsraw/handlers.go` 118) + 196 shared
   (`internal/dsraw` 85, `internal/sse` 111).
 - **htmx:** 227 lines (`hx/handlers.go` 117, `hx/views.templ` 110) + 111 shared (`internal/sse`).
 
@@ -312,14 +337,16 @@ and `problem`, the same in all three.
 ### The SDK against the standard library
 
 - `POST /upload` is the same code in both columns. datastar-go v1.2.2 writes event streams only,
-  so the SDK column writes its HTML answer with templ's handler, as ds-raw does.
+  so the SDK column writes its HTML answer with templ's handler and sets a refusal's two headers
+  itself, as ds-raw does.
 - The ds-raw handler is 11 lines longer than ds-sdk's, all in `/watch`: it renders each patch to a
   string before sending it, and answers 500 when the stream cannot start, where the SDK's
   `NewSSE` panics (each column's `TestStreamSetupFailure`).
 - The SDK ends each event with one more blank line, 1 B an event. `TestSDKAndRawEmitSameEvents`
   runs the page, every refused file, an accepted one, a busy one, the running page, `/watch`, a
-  sample and Cancel in both columns. It finds the same status and Content-Type for every answer,
-  the same body for every answer but `/watch`, and the same events for `/watch`.
+  sample and Cancel in both columns. It finds the same status, Content-Type, `datastar-selector`
+  and `datastar-mode` for every answer, the same body for every answer but `/watch`, and the same
+  events for `/watch`; each refusal goes inside `#upload-msg`.
 
 ### What was awkward
 

@@ -210,7 +210,8 @@ func TestUploadProblems(t *testing.T) {
 				if ct := rec.Header().Get("Content-Type"); ct != htmlType {
 					t.Errorf("Content-Type %q, want %s", ct, htmlType)
 				}
-				if want := `<p id="upload-msg" role="alert">` + html.EscapeString(p.Message) + `</p>`; rec.Body.String() != want {
+				checkInner(t, rec)
+				if want := html.EscapeString(p.Message); rec.Body.String() != want {
 					t.Errorf("answer %q, want %q", rec.Body.String(), want)
 				}
 				if job, ok := runner.Current(sess); ok {
@@ -230,9 +231,10 @@ func TestUploadWhileBusy(t *testing.T) {
 		h := New(base, runner, seed)
 		serve(h, uploadtest.Request(t.Context(), sess, uploadtest.File("a.csv", uploads.Generate(seed, 200))))
 		rec := serve(h, uploadtest.Request(t.Context(), sess, uploadtest.File("b.csv", uploads.Generate(seed, 200))))
-		if want := `<p id="upload-msg" role="alert">A job is already running.</p>`; rec.Code != http.StatusOK || rec.Body.String() != want {
+		if want := "A job is already running."; rec.Code != http.StatusOK || rec.Body.String() != want {
 			t.Errorf("POST /upload while busy = %d %q, want 200 %q", rec.Code, rec.Body.String(), want)
 		}
+		checkInner(t, rec)
 		if job, _ := runner.Current(sess); job.ID != "job-1" || job.Name != "a.csv" {
 			t.Errorf("current job %s on %q, want job-1 on a.csv", job.ID, job.Name)
 		}
@@ -248,6 +250,16 @@ func TestUploadWhileBusy(t *testing.T) {
 			t.Errorf("last watch event %q, want the finished job", last)
 		}
 	})
+}
+
+// checkInner fails t unless rec's datastar-selector and datastar-mode
+// headers have Datastar put its body inside #upload-msg, the refusal's
+// message alone.
+func checkInner(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if sel, mode := rec.Header().Get("datastar-selector"), rec.Header().Get("datastar-mode"); sel != "#upload-msg" || mode != "inner" {
+		t.Errorf("datastar-selector %q, datastar-mode %q, want #upload-msg and inner", sel, mode)
+	}
 }
 
 // TestUploadBadRequest sends bodies no browser form sends: they are

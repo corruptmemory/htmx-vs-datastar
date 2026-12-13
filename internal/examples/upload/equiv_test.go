@@ -23,10 +23,11 @@ const sess = session.ID("0123456789abcdef0123456789abcdef")
 // answer is one request of the sequence both Datastar columns answer, and
 // what came back.
 type answer struct {
-	name        string
-	status      int
-	contentType string
-	body        []byte
+	name           string
+	status         int
+	contentType    string
+	selector, mode string
+	body           []byte
 }
 
 // serve runs the sequence in a bubble against a handler newHandler builds
@@ -43,7 +44,8 @@ func serve(t *testing.T, seed uint64, newHandler func(*jobs.Runner) http.Handler
 		do := func(name string, r *http.Request) {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, r)
-			out = append(out, answer{name, rec.Code, rec.Header().Get("Content-Type"), rec.Body.Bytes()})
+			out = append(out, answer{name, rec.Code, rec.Header().Get("Content-Type"),
+				rec.Header().Get("datastar-selector"), rec.Header().Get("datastar-mode"), rec.Body.Bytes()})
 		}
 		get := func(path string) *http.Request {
 			return httptest.NewRequestWithContext(session.With(t.Context(), sess), "GET", path, nil)
@@ -64,9 +66,10 @@ func serve(t *testing.T, seed uint64, newHandler func(*jobs.Runner) http.Handler
 }
 
 // TestSDKAndRawEmitSameEvents runs the same sequence against both Datastar
-// columns: every answer must have the same status and Content-Type, every
-// answer but the watch the same body, and the watch the same events, once
-// the column's name is set aside.
+// columns: every answer must have the same status, Content-Type and
+// datastar-selector and datastar-mode headers, every answer but the watch
+// the same body, and the watch the same events, once the column's name is
+// set aside. Each refusal goes inside #upload-msg.
 func TestSDKAndRawEmitSameEvents(t *testing.T) {
 	const seed = 7
 	sdk := serve(t, seed, func(r *jobs.Runner) http.Handler { return dssdk.New("/x/upload/ds-sdk", r, seed) })
@@ -77,9 +80,14 @@ func TestSDKAndRawEmitSameEvents(t *testing.T) {
 	}
 	for i, s := range sdk {
 		r := raw[i]
-		if s.status != r.status || s.contentType != r.contentType {
-			t.Errorf("%s: ds-sdk %d %q, ds-raw %d %q", s.name, s.status, s.contentType, r.status, r.contentType)
+		if s.status != r.status || s.contentType != r.contentType || s.selector != r.selector || s.mode != r.mode {
+			t.Errorf("%s: ds-sdk %d %q %q %q, ds-raw %d %q %q %q", s.name,
+				s.status, s.contentType, s.selector, s.mode, r.status, r.contentType, r.selector, r.mode)
 			continue
+		}
+		refused := strings.HasPrefix(s.name, "upload, ") || s.name == "upload while busy"
+		if aimed := s.selector == "#upload-msg" && s.mode == "inner"; aimed != refused {
+			t.Errorf("%s: selector %q, mode %q, want #upload-msg and inner: %t", s.name, s.selector, s.mode, refused)
 		}
 		if s.name != "watch" {
 			if got := strings.ReplaceAll(string(r.body), "ds-raw", "ds-sdk"); got != string(s.body) {
