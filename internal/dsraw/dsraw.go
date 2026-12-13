@@ -89,6 +89,13 @@ func (s *Stream) PatchElements(html string, p Patch) error {
 	return s.w.Send(sse.Event{Name: EventPatchElements, Data: strings.Join(lines, "\n")})
 }
 
+// ExecuteScript runs js in the browser: it appends to the body a script
+// element holding js, which removes itself once it has run. It sends what
+// the Datastar Go SDK's ExecuteScript sends with its default options.
+func (s *Stream) ExecuteScript(js string) error {
+	return s.PatchElements(`<script data-effect="el.remove()">`+js+`</script>`, Patch{Selector: "body", Mode: "append"})
+}
+
 // PatchSignals sends v, marshalled as compact JSON, as a
 // datastar-patch-signals event.
 func (s *Stream) PatchSignals(v any) error {

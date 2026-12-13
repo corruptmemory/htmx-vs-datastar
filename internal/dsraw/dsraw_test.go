@@ -93,6 +93,34 @@ func TestPatchElementsFraming(t *testing.T) {
 	}
 }
 
+// TestExecuteScriptFraming pins the bytes of a script run, which are what
+// datastar-go v1.2.2's ExecuteScript sends with its default options
+// (datastar/execute-script.go): a datastar-patch-elements event whose data
+// lines are the selector, the mode, then the script element, one elements
+// line per line of it.
+func TestExecuteScriptFraming(t *testing.T) {
+	tests := []struct {
+		name string
+		js   string
+		want string
+	}{
+		{"one line", `history.pushState({}, "", "/x/?q=ada")`,
+			"event: datastar-patch-elements\ndata: selector body\ndata: mode append\n" +
+				"data: elements <script data-effect=\"el.remove()\">history.pushState({}, \"\", \"/x/?q=ada\")</script>\n\n"},
+		{"multi-line", "let a = 1\nconsole.log(a)",
+			"event: datastar-patch-elements\ndata: selector body\ndata: mode append\n" +
+				"data: elements <script data-effect=\"el.remove()\">let a = 1\ndata: elements console.log(a)</script>\n\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := stream(t, func(s *Stream) error { return s.ExecuteScript(tt.js) })
+			if got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPatchSignalsFraming(t *testing.T) {
 	got := stream(t, func(s *Stream) error { return s.PatchSignals(map[string]int{"n": 1}) })
 	want := "event: datastar-patch-signals\ndata: signals {\"n\":1}\n\n"
