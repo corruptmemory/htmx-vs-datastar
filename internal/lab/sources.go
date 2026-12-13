@@ -68,6 +68,33 @@ func LoadSources(fsys fs.FS, dir string, shared bool) ([]Source, error) {
 	return out, nil
 }
 
+// Package names the source files of one Go package for the source panel.
+type Package struct {
+	// FS holds the package's files, such as the embed.FS of its sources.go.
+	FS fs.FS
+	// Dir is the package's directory in the repository, such as
+	// "internal/sse".
+	Dir string
+	// Shared marks a package that several examples use; the source panel
+	// counts its lines apart from the example's own.
+	Shared bool
+}
+
+// MustSources returns the source files of pkgs, in order, each package's
+// read by [LoadSources]. It panics when a package's files cannot be read,
+// which for embedded files only a broken build causes.
+func MustSources(pkgs ...Package) []Source {
+	var out []Source
+	for _, p := range pkgs {
+		srcs, err := LoadSources(p.FS, p.Dir, p.Shared)
+		if err != nil {
+			panic(err)
+		}
+		out = append(out, srcs...)
+	}
+	return out
+}
+
 // sourceKind returns the kind of the file called name, and false for a file
 // the source panel leaves out.
 func sourceKind(name string) (SourceKind, bool) {
@@ -101,12 +128,26 @@ type comment struct{ open, close string }
 // starts with the marker, or a line a false /* seems to open a comment over,
 // is not counted.
 func CountLines(kind SourceKind, text string) int {
+	n, _ := scan(kind, text)
+	return n
+}
+
+// EndsInComment reports whether text, a file of kind, ends inside a block
+// comment as [CountLines] reads it. A file that compiles cannot, so a true
+// answer means CountLines took a comment opener inside a string for a
+// comment and left the lines after it uncounted.
+func EndsInComment(kind SourceKind, text string) bool {
+	_, closer := scan(kind, text)
+	return closer != ""
+}
+
+// scan returns the lines of code in text, a file of kind, and the closer of
+// the block comment still open at its end ("" for none).
+func scan(kind SourceKind, text string) (n int, closer string) {
 	comments := []comment{{"//", ""}, {"/*", "*/"}}
 	if kind == SourceTempl {
 		comments = append(comments, comment{"<!--", "-->"})
 	}
-	n := 0
-	closer := "" // the closer of the block comment open at the start of a line
 	for line := range strings.SplitSeq(text, "\n") {
 		var code bool
 		code, closer = scanLine(line, closer, comments)
@@ -114,7 +155,7 @@ func CountLines(kind SourceKind, text string) int {
 			n++
 		}
 	}
-	return n
+	return n, closer
 }
 
 // scanLine reports whether line holds code, given closer, the closer of the

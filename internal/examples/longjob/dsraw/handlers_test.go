@@ -15,7 +15,7 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/jobs"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/session"
-	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
 )
 
 const (
@@ -77,7 +77,7 @@ func TestStartGivesRunningPanel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		runner := jobs.NewRunner(clock.System{}, 1)
 		defer runner.Close()
-		events := parse(t, serve(New(base, runner), request(t.Context(), "POST", "/start", `{"failAt":0}`)))
+		events := ssetest.Parse(t, serve(New(base, runner), request(t.Context(), "POST", "/start", `{"failAt":0}`)).Body.Bytes())
 		if len(events) != 1 {
 			t.Fatalf("got %d events, want 1: %+v", len(events), events)
 		}
@@ -104,7 +104,7 @@ func TestWatchStreamsUntilDone(t *testing.T) {
 		h := New(base, runner)
 		serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`))
 		// The watch ends by itself once the job has finished.
-		events := parse(t, serve(h, request(t.Context(), "GET", "/watch", "")))
+		events := ssetest.Parse(t, serve(h, request(t.Context(), "GET", "/watch", "")).Body.Bytes())
 		// The current panel, then one for each of the 20 steps.
 		if len(events) != 21 {
 			t.Fatalf("got %d events, want 21", len(events))
@@ -159,7 +159,7 @@ func TestStartWhileRunning(t *testing.T) {
 		defer runner.Close()
 		h := New(base, runner)
 		serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`))
-		events := parse(t, serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`)))
+		events := ssetest.Parse(t, serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`)).Body.Bytes())
 		if len(events) != 1 {
 			t.Fatalf("got %d events, want 1: %+v", len(events), events)
 		}
@@ -189,7 +189,7 @@ func TestCancel(t *testing.T) {
 			t.Errorf("POST /cancel = %d, want 204", code)
 		}
 		<-done
-		events := parse(t, rec)
+		events := ssetest.Parse(t, rec.Body.Bytes())
 		if len(events) == 0 {
 			t.Fatal("the watch sent no events")
 		}
@@ -221,7 +221,7 @@ func TestWatchWithoutJob(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		runner := jobs.NewRunner(clock.System{}, 1)
 		defer runner.Close()
-		events := parse(t, serve(New(base, runner), request(t.Context(), "GET", "/watch", "")))
+		events := ssetest.Parse(t, serve(New(base, runner), request(t.Context(), "GET", "/watch", "")).Body.Bytes())
 		if len(events) != 1 || !strings.Contains(events[0].Data, "No job yet") {
 			t.Errorf("got %+v, want one event with No job yet", events)
 		}
@@ -268,7 +268,7 @@ func TestStreamSetupFailure(t *testing.T) {
 				runner := jobs.NewRunner(clock.System{}, 1)
 				defer runner.Close()
 				rec := httptest.NewRecorder()
-				New(base, runner).ServeHTTP(noFlush{rec}, request(t.Context(), tt.method, tt.path, tt.body))
+				New(base, runner).ServeHTTP(ssetest.NoFlush{ResponseWriter: rec}, request(t.Context(), tt.method, tt.path, tt.body))
 				if rec.Code != http.StatusInternalServerError {
 					t.Errorf("%s %s on a writer that cannot flush = %d, want 500", tt.method, tt.path, rec.Code)
 				}
@@ -282,10 +282,6 @@ func TestStreamSetupFailure(t *testing.T) {
 		})
 	}
 }
-
-// noFlush is a ResponseWriter that cannot flush, so no event stream can start
-// on it.
-type noFlush struct{ http.ResponseWriter }
 
 // request returns a request for path in the test's session, carrying body
 // when it is not empty, with ctx as its context.
@@ -302,14 +298,4 @@ func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, r)
 	return rec
-}
-
-// parse returns the events in rec's body.
-func parse(t *testing.T, rec *httptest.ResponseRecorder) []sse.Event {
-	t.Helper()
-	events, err := sse.ParseAll(rec.Body.Bytes())
-	if err != nil {
-		t.Fatalf("parse stream: %v", err)
-	}
-	return events
 }

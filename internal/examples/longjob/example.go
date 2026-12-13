@@ -6,7 +6,6 @@ package longjob
 
 import (
 	_ "embed"
-	"io/fs"
 
 	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/jobs"
@@ -37,9 +36,9 @@ func New(clk clock.Clock, seed uint64) lab.Example {
 	base := func(col lab.Column) string { return "/x/" + slug + "/" + string(col) }
 
 	const dir = "internal/examples/" + slug + "/"
-	views := pkgSources{ds.Files, dir + "ds", false}
-	dsrawLib := pkgSources{shareddsraw.Files, "internal/dsraw", true}
-	sseLib := pkgSources{sse.Files, "internal/sse", true}
+	views := lab.Package{FS: ds.Files, Dir: dir + "ds"}
+	dsrawLib := lab.Package{FS: shareddsraw.Files, Dir: "internal/dsraw", Shared: true}
+	sseLib := lab.Package{FS: sse.Files, Dir: "internal/sse", Shared: true}
 	return lab.Example{
 		Slug:   slug,
 		Number: "2",
@@ -51,17 +50,17 @@ func New(clk clock.Clock, seed uint64) lab.Example {
 			lab.DSSDK: {
 				Handler: dssdk.New(base(lab.DSSDK), runners[lab.DSSDK]),
 				State:   runners[lab.DSSDK],
-				Sources: loadSources(views, pkgSources{dssdk.Files, dir + "dssdk", false}),
+				Sources: lab.MustSources(views, lab.Package{FS: dssdk.Files, Dir: dir + "dssdk"}),
 			},
 			lab.DSRaw: {
 				Handler: dsraw.New(base(lab.DSRaw), runners[lab.DSRaw]),
 				State:   runners[lab.DSRaw],
-				Sources: loadSources(views, pkgSources{dsraw.Files, dir + "dsraw", false}, dsrawLib, sseLib),
+				Sources: lab.MustSources(views, lab.Package{FS: dsraw.Files, Dir: dir + "dsraw"}, dsrawLib, sseLib),
 			},
 			lab.HTMX: {
 				Handler: hx.New(base(lab.HTMX), runners[lab.HTMX]),
 				State:   runners[lab.HTMX],
-				Sources: loadSources(pkgSources{hx.Files, dir + "hx", false}, sseLib),
+				Sources: lab.MustSources(lab.Package{FS: hx.Files, Dir: dir + "hx"}, sseLib),
 			},
 		},
 		Close: func() {
@@ -70,26 +69,4 @@ func New(clk clock.Clock, seed uint64) lab.Example {
 			}
 		},
 	}
-}
-
-// pkgSources names the embedded source files of one package: its files,
-// its directory in the repository, and whether other examples share it.
-type pkgSources struct {
-	files  fs.FS
-	dir    string
-	shared bool
-}
-
-// loadSources returns the source files of pkgs, in order. It panics when
-// one cannot be read: the files are embedded, so only a broken build fails.
-func loadSources(pkgs ...pkgSources) []lab.Source {
-	var out []lab.Source
-	for _, p := range pkgs {
-		srcs, err := lab.LoadSources(p.files, p.dir, p.shared)
-		if err != nil {
-			panic(err)
-		}
-		out = append(out, srcs...)
-	}
-	return out
 }

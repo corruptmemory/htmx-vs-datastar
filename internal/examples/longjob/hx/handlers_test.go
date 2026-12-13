@@ -13,7 +13,7 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/jobs"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/session"
-	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
 )
 
 const (
@@ -111,7 +111,7 @@ func TestStartStreamMode(t *testing.T) {
 		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
 			t.Errorf("watch Content-Type %q, want text/event-stream", ct)
 		}
-		events := parse(t, rec)
+		events := ssetest.Parse(t, rec.Body.Bytes())
 		// The current panel, then one for each of the 20 steps.
 		if len(events) != 21 {
 			t.Fatalf("got %d events, want 21", len(events))
@@ -246,7 +246,7 @@ func TestCancel(t *testing.T) {
 			t.Errorf("cancel answered %q, want a canceled panel that does not open the stream", body)
 		}
 		<-done
-		events := parse(t, rec)
+		events := ssetest.Parse(t, rec.Body.Bytes())
 		if len(events) == 0 {
 			t.Fatal("the watch sent no events")
 		}
@@ -271,7 +271,7 @@ func TestWatchWithoutJob(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		runner := jobs.NewRunner(clock.System{}, 1)
 		defer runner.Close()
-		events := parse(t, serve(New(base, runner), request(t.Context(), "GET", "/watch", "")))
+		events := ssetest.Parse(t, serve(New(base, runner), request(t.Context(), "GET", "/watch", "")).Body.Bytes())
 		if len(events) != 1 || !strings.Contains(events[0].Data, "No job yet") {
 			t.Errorf("got %+v, want one event with No job yet", events)
 		}
@@ -310,7 +310,7 @@ func TestStreamSetupFailure(t *testing.T) {
 		runner := jobs.NewRunner(clock.System{}, 1)
 		defer runner.Close()
 		rec := httptest.NewRecorder()
-		New(base, runner).ServeHTTP(noFlush{rec}, request(t.Context(), "GET", "/watch", ""))
+		New(base, runner).ServeHTTP(ssetest.NoFlush{ResponseWriter: rec}, request(t.Context(), "GET", "/watch", ""))
 		if rec.Code != http.StatusInternalServerError {
 			t.Errorf("GET /watch on a writer that cannot flush = %d, want 500", rec.Code)
 		}
@@ -322,10 +322,6 @@ func TestStreamSetupFailure(t *testing.T) {
 		}
 	})
 }
-
-// noFlush is a ResponseWriter that cannot flush, so no event stream can start
-// on it.
-type noFlush struct{ http.ResponseWriter }
 
 // request returns a request for target in the test's session, with ctx as
 // its context. A POST carries form as a urlencoded body.
@@ -346,14 +342,4 @@ func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, r)
 	return rec
-}
-
-// parse returns the events in rec's body.
-func parse(t *testing.T, rec *httptest.ResponseRecorder) []sse.Event {
-	t.Helper()
-	events, err := sse.ParseAll(rec.Body.Bytes())
-	if err != nil {
-		t.Fatalf("parse stream: %v", err)
-	}
-	return events
 }

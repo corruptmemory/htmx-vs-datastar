@@ -1,7 +1,6 @@
 package dashboard
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -15,13 +14,14 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/dashboard/dsraw"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/dashboard/dssdk"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
 )
 
-// served is what one column's handler sent: its page, and the body of its
+// served is what one column's handler sent: its page, and the events of its
 // stream.
 type served struct {
 	page   string
-	stream []byte
+	stream []sse.Event
 }
 
 // serve runs a column in a bubble of its own, so each column sees the same
@@ -38,18 +38,7 @@ func serve(t *testing.T, seed uint64, d time.Duration, newHandler func(*metrics.
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
 		out.page = rec.Body.String()
-
-		ctx, cancel := context.WithCancel(t.Context())
-		rec = httptest.NewRecorder()
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			h.ServeHTTP(rec, httptest.NewRequest("GET", "/stream", nil).WithContext(ctx))
-		}()
-		time.Sleep(d)
-		cancel()
-		<-done
-		out.stream = rec.Body.Bytes()
+		out.stream = ssetest.Stream(t, h, "GET", "/stream", d)
 	})
 	return out
 }
@@ -60,14 +49,7 @@ func TestSDKAndRawEmitSameEvents(t *testing.T) {
 	sdk := serve(t, seed, d, func(f *metrics.Feed) http.Handler { return dssdk.New("/x/dashboard/ds-sdk", f) })
 	raw := serve(t, seed, d, func(f *metrics.Feed) http.Handler { return dsraw.New("/x/dashboard/ds-raw", f) })
 
-	sdkEvents, err := sse.ParseAll(sdk.stream)
-	if err != nil {
-		t.Fatalf("ds-sdk stream: %v", err)
-	}
-	rawEvents, err := sse.ParseAll(raw.stream)
-	if err != nil {
-		t.Fatalf("ds-raw stream: %v", err)
-	}
+	sdkEvents, rawEvents := sdk.stream, raw.stream
 	// The snapshot, then in 3.1s: queue ×6, orders ×3, p95 ×3, throughput ×3,
 	// errors and users.
 	if len(sdkEvents) != 18 {

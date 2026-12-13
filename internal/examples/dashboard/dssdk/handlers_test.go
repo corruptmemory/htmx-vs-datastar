@@ -13,6 +13,7 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/metrics"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
 )
 
 const base = "/x/dashboard/ds-sdk"
@@ -47,7 +48,7 @@ func TestStreamPatchesCards(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		feed := metrics.NewFeed(clock.System{}, 1, metrics.DefaultSpecs)
 		defer feed.Close()
-		events := streamFor(t, New(base, feed), 1100*time.Millisecond)
+		events := ssetest.Stream(t, New(base, feed), "GET", "/stream", 1100*time.Millisecond)
 		// The snapshot at once, then in the first 1.1s: queue at 0.5s, then
 		// orders, queue, p95 and throughput at 1s.
 		if len(events) != 6 {
@@ -96,8 +97,10 @@ func TestStreamReleasesOnDisconnect(t *testing.T) {
 }
 
 // TestStreamSetupFailure pins the SDK's answer to a response that cannot
-// stream: datastar.NewSSE panics, which net/http recovers by resetting the
-// stream.
+// stream: datastar.NewSSE panics. In this app chi's Recoverer, which
+// cmd/app installs on every route, recovers the panic and answers 500;
+// without such a middleware net/http recovers it and resets the HTTP/2
+// stream or closes the HTTP/1 connection.
 func TestStreamSetupFailure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		feed := metrics.NewFeed(clock.System{}, 1, metrics.DefaultSpecs)
@@ -108,17 +111,13 @@ func TestStreamSetupFailure(t *testing.T) {
 					t.Error("GET /stream on a writer that cannot flush did not panic")
 				}
 			}()
-			New(base, feed).ServeHTTP(noFlush{httptest.NewRecorder()}, httptest.NewRequest("GET", "/stream", nil))
+			New(base, feed).ServeHTTP(ssetest.NoFlush{ResponseWriter: httptest.NewRecorder()}, httptest.NewRequest("GET", "/stream", nil))
 		}()
 		if n := feed.Subscribers(); n != 0 {
 			t.Errorf("after the failed setup: %d subscribers, want 0", n)
 		}
 	})
 }
-
-// noFlush is a ResponseWriter that cannot flush, so no event stream can start
-// on it.
-type noFlush struct{ http.ResponseWriter }
 
 // assertSnapshot fails unless e carries every card, with the ids in order.
 func assertSnapshot(t *testing.T, e sse.Event, ids []string) {
@@ -135,26 +134,4 @@ func assertSnapshot(t *testing.T, e sse.Event, ids []string) {
 	if got := strings.Count(e.Data, `id="card-`); got != len(ids) {
 		t.Errorf("snapshot has %d cards, want %d", got, len(ids))
 	}
-}
-
-// streamFor serves GET /stream from h for d of the bubble's time, then ends
-// the request, waits for the handler to return and returns the events it
-// sent.
-func streamFor(t *testing.T, h http.Handler, d time.Duration) []sse.Event {
-	t.Helper()
-	ctx, cancel := context.WithCancel(t.Context())
-	rec := httptest.NewRecorder()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		h.ServeHTTP(rec, httptest.NewRequest("GET", "/stream", nil).WithContext(ctx))
-	}()
-	time.Sleep(d)
-	cancel()
-	<-done
-	events, err := sse.ParseAll(rec.Body.Bytes())
-	if err != nil {
-		t.Fatalf("parse stream: %v", err)
-	}
-	return events
 }

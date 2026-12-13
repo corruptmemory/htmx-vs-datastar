@@ -14,6 +14,7 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/longjob/dssdk"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/session"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
 )
 
 // served is what one column's handler sent for one job: the body of its
@@ -48,30 +49,16 @@ func serve(t *testing.T, seed uint64, signals string, newHandler func(*jobs.Runn
 	return out
 }
 
-// events returns the events of each named body.
-func events(t *testing.T, bodies map[string][]byte) map[string][]sse.Event {
-	t.Helper()
-	out := map[string][]sse.Event{}
-	for name, b := range bodies {
-		evs, err := sse.ParseAll(b)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		out[name] = evs
-	}
-	return out
-}
-
 func TestSDKAndRawEmitSameEvents(t *testing.T) {
 	const seed = 7
 	const signals = `{"failAt":12}`
 	sdk := serve(t, seed, signals, func(r *jobs.Runner) http.Handler { return dssdk.New("/x/longjob/ds-sdk", r) })
 	raw := serve(t, seed, signals, func(r *jobs.Runner) http.Handler { return dsraw.New("/x/longjob/ds-raw", r) })
 
-	got := events(t, map[string][]byte{
-		"ds-sdk start": sdk.start, "ds-sdk watch": sdk.watch,
-		"ds-raw start": raw.start, "ds-raw watch": raw.watch,
-	})
+	got := map[string][]sse.Event{
+		"ds-sdk start": ssetest.Parse(t, sdk.start), "ds-sdk watch": ssetest.Parse(t, sdk.watch),
+		"ds-raw start": ssetest.Parse(t, raw.start), "ds-raw watch": ssetest.Parse(t, raw.watch),
+	}
 	// The watch: the current panel, steps 1 to 11, then the failure at 12.
 	if n := len(got["ds-sdk watch"]); n != 13 {
 		t.Fatalf("ds-sdk watch sent %d events, want 13", n)

@@ -1,6 +1,7 @@
 package lab
 
 import (
+	"os"
 	"reflect"
 	"testing"
 	"testing/fstest"
@@ -77,4 +78,50 @@ func TestLoadSourcesFilters(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("LoadSources =\n%+v\nwant\n%+v", got, want)
 	}
+}
+
+func TestEndsInComment(t *testing.T) {
+	tests := []struct {
+		name string
+		kind SourceKind
+		text string
+		want bool
+	}{
+		{"go no comment", SourceGo, "package p\n", false},
+		{"go closed block", SourceGo, "/* a\nb */\npackage p\n", false},
+		{"go opener in a string", SourceGo, "r.Get(\"/static/*\", h)\nfunc F() {}\n", true},
+		{"go opener in a line comment", SourceGo, "// see /static/*\nfunc F() {}\n", false},
+		{"templ open html comment", SourceTempl, "<!-- a\n<p>hi</p>\n", true},
+		{"js glob in a string", SourceJS, "const g = \"src/*.js\";\n", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := EndsInComment(tt.kind, tt.text); got != tt.want {
+				t.Errorf("EndsInComment(%s, %q) = %v, want %v", tt.kind, tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMustSources(t *testing.T) {
+	own := fstest.MapFS{"handlers.go": {Data: []byte("package a\n")}}
+	shared := fstest.MapFS{"sse.go": {Data: []byte("package sse\n")}}
+	got := MustSources(
+		Package{FS: own, Dir: "internal/examples/demo/a"},
+		Package{FS: shared, Dir: "internal/sse", Shared: true},
+	)
+	want := []Source{
+		{Path: "internal/examples/demo/a/handlers.go", Kind: SourceGo, Text: "package a\n", Lines: 1},
+		{Path: "internal/sse/sse.go", Kind: SourceGo, Text: "package sse\n", Lines: 1, Shared: true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("MustSources =\n%+v\nwant\n%+v", got, want)
+	}
+
+	defer func() {
+		if recover() == nil {
+			t.Error("MustSources of an unreadable package did not panic")
+		}
+	}()
+	MustSources(Package{FS: os.DirFS(t.TempDir() + "/missing"), Dir: "internal/missing"})
 }

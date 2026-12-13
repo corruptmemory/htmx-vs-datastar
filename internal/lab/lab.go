@@ -54,9 +54,10 @@ type Lab struct {
 // New returns a lab serving examples, which records pane traffic in store
 // and times latency and the lab stream on clk. It returns an error when
 // cfg's default latency is not one of [LatencyChoices], when two examples
-// share a slug, or when an example's slug is not lowercase letters, digits
-// and hyphens or it lacks a column, a column's handler or its state. Call
-// Close when done; the store stays open.
+// share a slug, when an example's notes cannot be rendered, or when an
+// example's slug is not lowercase letters, digits and hyphens, it lacks a
+// column, a column's handler or its state, or it has a column that is not
+// one of [Columns]. Call Close when done; the store stays open.
 func New(cfg Config, clk clock.Clock, store *inspect.Store, examples []Example) (*Lab, error) {
 	if !slices.Contains(LatencyChoices, cfg.DefaultLatencyMS) {
 		return nil, fmt.Errorf("lab: default latency %d ms is not one of %s", cfg.DefaultLatencyMS, latencyChoiceList())
