@@ -11,6 +11,11 @@ import (
 	"os"
 	"time"
 
+	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/inspect"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/session"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/web/assets"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/web/handlers"
 	"github.com/go-chi/chi/v5"
@@ -88,8 +93,8 @@ func run(active *flags.Command, opts options) error {
 	return fmt.Errorf("unknown command %q", command)
 }
 
-// serve loads the config at configPath, applies cmd's overrides, and serves the app until the
-// listener fails.
+// serve loads the config at configPath, applies cmd's overrides, and serves the lab until the
+// listener fails. The lab, then the inspector's store, are closed when it returns.
 func serve(configPath string, cmd serveCommand) error {
 	settings, err := loadSettings(configPath)
 	if err != nil {
@@ -104,13 +109,27 @@ func serve(configPath string, cmd serveCommand) error {
 		return err
 	}
 
+	store := inspect.NewStore(settings.Inspect.Entries)
+	defer store.Close()
+	exs := examples.All(examples.Deps{Clock: clock.System{}, Seed: uint64(settings.Lab.Seed)})
+	l, err := lab.New(lab.Config{
+		DefaultLatencyMS: settings.Lab.DefaultLatencyMS,
+		Gzip:             settings.Lab.Compression == "gzip",
+		BodyLimit:        settings.Inspect.BodyLimitBytes,
+	}, clock.System{}, store, exs)
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Logger)
+	r.Use(session.Middleware)
 
-	r.Get("/", handlers.Home())
+	l.Routes(r)
 	r.Get("/ping", handlers.Ping())
 	r.Handle("/static/*", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
 

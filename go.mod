@@ -9,6 +9,7 @@ require (
 	github.com/a-h/templ v0.3.1118
 	github.com/go-chi/chi/v5 v5.2.5
 	github.com/jessevdk/go-flags v1.6.1
+	github.com/yuin/goldmark v1.8.7
 )
 
 require (

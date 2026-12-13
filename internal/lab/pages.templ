@@ -1,0 +1,209 @@
+package lab
+
+import (
+	"fmt"
+	"path"
+	"strconv"
+)
+
+// indexGroups are the sections of the lab index, in order, with their
+// headings.
+var indexGroups = []struct {
+	group   Group
+	heading string
+}{
+	{AppPatterns, "Business-app patterns"},
+	{Probes, "Capability probes"},
+}
+
+// examplesIn returns the examples of examples that belong to g, in order.
+func examplesIn(examples []Example, g Group) []Example {
+	var out []Example
+	for _, ex := range examples {
+		if ex.Group == g {
+			out = append(out, ex)
+		}
+	}
+	return out
+}
+
+// comparePath returns the path of the comparison page of example slug.
+func comparePath(slug string) string { return "/x/" + slug }
+
+// sourceCounts returns the line counts the source panel shows for sources:
+// "<own> lines + <shared> shared", or "<own> lines" when none is shared.
+func sourceCounts(sources []Source) string {
+	own, shared, anyShared := 0, 0, false
+	for _, src := range sources {
+		if src.Shared {
+			shared += src.Lines
+			anyShared = true
+		} else {
+			own += src.Lines
+		}
+	}
+	if anyShared {
+		return fmt.Sprintf("%d lines + %d shared", own, shared)
+	}
+	return fmt.Sprintf("%d lines", own)
+}
+
+// colID returns the id of the element named kind in column col's pane, such
+// as "wire-ds-sdk".
+func colID(kind string, col Column) string { return kind + "-" + string(col) }
+
+// fileID returns the id of the element named kind for file i of column col's
+// source panel, such as "file-htmx-0".
+func fileID(kind string, col Column, i int) string {
+	return kind + "-" + string(col) + "-" + strconv.Itoa(i)
+}
+
+// Index is the lab's index page: the examples, grouped into business-app
+// patterns and capability probes, each linking to its comparison page.
+templ Index(examples []Example) {
+	@labPage("htmx vs Datastar lab", false) {
+		<body>
+			<main class="shell stack">
+				<header class="stack">
+					<p class="eyebrow">lab</p>
+					<h1>htmx vs Datastar</h1>
+					<p class="lede">
+						Each example is built three times: Datastar with its Go SDK, Datastar on the
+						standard library, and htmx 4. Its page shows the three side by side, with what
+						each sends over the wire, the state it keeps and the code behind it.
+					</p>
+				</header>
+				for _, g := range indexGroups {
+					@indexGroup(g.heading, examplesIn(examples, g.group))
+				}
+			</main>
+		</body>
+	}
+}
+
+// indexGroup is one section of the index: its heading and its examples.
+templ indexGroup(heading string, examples []Example) {
+	<section class="index-group stack">
+		<h2>{ heading }</h2>
+		if len(examples) == 0 {
+			<p class="muted">No examples yet.</p>
+		} else {
+			<ul class="index-list">
+				for _, ex := range examples {
+					<li>
+						<a href={ templ.URL(comparePath(ex.Slug)) }>
+							<span class="num">{ ex.Number }</span>
+							<span class="title">{ ex.Title }</span>
+						</a>
+						<p class="muted">{ ex.Lede }</p>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+// Compare is the comparison page of ex: a bar with the session's prefs as
+// controls, then a pane per column in [Columns] order, each the column's
+// page in an iframe above its wire, state and source panels, then notes,
+// the example's notes as HTML. The page's script fills the panels.
+templ Compare(ex Example, prefs Prefs, notes string) {
+	@labPage(ex.Number+". "+ex.Title, true) {
+		<body class="compare" data-slug={ ex.Slug }>
+			<header class="lab-bar">
+				<a class="home" href="/">lab</a>
+				<h1><span class="num">{ ex.Number }</span> { ex.Title }</h1>
+				<form id="prefs" class="controls">
+					<fieldset class="latency">
+						<legend>latency</legend>
+						for _, ms := range LatencyChoices {
+							<label>
+								<input type="radio" name="latency_ms" value={ strconv.Itoa(ms) } checked?={ ms == prefs.LatencyMS }/>
+								{ strconv.Itoa(ms) }
+							</label>
+						}
+						<span class="unit">ms</span>
+					</fieldset>
+					<label class="gzip">
+						<input type="checkbox" name="gzip" checked?={ prefs.Gzip }/>
+						gzip
+					</label>
+					<button type="button" class="button" data-action="reset">Reset</button>
+					<button type="button" class="button" data-action="kill">Kill streams</button>
+					<output id="lab-status" class="status" aria-live="polite"></output>
+				</form>
+			</header>
+			<p class="lede compare-lede">{ ex.Lede }</p>
+			<main class="panes">
+				for _, col := range Columns {
+					@pane(ex.Slug, col, ex.Impls[col].Sources)
+				}
+			</main>
+			if notes != "" {
+				<section class="notes">
+					<p class="eyebrow">notes</p>
+					@templ.Raw(notes)
+				</section>
+			}
+		</body>
+	}
+}
+
+// pane is column col of example slug on its comparison page: a heading with
+// a toggle that hides the pane, the column's page in an iframe, and its
+// panels. The ids of the panels the page's script fills end in the column's
+// name.
+templ pane(slug string, col Column, sources []Source) {
+	<section class="pane" id={ colID("pane", col) } data-column={ string(col) }>
+		<header class="pane-head">
+			<h2>{ col.Label() }</h2>
+			<label class="hide">
+				<input type="checkbox" class="hide-toggle"/>
+				hide
+			</label>
+		</header>
+		<div class="frame">
+			<iframe src={ templ.URL(panePath(slug, col) + "/") } title={ col.Label() }></iframe>
+		</div>
+		<section class="panel">
+			<h3>wire <span id={ colID("totals", col) } class="totals"></span></h3>
+			<ol id={ colID("wire", col) } class="wire"></ol>
+		</section>
+		<section class="panel">
+			<h3>state</h3>
+			<h4>server</h4>
+			<pre id={ colID("server", col) } class="state"></pre>
+			<h4>client</h4>
+			<pre id={ colID("client", col) } class="state"></pre>
+		</section>
+		<section class="panel source">
+			<h3>source <span class="counts">{ sourceCounts(sources) }</span></h3>
+			if len(sources) == 0 {
+				<p class="muted">No source files.</p>
+			} else {
+				<div class="tabs" role="tablist" aria-label={ col.Label() + " source files" }>
+					for i, src := range sources {
+						<button
+							type="button"
+							role="tab"
+							id={ fileID("tab", col, i) }
+							class={ templ.KV("shared", src.Shared) }
+							aria-controls={ fileID("file", col, i) }
+							aria-selected={ strconv.FormatBool(i == 0) }
+							title={ src.Path }
+						>
+							{ path.Base(src.Path) }
+							<span class="lines">{ strconv.Itoa(src.Lines) }</span>
+						</button>
+					}
+				</div>
+				for i, src := range sources {
+					<div role="tabpanel" id={ fileID("file", col, i) } aria-labelledby={ fileID("tab", col, i) } hidden?={ i > 0 }>
+						<p class="path">{ src.Path }</p>
+						<pre><code>{ src.Text }</code></pre>
+					</div>
+				}
+			}
+		</section>
+	</section>
+}

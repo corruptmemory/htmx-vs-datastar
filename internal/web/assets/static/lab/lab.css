@@ -1,0 +1,432 @@
+/* The lab's own pages: the index and the comparison pages. Built on the
+   scaffold's tokens, base and components. */
+
+:root {
+  --lab-mono: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  --lab-ok: #2f6b3a;
+  --lab-bad: #a3302a;
+  --lab-event: #3d5a80;
+  --lab-frame-height: 22rem;
+}
+
+/* --- Index --- */
+
+.index-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.index-list a {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.index-list a:hover .title,
+.index-list a:focus-visible .title {
+  text-decoration: underline;
+}
+
+.num {
+  display: inline-block;
+  min-width: 2.2em;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-1);
+  background: var(--color-brand);
+  color: #fff;
+  font-family: var(--lab-mono);
+  font-size: 0.8em;
+  text-align: center;
+}
+
+/* --- Comparison page --- */
+
+body.compare {
+  padding: 0 var(--space-4) var(--space-6);
+}
+
+.lab-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  align-items: center;
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.lab-bar h1 {
+  font-size: 1.35rem;
+}
+
+.lab-bar .home {
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin-left: auto;
+  font-size: 0.9rem;
+}
+
+.controls fieldset {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.controls legend {
+  float: left;
+  margin-right: var(--space-1);
+  color: var(--color-muted);
+}
+
+.controls label {
+  display: inline-flex;
+  gap: 0.2rem;
+  align-items: center;
+  cursor: pointer;
+}
+
+.controls .unit {
+  color: var(--color-muted);
+}
+
+.controls .button {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.85rem;
+}
+
+.controls .status {
+  min-width: 12rem;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
+.compare-lede {
+  margin: var(--space-3) 0;
+}
+
+/* Three panes side by side; a hidden pane shrinks to its heading, and the
+   others share the width. */
+.panes {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.pane {
+  flex: 1 1 0;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2);
+  background: var(--color-surface);
+}
+
+.pane-head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.pane-head h2 {
+  font-size: 1.1rem;
+}
+
+.pane-head .hide {
+  display: inline-flex;
+  gap: 0.2rem;
+  color: var(--color-muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.pane:has(.hide-toggle:checked) {
+  flex: 0 0 auto;
+}
+
+.pane:has(.hide-toggle:checked) > :not(.pane-head) {
+  display: none;
+}
+
+@media (min-width: 961px) {
+  .pane:has(.hide-toggle:checked) .pane-head {
+    writing-mode: vertical-rl;
+  }
+}
+
+@media (max-width: 960px) {
+  .panes {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.frame {
+  height: var(--lab-frame-height);
+  min-height: 6rem;
+  resize: vertical;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-1);
+  background: #fff;
+}
+
+.frame iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* --- Panels --- */
+
+.panel {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.panel h3,
+.panel h4 {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.panel h3 {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2);
+}
+
+.panel h4 {
+  font-weight: 400;
+}
+
+.totals,
+.counts {
+  margin-left: auto;
+  font-family: var(--lab-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.panel pre {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  overflow: auto;
+  border-radius: var(--radius-1);
+  background: var(--color-result-bg);
+  font-family: var(--lab-mono);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.state {
+  max-height: 12rem;
+  min-height: 1.6rem;
+}
+
+/* --- Wire --- */
+
+.wire {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 20rem;
+  min-height: 1.6rem;
+  overflow: auto;
+  border-radius: var(--radius-1);
+  background: var(--color-result-bg);
+  font-family: var(--lab-mono);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.wire > li {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.wire summary,
+.wire .line {
+  display: flex;
+  gap: 0.6ch;
+  align-items: baseline;
+  padding: 0.1rem var(--space-2);
+  white-space: nowrap;
+}
+
+.wire summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.wire summary::-webkit-details-marker {
+  display: none;
+}
+
+.wire summary::before {
+  content: "▸";
+  color: var(--color-muted);
+}
+
+.wire details[open] > summary::before {
+  content: "▾";
+}
+
+.wire .line::before {
+  content: "■";
+  color: var(--color-muted);
+}
+
+.wire .req,
+.wire .meta {
+  color: var(--color-muted);
+}
+
+.wire .method {
+  font-weight: 700;
+}
+
+.wire .path,
+.wire .data {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A stream's events and its end sit under its exchange. */
+.wire .event,
+.wire .end {
+  padding-left: 1.5ch;
+}
+
+.wire .line .meta {
+  margin-left: auto;
+}
+
+.wire .event .event-name {
+  color: var(--lab-event);
+  font-weight: 700;
+}
+
+.wire .end .event-name {
+  color: var(--color-muted);
+}
+
+.status.ok {
+  color: var(--lab-ok);
+  font-weight: 700;
+}
+
+.status.bad {
+  color: var(--lab-bad);
+  font-weight: 700;
+}
+
+.wire details > :not(summary) {
+  margin: 0 var(--space-2) var(--space-1) 2ch;
+}
+
+.wire .label {
+  color: var(--color-muted);
+}
+
+.wire details pre {
+  max-height: 14rem;
+  padding: var(--space-1);
+  background: var(--color-surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- Source --- */
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.tabs [role="tab"] {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-1);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--lab-mono);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.tabs [role="tab"][aria-selected="true"] {
+  border-color: var(--color-brand);
+  background: var(--color-brand);
+  color: #fff;
+}
+
+.tabs [role="tab"].shared {
+  border-style: dashed;
+}
+
+.tabs [role="tab"].shared::after {
+  content: " shared";
+  opacity: 0.7;
+}
+
+.tabs .lines {
+  opacity: 0.7;
+}
+
+.source .path {
+  color: var(--color-muted);
+  font-family: var(--lab-mono);
+  font-size: 0.75rem;
+}
+
+.source pre {
+  max-height: 28rem;
+}
+
+/* --- Notes --- */
+
+.notes {
+  max-width: 72ch;
+  margin: var(--space-6) auto 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.notes h2 {
+  margin-top: var(--space-3);
+}

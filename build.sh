@@ -59,7 +59,7 @@ function check_available() {
 }
 
 function has_generated_templates() {
-  compgen -G "$ROOT_DIR/internal/web/pages/*_templ.go" >/dev/null
+  compgen -G "$ROOT_DIR/internal/lab/*_templ.go" >/dev/null
 }
 
 function ensure_go() {

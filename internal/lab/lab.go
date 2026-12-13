@@ -1,8 +1,9 @@
 // Package lab is the core of the comparison lab: the registry of examples,
-// each implemented once per [Column]; each lab session's [Prefs]; and the
-// routes that serve every column under the wire inspector, added latency
-// and a kill switch, reset an example, and stream an example's wire entries
-// and server state to its comparison page.
+// each implemented once per [Column]; each lab session's [Prefs]; the index
+// and the comparison pages; the page shells of the panes ([DatastarPage],
+// [HTMXPage]); and the routes that serve every column under the wire
+// inspector, added latency and a kill switch, reset an example, and stream
+// an example's wire entries and server state to its comparison page.
 //
 // Every route reads the lab session from the request context
 // ([session.From]) and answers 400 when there is none, so the router must
@@ -16,6 +17,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/a-h/templ"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/inspect"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/session"
@@ -35,14 +37,15 @@ type Config struct {
 	BodyLimit int
 }
 
-// Lab serves the examples' panes and the lab endpoints. Its methods are safe
-// for concurrent use.
+// Lab serves the lab's pages, the examples' panes and the lab endpoints. Its
+// methods are safe for concurrent use.
 type Lab struct {
 	cfg      Config
 	clk      clock.Clock
 	store    *inspect.Store
 	examples []Example
 	bySlug   map[string]Example
+	notes    map[string]string // each example's notes as HTML, by slug
 	prefs    *prefsStore
 	kills    *killRegistry
 	quit     chan struct{} // closed by Close; ends every lab stream
@@ -59,6 +62,7 @@ func New(cfg Config, clk clock.Clock, store *inspect.Store, examples []Example) 
 		return nil, fmt.Errorf("lab: default latency %d ms is not one of %s", cfg.DefaultLatencyMS, latencyChoiceList())
 	}
 	bySlug := map[string]Example{}
+	notes := map[string]string{}
 	for _, ex := range examples {
 		if err := ex.validate(); err != nil {
 			return nil, err
@@ -66,7 +70,12 @@ func New(cfg Config, clk clock.Clock, store *inspect.Store, examples []Example) 
 		if _, dup := bySlug[ex.Slug]; dup {
 			return nil, fmt.Errorf("lab: duplicate example slug %q", ex.Slug)
 		}
+		html, err := renderNotes(ex.Notes)
+		if err != nil {
+			return nil, fmt.Errorf("lab: example %q: %w", ex.Slug, err)
+		}
 		bySlug[ex.Slug] = ex
+		notes[ex.Slug] = html
 	}
 	return &Lab{
 		cfg:      cfg,
@@ -74,6 +83,7 @@ func New(cfg Config, clk clock.Clock, store *inspect.Store, examples []Example) 
 		store:    store,
 		examples: slices.Clone(examples),
 		bySlug:   bySlug,
+		notes:    notes,
 		prefs:    newPrefsStore(Prefs{LatencyMS: cfg.DefaultLatencyMS, Gzip: cfg.Gzip}),
 		kills:    newKillRegistry(),
 		quit:     make(chan struct{}),
@@ -82,6 +92,9 @@ func New(cfg Config, clk clock.Clock, store *inspect.Store, examples []Example) 
 
 // Routes registers the lab's routes on r:
 //
+//   - GET /: the index of the examples.
+//   - GET /x/{slug}: the example's comparison page, its controls set from
+//     the session's Prefs.
 //   - /x/{slug}/{column}/…, every method: the column's handler, which sees
 //     the path after the column (/x/{slug}/{column}/stream reaches it as
 //     /stream). The request is recorded by the wire inspector, compressed
@@ -110,6 +123,8 @@ func (l *Lab) Routes(r chi.Router) {
 			r.Mount(panePath(ex.Slug, col), l.pane(ex.Slug, col, ex.Impls[col].Handler))
 		}
 	}
+	r.Get("/", l.serveIndex)
+	r.Get("/x/{slug}", l.serveCompare)
 	r.Get("/lab/stream/{slug}", l.serveStream)
 	r.Get("/lab/prefs", l.getPrefs)
 	r.Post("/lab/prefs", l.postPrefs)
@@ -194,6 +209,28 @@ func (l *Lab) latencyOf(r *http.Request) time.Duration {
 // gzipOf reports whether the request's session has compression on.
 func (l *Lab) gzipOf(r *http.Request) bool {
 	return l.prefs.get(session.From(r.Context())).Gzip
+}
+
+// serveIndex serves GET /: the index of the examples.
+func (l *Lab) serveIndex(w http.ResponseWriter, r *http.Request) {
+	if _, ok := sessionOf(w, r); !ok {
+		return
+	}
+	templ.Handler(Index(l.examples)).ServeHTTP(w, r)
+}
+
+// serveCompare serves GET /x/{slug}: the example's comparison page, with its
+// latency and gzip controls set from the session's Prefs.
+func (l *Lab) serveCompare(w http.ResponseWriter, r *http.Request) {
+	ex, ok := l.exampleOf(w, r)
+	if !ok {
+		return
+	}
+	sess, ok := sessionOf(w, r)
+	if !ok {
+		return
+	}
+	templ.Handler(Compare(ex, l.Prefs(sess), l.notes[ex.Slug])).ServeHTTP(w, r)
 }
 
 // postReset serves POST /lab/reset/{slug}: it resets the session's state in

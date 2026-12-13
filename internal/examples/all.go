@@ -1,0 +1,21 @@
+// Package examples lists the lab's examples, each built from the
+// dependencies every example shares.
+package examples
+
+import (
+	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Deps are what the examples are built from.
+type Deps struct {
+	// Clock is the time source of the examples' state.
+	Clock clock.Clock
+	// Seed seeds the examples' synthetic data, so a run can be repeated.
+	Seed uint64
+}
+
+// All returns every example of the lab, in index order, built from d.
+func All(d Deps) []lab.Example {
+	return nil
+}

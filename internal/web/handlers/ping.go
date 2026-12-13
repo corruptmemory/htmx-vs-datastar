@@ -1,3 +1,4 @@
+// Package handlers holds the app's HTTP handlers.
 package handlers
 
 import (

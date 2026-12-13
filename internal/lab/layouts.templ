@@ -1,0 +1,79 @@
+package lab
+
+// DatastarPage is the page shell of a Datastar pane, around its children: the
+// lab's base styles, Datastar, a hidden element that Datastar keeps filled
+// with the page's signals as JSON, and the script that reports those
+// signals to the comparison page.
+templ DatastarPage(title string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			@paneHead(title)
+			<script type="module" src="/static/vendor/datastar/datastar.js"></script>
+		</head>
+		<body>
+			<pre id="lab-signals" data-json-signals hidden></pre>
+			<script defer src="/static/lab/pane.js" data-library="datastar"></script>
+			{ children... }
+		</body>
+	</html>
+}
+
+// HTMXPage is the page shell of an htmx pane, around its children: the lab's
+// base styles, htmx, then each of exts, the names of htmx's own extensions
+// such as "hx-sse", and the script that reports the page's URL and form
+// values to the comparison page.
+templ HTMXPage(title string, exts ...string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			@paneHead(title)
+			<script src="/static/vendor/htmx/htmx.min.js"></script>
+			for _, ext := range exts {
+				<script src={ "/static/vendor/htmx/ext/" + ext + ".min.js" }></script>
+			}
+			<script defer src="/static/lab/pane.js" data-library="htmx"></script>
+		</head>
+		<body>
+			{ children... }
+		</body>
+	</html>
+}
+
+// paneHead is the head of a pane's page up to its scripts: the title and the
+// base styles every pane shares.
+templ paneHead(title string) {
+	<meta charset="utf-8"/>
+	<meta name="viewport" content="width=device-width, initial-scale=1"/>
+	<title>{ title }</title>
+	@baseStyles()
+}
+
+// baseStyles links the style sheets every page of the lab starts from.
+templ baseStyles() {
+	<link rel="stylesheet" href="/static/vendor/modern-normalize.css"/>
+	<link rel="stylesheet" href="/static/css/tokens.css"/>
+	<link rel="stylesheet" href="/static/css/base.css"/>
+	<link rel="stylesheet" href="/static/css/components.css"/>
+}
+
+// labPage is the page shell of the lab's own pages, the index and the
+// comparison pages, around its children. It loads neither library; with
+// compare set it loads the comparison page's script.
+templ labPage(title string, compare bool) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ title }</title>
+			<link rel="icon" href="data:,"/>
+			@baseStyles()
+			<link rel="stylesheet" href="/static/lab/lab.css"/>
+			if compare {
+				<script defer src="/static/lab/compare.js"></script>
+			}
+		</head>
+		{ children... }
+	</html>
+}
