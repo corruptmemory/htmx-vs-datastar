@@ -20,8 +20,8 @@ import (
 //   - GET /series reads the range from the signals from and to, which are
 //     answered 400 when malformed. It patches the figures of that range into
 //     the signal _series and empties #range-error, or, when the range must
-//     change, patches #range-error with the reason and leaves the signals
-//     alone.
+//     change, answers text/html, #range-error with the reason, which
+//     Datastar patches by its id, and leaves the signals alone.
 func New(base string, book *sales.Book) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -49,11 +49,13 @@ func New(base string, book *sales.Book) http.Handler {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		sse := datastar.NewSSE(w, r)
 		if re != nil {
-			sse.PatchElementTempl(ds.RangeError(re.Message))
+			// One text/html body, not a stream: Datastar morphs it into
+			// #range-error.
+			templ.Handler(ds.RangeError(re.Message)).ServeHTTP(w, r)
 			return
 		}
+		sse := datastar.NewSSE(w, r)
 		if sse.MarshalAndPatchSignals(ds.SeriesSignals(s)) == nil {
 			sse.PatchElementTempl(ds.RangeError(""))
 		}

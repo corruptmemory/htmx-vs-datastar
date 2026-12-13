@@ -51,9 +51,15 @@ clean and `#lab-signals` held no key beyond the figures'.
   except those beginning with an underscore"
   ([actions](https://data-star.dev/reference/actions)). The figures travel only from the server;
   `measure` and `show` travel with each request, and the server ignores them (Lighter alternatives).
-- `GET /series` answers a good range with a `datastar-patch-signals` event of `{"_series": …}`, then
-  a patch of an empty `#range-error`; a range error with one patch of `#range-error` and no signals.
-  Both are status 200.
+- `GET /series` answers a good range with an event stream: a `datastar-patch-signals` event of
+  `{"_series": …}`, then a patch of an empty `#range-error`. It stays a stream because it patches a
+  signal and an element, and a plain answer carries one kind of patch: elements (`text/html`) or
+  signals (`application/json`).
+- A range error is answered 200 `text/html`: `#range-error` with the reason, which Datastar morphs
+  into the element with its id, as it does a `datastar-patch-elements` event
+  ([actions reference](https://data-star.dev/reference/actions), "Response Handling"; read from
+  source, `datastar.js:9`), and no signals. It replaces a stream of one event. datastar-go v1.2.2
+  writes event streams only, so ds-sdk writes this answer with templ's handler, as ds-raw does.
 - `requestCancellation` stays `'auto'`: a new `@get` from the form cancels one still in flight.
 
 **htmx.** One extension and two settings that replace defaults.
@@ -132,11 +138,13 @@ Bytes per answer, gzip off / gzip on, as the wire panel counts them (response bo
 | page (`GET /`) | 5,629 / 2,090 | 5,629 / 2,090 | 5,084 / 2,116 |
 | Dollars, hide Phone | no request | no request | no request |
 | 30-day range | 1,700 / 808 | 1,698 / 806 | 1,665 / 755 |
-| reversed range | 123 / 158 | 122 / 157 | 74 / 99 |
-| 3 requests | 7,452 / 3,056 | 7,449 / 3,053 | 6,823 / 2,970 |
+| reversed range | 74 / 99 | 74 / 99 | 74 / 99 |
+| 3 requests | 7,403 / 2,997 | 7,401 / 2,995 | 6,823 / 2,970 |
 
-- Datastar answered `/series` with `text/event-stream`, status 200: a good range with 2 events (the
-  signals, 1,575 B of data, and the empty line), a range error with 1.
+- Datastar answered `/series` with status 200: a good range with `text/event-stream`, 2 events (the
+  signals, 1,575 B of data, and the empty line), a range error with `text/html`, the error line
+  alone. The error line is the same 74 B in both libraries; an emptied start date's was 63 B in
+  all three columns.
 - htmx answered with `text/html`: the script and the out-of-band line with 200, the error line
   alone with 422.
 - ds-sdk's streams are 1 B an event longer than ds-raw's: the SDK ends each event with one more
@@ -194,6 +202,14 @@ expressions take more than 16 ms (`dist/ext/hx-live.js:58-61`); none appeared.
   the option. That was not built.
 - **Datastar's escaped signals.** The 720 B of `&#34;` come from writing JSON in an HTML attribute,
   not from Datastar's protocol, and gzip takes them back. Not chased.
+- **Datastar, an event stream for a range error,** the way both columns answered before: one
+  `datastar-patch-elements` event holding `#range-error`. The reversed range was 123 B in ds-sdk
+  and 122 B in ds-raw (158 B and 157 B with gzip) against 74 B (99 B) as HTML. Either way the line
+  showed the message and kept its element (a property set on it before the sequence was still on
+  it), the chart kept its 30 days, and focus stayed on Apply; the event's framing, 49 B in ds-sdk
+  and 48 B in ds-raw, was all of the difference. Not adopted: an answer of one body needs no
+  stream, and Datastar's docs list `text/html` among the answers an action handles
+  (Configuration).
 
 ### Line counts
 
@@ -212,10 +228,12 @@ counting.
 ### The SDK against the standard library
 
 - `TestSDKAndRawEmitSameEvents` runs a good range and each kind of range error in both columns and
-  finds the same events; the pages differ only in the column's name.
+  finds the same status and Content-Type for every answer, the same events for the good range and
+  the same body for each range error; the pages differ only in the column's name.
 - ds-raw's handler is 12 lines longer: it renders the element to a string before sending it, and
   answers 500 when a stream cannot start, where the SDK's `datastar.NewSSE` panics
-  (`TestStreamSetupFailure` in each column).
+  (`TestStreamSetupFailure` in each column, on a good range). A range error is the same code in
+  both columns.
 - Both read the signals from the GET's `datastar` parameter and answer a malformed one with 400.
 
 ### What was awkward

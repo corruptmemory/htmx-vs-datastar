@@ -34,12 +34,19 @@ func steps(first time.Time) []step {
 	}
 }
 
-// served is what one column's handler sent: the page, then the body of
+// served is what one column's handler sent: the page, then the answer to
 // each step, by the step's name.
 type served struct {
 	page  string
 	names []string
-	steps [][]byte
+	steps []answer
+}
+
+// answer is the status, Content-Type and body of one response.
+type answer struct {
+	status      int
+	contentType string
+	body        []byte
 }
 
 // serve runs the steps against a handler newHandler builds over a fresh
@@ -65,11 +72,14 @@ func serve(t *testing.T, seed uint64, newHandler func(*sales.Book) http.Handler)
 			t.Errorf("%s: GET %s = %d %q", s.name, path, rec.Code, rec.Body.String())
 		}
 		out.names = append(out.names, s.name)
-		out.steps = append(out.steps, rec.Body.Bytes())
+		out.steps = append(out.steps, answer{rec.Code, rec.Header().Get("Content-Type"), rec.Body.Bytes()})
 	}
 	return out
 }
 
+// TestSDKAndRawEmitSameEvents runs the steps against both Datastar
+// columns: every answer must have the same status and Content-Type, a
+// stream the same events and any other answer the same body.
 func TestSDKAndRawEmitSameEvents(t *testing.T) {
 	const seed = 7
 	sdk := serve(t, seed, func(b *sales.Book) http.Handler { return dssdk.New("/x/chart/ds-sdk", b) })
@@ -79,8 +89,19 @@ func TestSDKAndRawEmitSameEvents(t *testing.T) {
 		t.Errorf("pages differ beyond the column name:\nds-sdk %s\nds-raw %s", sdk.page, raw.page)
 	}
 	for i, name := range sdk.names {
-		se := ssetest.Parse(t, sdk.steps[i])
-		re := ssetest.Parse(t, raw.steps[i])
+		sa, ra := sdk.steps[i], raw.steps[i]
+		if sa.status != ra.status || sa.contentType != ra.contentType {
+			t.Errorf("%s: ds-sdk %d %q, ds-raw %d %q", name, sa.status, sa.contentType, ra.status, ra.contentType)
+			continue
+		}
+		if !strings.HasPrefix(sa.contentType, "text/event-stream") {
+			if string(sa.body) != string(ra.body) {
+				t.Errorf("%s: bodies differ:\nds-sdk %s\nds-raw %s", name, sa.body, ra.body)
+			}
+			continue
+		}
+		se := ssetest.Parse(t, sa.body)
+		re := ssetest.Parse(t, ra.body)
 		if len(se) == 0 {
 			t.Errorf("%s: ds-sdk sent no events", name)
 		}
@@ -88,8 +109,14 @@ func TestSDKAndRawEmitSameEvents(t *testing.T) {
 			t.Errorf("%s: events differ:\nds-sdk %+v\nds-raw %+v", name, se, re)
 		}
 	}
-	// The good range patches the figures, then clears the error.
-	if good := ssetest.Parse(t, sdk.steps[0]); len(good) != 2 || !strings.HasPrefix(good[0].Data, `signals {"_series":{"days":[`) {
+	// The good range patches the figures, then clears the error; a range
+	// error answers HTML.
+	for i, name := range sdk.names[1:] {
+		if ct := sdk.steps[i+1].contentType; !strings.HasPrefix(ct, "text/html") {
+			t.Errorf("%s answered %q, want text/html", name, ct)
+		}
+	}
+	if good := ssetest.Parse(t, sdk.steps[0].body); len(good) != 2 || !strings.HasPrefix(good[0].Data, `signals {"_series":{"days":[`) {
 		t.Errorf("good range sent %.120q, want the figures, then the empty error", good)
 	}
 }

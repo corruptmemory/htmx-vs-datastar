@@ -140,10 +140,11 @@ func TestSeriesRangeError(t *testing.T) {
 			if tt.signals != "" {
 				path += "?datastar=" + url.QueryEscape(tt.signals)
 			}
-			events := stream(t, New(base, book), path)
-			want := `elements <p id="range-error" role="alert">` + tt.msg + `</p>`
-			if len(events) != 1 || events[0].Name != "datastar-patch-elements" || html.UnescapeString(events[0].Data) != want {
-				t.Errorf("got %+v, want one patch of %s and no signals", events, want)
+			// The answer is #range-error alone, as HTML, which Datastar
+			// morphs into the element with its id; no signals change.
+			body := htmlAnswer(t, serve(New(base, book), httptest.NewRequest("GET", path, nil)))
+			if want := `<p id="range-error" role="alert">` + tt.msg + `</p>`; html.UnescapeString(body) != want {
+				t.Errorf("got %q, want %s", body, want)
 			}
 		})
 	}
@@ -158,7 +159,7 @@ func TestSeriesBadSignals(t *testing.T) {
 
 func TestStreamSetupFailure(t *testing.T) {
 	rec := httptest.NewRecorder()
-	New(base, newBook(t)).ServeHTTP(ssetest.NoFlush{ResponseWriter: rec}, httptest.NewRequest("GET", "/series", nil))
+	New(base, newBook(t)).ServeHTTP(ssetest.NoFlush{ResponseWriter: rec}, goodRange(t))
 	if rec.Code != http.StatusInternalServerError {
 		t.Errorf("GET /series on a writer that cannot flush = %d, want 500", rec.Code)
 	}
@@ -175,6 +176,27 @@ func newBook(t *testing.T) *sales.Book {
 
 // day returns the date n days after the book's first, as YYYY-MM-DD.
 func day(b *sales.Book, n int) string { return b.First().AddDate(0, 0, n).Format(time.DateOnly) }
+
+// goodRange returns a GET of /series whose signals ask for a range the
+// book holds, which is answered with a stream.
+func goodRange(t *testing.T) *http.Request {
+	t.Helper()
+	b := newBook(t)
+	return httptest.NewRequest("GET", "/series?datastar="+url.QueryEscape(`{"from":"`+day(b, 10)+`","to":"`+day(b, 39)+`"}`), nil)
+}
+
+// htmlAnswer returns the body of rec, failing t unless it is a 200
+// text/html answer, which Datastar patches as elements, each by its id.
+func htmlAnswer(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	if rec.Code != http.StatusOK {
+		t.Errorf("status %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("Content-Type %q, want text/html", ct)
+	}
+	return rec.Body.String()
+}
 
 // stream serves a GET of path from h and returns the events it sent.
 func stream(t *testing.T, h http.Handler, path string) []sse.Event {
