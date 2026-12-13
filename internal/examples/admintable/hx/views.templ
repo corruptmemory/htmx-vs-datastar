@@ -38,7 +38,7 @@ func BulkMessage(active bool, n int) string {
 // request from inside the page replaces the section unless it names
 // another target.
 templ Page(base string, p users.Page, typed string) {
-	@lab.HTMXPage("Admin table") {
+	@lab.HTMXPage("Admin table", nil) {
 		<main class="users-page" hx-target:inherited="#users" hx-swap:inherited="outerHTML">
 			@filters(base, p.Query, typed)
 			@Section(base, p, "")

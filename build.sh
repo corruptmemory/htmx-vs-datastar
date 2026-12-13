@@ -13,6 +13,9 @@ HTMX_EXTS=(hx-sse)
 DATASTAR_VERSION="1.0.5"
 DATASTAR_BASE="https://cdn.jsdelivr.net/gh/starfederation/datastar@v${DATASTAR_VERSION}"
 DATASTAR_DIR="$VENDOR_DIR/datastar"
+CHARTJS_VERSION="4.6.3"
+CHARTJS_BASE="https://cdn.jsdelivr.net/npm/chart.js@${CHARTJS_VERSION}"
+CHARTJS_DIR="$VENDOR_DIR/chartjs"
 NORMALIZE_VERSION="3.0.1"
 NORMALIZE_BASE="https://cdn.jsdelivr.net/npm/modern-normalize@${NORMALIZE_VERSION}"
 CERT_DIR="$ROOT_DIR/certs"
@@ -29,7 +32,8 @@ Options:
   -H, --refresh-htmx       Download vendored htmx and its extensions
   -S, --refresh-datastar   Download vendored Datastar
   -N, --refresh-normalize  Download vendored modern-normalize.css
-  -V, --refresh-vendor     All three refreshes
+  -J, --refresh-chartjs    Download vendored Chart.js
+  -V, --refresh-vendor     All four refreshes
   -C, --certs              Make the local TLS certificate with mkcert
   -D, --develop    Build once, then run air
   -g, --generate   Run templ code generation
@@ -192,6 +196,14 @@ function run_refresh_datastar() {
   printf '%s\n' "$DATASTAR_VERSION" > "$DATASTAR_DIR/datastar.version"
 }
 
+function run_refresh_chartjs() {
+  check_available curl
+  echo "==> Downloading Chart.js $CHARTJS_VERSION"
+  fetch "$CHARTJS_BASE/dist/chart.umd.min.js" "$CHARTJS_DIR/chart.umd.min.js"
+  fetch "$CHARTJS_BASE/LICENSE.md" "$CHARTJS_DIR/LICENSE.md"
+  printf '%s\n' "$CHARTJS_VERSION" > "$CHARTJS_DIR/chartjs.version"
+}
+
 function run_refresh_normalize() {
   check_available curl
   echo "==> Downloading modern-normalize $NORMALIZE_VERSION"
@@ -338,6 +350,7 @@ function run_smoke() {
 DO_REFRESH_NORMALIZE=false
 DO_REFRESH_HTMX=false
 DO_REFRESH_DATASTAR=false
+DO_REFRESH_CHARTJS=false
 DO_CERTS=false
 DO_RACE=false
 DO_SMOKE=false
@@ -370,7 +383,12 @@ while [[ $# -gt 0 ]]; do
       DO_REFRESH_DATASTAR=true
       shift
       ;;
+    -J|--refresh-chartjs)
+      DO_REFRESH_CHARTJS=true
+      shift
+      ;;
     -V|--refresh-vendor)
+      DO_REFRESH_CHARTJS=true
       DO_REFRESH_HTMX=true
       DO_REFRESH_DATASTAR=true
       DO_REFRESH_NORMALIZE=true
@@ -473,6 +491,10 @@ fi
 
 if [[ "$DO_REFRESH_NORMALIZE" == "true" ]]; then
   run_refresh_normalize
+fi
+
+if [[ "$DO_REFRESH_CHARTJS" == "true" ]]; then
+  run_refresh_chartjs
 fi
 
 if [[ "$DO_REFRESH_DATASTAR" == "true" ]]; then

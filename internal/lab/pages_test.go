@@ -308,7 +308,7 @@ func TestHTMXPageLayout(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			body := render(t, HTMXPage("Live", tt.exts...), "<p>child</p>")
+			body := render(t, HTMXPage("Live", tt.exts), "<p>child</p>")
 			assertInOrder(t, body, tt.want...)
 			if len(tt.exts) == 0 && strings.Contains(body, "/ext/") {
 				t.Errorf("page loads an extension it was not given")
@@ -392,4 +392,25 @@ func TestRenderNotes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDatastarPageScripts(t *testing.T) {
+	body := render(t, DatastarPage("T", "/static/a.js"), "<p>child</p>")
+	assertInOrder(t, body,
+		`<script defer src="/static/a.js">`,
+		`<script type="module" src="/static/vendor/datastar/datastar.js">`,
+		"</head>", "<p>child</p>",
+	)
+}
+
+func TestHTMXPageScripts(t *testing.T) {
+	body := render(t, HTMXPage("T", []string{"hx-sse"}, "/static/a.js"), "<p>child</p>")
+	// The extension must follow htmx itself, so only the deferred script
+	// goes ahead of the library.
+	assertInOrder(t, body,
+		`<script defer src="/static/a.js">`,
+		`<script src="/static/vendor/htmx/htmx.min.js">`,
+		`<script src="/static/vendor/htmx/ext/hx-sse.min.js">`,
+		"</head>", "<p>child</p>",
+	)
 }

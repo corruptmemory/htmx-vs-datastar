@@ -14,7 +14,7 @@ import (
 // the event stream at base + "/stream", each of whose messages carries cards
 // that htmx swaps out of band, each into the card with its id.
 templ Page(base string, cards []metrics.Card) {
-	@lab.HTMXPage("Live dashboard", "hx-sse") {
+	@lab.HTMXPage("Live dashboard", []string{"hx-sse"}) {
 		<main class="dash">
 			<section id="cards" class="cards" hx-sse:connect={ base + "/stream" }>
 				for _, c := range cards {

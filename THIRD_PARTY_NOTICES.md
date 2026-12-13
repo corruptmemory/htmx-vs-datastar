@@ -8,3 +8,4 @@ Vendored under `internal/web/assets/static/vendor/`, each with its license file 
 | htmx `hx-sse` extension | 4.0.2 | Zero-Clause BSD (0BSD) | https://cdn.jsdelivr.net/npm/htmx.org@4.0.2/dist/ext/hx-sse.min.js |
 | Datastar | 1.0.5 | MIT | https://cdn.jsdelivr.net/gh/starfederation/datastar@v1.0.5/ |
 | modern-normalize | 3.0.1 | MIT | https://cdn.jsdelivr.net/npm/modern-normalize@3.0.1/ |
+| Chart.js | 4.6.3 | MIT | https://cdn.jsdelivr.net/npm/chart.js@4.6.3/ |

@@ -10,7 +10,7 @@ import (
 // Page is the long-job page in mode, "stream" or "poll": the [Panel] of
 // job, or of no job when has is false.
 templ Page(base, mode string, job jobs.Job, has bool) {
-	@lab.HTMXPage("Long job", "hx-sse") {
+	@lab.HTMXPage("Long job", []string{"hx-sse"}) {
 		<main class="job-page">
 			@Panel(base, mode, job, has, "")
 		</main>

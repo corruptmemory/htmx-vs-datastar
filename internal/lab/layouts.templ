@@ -3,12 +3,16 @@ package lab
 // DatastarPage is the page shell of a Datastar pane, around its children: the
 // lab's base styles, Datastar, a hidden element that Datastar keeps filled
 // with the page's signals as JSON, and the script that reports the page's
-// client state, those signals included, to the comparison page.
-templ DatastarPage(title string) {
+// client state, those signals included, to the comparison page. Each of
+// scripts, a path under /static, loads as a deferred script before Datastar.
+templ DatastarPage(title string, scripts ...string) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
 			@paneHead(title)
+			for _, src := range scripts {
+				<script defer src={ src }></script>
+			}
 			<script type="module" src="/static/vendor/datastar/datastar.js"></script>
 		</head>
 		<body>
@@ -22,12 +26,16 @@ templ DatastarPage(title string) {
 // HTMXPage is the page shell of an htmx pane, around its children: the lab's
 // base styles, htmx, then each of exts, the names of htmx's own extensions
 // such as "hx-sse", and the script that reports the page's client state to
-// the comparison page.
-templ HTMXPage(title string, exts ...string) {
+// the comparison page. Each of scripts, a path under /static, loads as a
+// deferred script before htmx.
+templ HTMXPage(title string, exts []string, scripts ...string) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
 			@paneHead(title)
+			for _, src := range scripts {
+				<script defer src={ src }></script>
+			}
 			<script src="/static/vendor/htmx/htmx.min.js"></script>
 			for _, ext := range exts {
 				<script src={ "/static/vendor/htmx/ext/" + ext + ".min.js" }></script>

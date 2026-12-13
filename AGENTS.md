@@ -55,7 +55,8 @@ The design is the source of truth; check it before deciding an architectural que
 
 ## Commands
 
-- `./build.sh --refresh-vendor`: download the pinned htmx, Datastar and modern-normalize files.
+- `./build.sh --refresh-vendor`: download the pinned htmx, Datastar, Chart.js and modern-normalize files.
+- `./build.sh --refresh-chartjs`: download the pinned Chart.js file, with its license.
 - `./build.sh --certs`: make the local TLS certificate in `certs/` with mkcert.
 - `./build.sh --generate`: run templ code generation.
 - `./build.sh --build`: build `bin/app`.
