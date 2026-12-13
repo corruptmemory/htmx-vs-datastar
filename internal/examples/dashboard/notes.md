@@ -47,6 +47,11 @@ dashboards" at a cost in battery and connections, and Datastar's
 job's progress keeps arriving; this dashboard needs nothing from the stream while no one is
 looking. htmx closes and reopens the same way by default (`sse.pauseOnBackground`).
 
+Every Datastar answer here is that stream: `GET /stream` lasts as long as the page, and there is
+no one-shot request. A plain `text/html` or `application/json` answer, which Datastar also patches
+(the long job's notes, Configuration), ends with its body, so it has no place here, and the
+two Datastar columns answer with `text/event-stream` only.
+
 The htmx page needs no settings for this pattern. `hx-sse:connect` reconnects without limit,
 after a clean end as well as a drop, waiting 500 ms ±30% once it notices the drop and doubling
 only across failed attempts, so every drop reconnected in about half a second. Its 60 s cap
