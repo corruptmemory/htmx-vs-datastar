@@ -176,7 +176,7 @@ same bytes as a constant `{failAt: 0}`, 1 B more for a two-digit step). The othe
 `<form>` with `hx-post`, `hx-target` and `hx-swap` against Datastar's `div` and the button's
 `data-on:click`, net of Datastar's 8 B of `&#39;` and its 2 B longer column name.
 
-With gzip on, an event cost 44.9 B (ds-sdk), 45.1 B (ds-raw) and 49.5 B (htmx) on average, 23 B to
+With gzip on, an event cost 44.8 B (ds-sdk), 45.1 B (ds-raw) and 49.5 B (htmx) on average, 23 B to
 282 B each; the first, which the compressor has nothing earlier to refer back to, is the largest.
 
 Read from source: Datastar also patches an answer of type `text/html` (`fetch.ts:610-622`), so
