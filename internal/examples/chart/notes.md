@@ -169,14 +169,15 @@ Bytes per answer, gzip off / gzip on, as the wire panel counts them (response bo
   same target and swap once, in the page: `hx-status:422="target:#range-error swap:innerHTML"`,
   51 B of the page's 5,084 B, compressed with the rest of the page when gzip is on.
 - The connection is HTTP/2, whose HPACK compression sends a header in full the first time on a
-  connection and as an index into a table after that. Measured with the DevTools protocol (the
-  HEADERS frame, `Network.responseReceived`'s `encodedDataLength`), applying the reversed range in
-  one pane on a fresh connection, gzip off: the first range error's headers were 80 B in each
-  Datastar column against 42 B for htmx's first 422, and every later one 15 B against 13 B. With
-  gzip on, later ones were 17 B against 15 B. Without the two headers, answering the line whole
-  (Lighter alternatives), Datastar's later ones were 13 B, as htmx's are. An answer in a new second
-  carried the new `Date`, about 23 B more, in every column. The three panes share one connection, so in the lab the second
-  Datastar pane reuses the entries the first one added.
+  connection and after that as an index into a table, 1 B a header here. Measured with the
+  DevTools protocol (the HEADERS frame, `Network.responseReceived`'s `encodedDataLength`), applying
+  the reversed range in one pane on a fresh connection, gzip off: the first range error's headers
+  were 80 B in each Datastar column against 42 B for htmx's first 422, and every later one 15 B
+  against 13 B. In a run of both gzip modes, later ones were 15 B against 13 B with gzip off and
+  17 B against 15 B with gzip on; answering the line whole, without the two headers (Lighter
+  alternatives), the same run gave 13 B against 13 B and 15 B against 15 B. An answer in a new
+  second carried the new `Date`, about 23 B more, in every column. The three panes share one
+  connection, so in the lab the second Datastar pane reuses the entries the first one added.
 - ds-sdk's streams are 1 B an event longer than ds-raw's: the SDK ends each event with one more
   newline (seen with curl).
 
@@ -244,11 +245,12 @@ expressions take more than 16 ms (`dist/ext/hx-live.js:58-61`); none appeared.
   `<p id="range-error" role="alert">` with the reason, no headers, which Datastar morphs into the
   element with its id in the default mode. The reversed range was 74 B (99 B with gzip) in both
   Datastar columns against 37 B (62 B), an emptied start date 63 B (88 B) against 26 B (51 B), and
-  the 3 requests 7,403 B (2,997 B) in ds-sdk and 7,401 B (2,995 B) in ds-raw. Its headers were
-  13 B a range error once HTTP/2 had indexed them, 2 B fewer than with the two headers. The morph
-  kept the line's element, its role and the messages, and focus stayed on Apply. Not adopted: htmx
-  sends the reason alone into the kept line, and Datastar does the same with two headers, 37 B less
-  a body for 2 B more of headers once indexed and 38 B more on a connection's first range error.
+  the 3 requests 7,403 B (2,997 B) in ds-sdk and 7,401 B (2,995 B) in ds-raw. Its later headers
+  were 13 B with gzip off and 15 B with gzip on, 2 B fewer than with the two headers (Requests and
+  bytes). The morph kept the line's element, its role and the messages, and focus stayed on Apply.
+  Not adopted: htmx sends the reason alone into the kept line, and Datastar does the same with two
+  headers: 37 B less a body, for 2 B more of headers on each later range error, and on a
+  connection's first range error 80 B of headers against htmx's 42 B.
 - **htmx, the line swapped whole,** the way the column answered before:
   `hx-status:422="target:#range-error swap:outerHTML"` with the whole `<p id="range-error"
   role="alert">` as the 422's body, and `hx-swap-oob="true"` on the emptied line. The reversed
