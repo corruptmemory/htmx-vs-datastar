@@ -62,7 +62,7 @@ text changes for a screen reader to announce the change. In the browser a proper
   from an earlier failure would still show on that step after Back; it is a cost chosen for Back,
   428 B from step 1 and 400 B from step 3 (Findings). Step 2's selects offer only listed values
   and its box binds a boolean, so only tampered signals can fail it, and a good Next from it sends
-  the signals patch alone.
+  the signals patch alone, as `application/json` (below).
 - Next on step 3 with no test of the host and port answers `{"step": 3}`, step 3's fields without
   messages, then `#conn-result` holding "Test the connection before going on."; Create answers
   the same.
@@ -72,6 +72,19 @@ text changes for a screen reader to announce the change. In the browser a proper
   malformed test left. `#conn-result` is patched in the default mode: the morph matches it by id
   and changes its text.
 - Create's success patches `#wizard` with the done view, in the default mode.
+- Answers: Datastar patches a `text/html` answer as elements, each by its id, and an
+  `application/json` answer as signals, as it does the events of a stream
+  ([actions reference](https://data-star.dev/reference/actions), "Response Handling"; read from
+  source, `datastar.js:9`). Three answers are plain: a good Next from step 2 is
+  `application/json`, `{"step":3}`, and a test that ran, whatever its result, and Create's success
+  are `text/html`, the fields and `#conn-result` or the done view, all in the default mode. Each
+  replaces a stream holding the same patches as events (Lighter markup). Every other answer
+  stays a stream: a failing or untested Next or Create, and a good Next from step 1 or 3, patch
+  signals as well as elements, and a plain answer carries one kind; a malformed test replaces the
+  fields and morphs the result line, and a plain answer gives all its elements one mode, so it
+  lost either the result line's element or focus (Lighter markup). datastar-go v1.2.2 writes event
+  streams only, so ds-sdk writes the plain answers with templ's handler and `encoding/json`, as
+  ds-raw does.
 - `requestCancellation` stays `'auto'` (`fetch.ts:43`, `:58-62`): a second `@post` to the same URL,
   from any element, would abort the first. The vendored bundle keys its abort controllers by
   method, then URL: `Ee("post","POST")` makes the action, and `'auto'` runs
@@ -215,34 +228,37 @@ and every pane behaved the same.
 | Next on step 1, empty | 701 / 376 | 699 / 374 | 816 / 372 (422) |
 | Next on step 1, empty, again | 701 / 376 | 699 / 374 | 816 / 372 (422) |
 | Next on step 1 | 485 / 284 | 483 / 282 | 1,260 / 484 |
-| Next on step 2 | 57 / 92 | 56 / 91 | 1,076 / 455 |
+| Next on step 2 | 10 / 35 | 10 / 35 | 1,076 / 455 |
 | Back from step 3 | none | none | 1,252 / 482 |
 | Back from step 2 | none | none | 655 / 316 |
 | Next on step 1 | 485 / 284 | 483 / 282 | 1,252 / 482 |
-| Next on step 2 | 57 / 92 | 56 / 91 | 1,079 / 458 |
+| Next on step 2 | 10 / 35 | 10 / 35 | 1,079 / 458 |
 | Next on step 3, untested | 580 / 414 | 577 / 411 | 1,122 / 477 (422) |
-| Test db.invalid | 533 / 302 | 531 / 301 | 448 / 237 |
-| Test db.example.com | 520 / 344 | 518 / 342 | 435 / 233 |
+| Test db.invalid | 435 / 231 | 435 / 231 | 448 / 237 |
+| Test db.example.com | 422 / 224 | 422 / 224 | 435 / 233 |
 | reload at step 3 | 4,365 / 1,264 | 4,365 / 1,264 | 1,790 / 751 |
 | Next on step 1, after the reload | 485 / 284 | 483 / 282 | none |
-| Next on step 2, after the reload | 57 / 92 | 56 / 91 | none |
+| Next on step 2, after the reload | 10 / 35 | 10 / 35 | none |
 | Next on step 3 | 457 / 281 | 455 / 279 | 618 / 336 |
-| Create | 183 / 173 | 182 / 173 | 132 / 131 |
-| 14 requests after the page | 9,666 / 4,658 | 9,643 / 4,637 | 12,751 / 5,586 |
+| Create | 134 / 132 | 134 / 132 | 132 / 131 |
+| 14 requests after the page | 9,280 / 4,255 | 9,265 / 4,240 | 12,751 / 5,586 |
 
 - The Datastar page holds all four steps, 4,365 B against htmx's 1,336 B for one step; htmx sends
   each step as it is reached, 618 to 1,260 B a Next or Back.
 - The 14 requests include the reload, whose page is 4,365 B in Datastar, all four steps, against
-  htmx's 1,790 B for step 3. Without it, the Datastar answers came to 5,301 B against htmx's
+  htmx's 1,790 B for step 3. Without it, the Datastar answers came to 4,915 B against htmx's
   10,961 B, gzip off.
-- A Datastar Next answers with events. A good Next is the signals patch, 57 B, then, from step 1
-  or 3, that step's fields without messages, 428 B or 400 B; from step 2 the signals patch alone,
-  92 B with gzip, whose own header and trailer outweigh its saving on so small an answer. A
-  failing Next on step 1 sends 644 B of fields with messages. Requests carried 108 to 155 B of
-  signals, against htmx's 0 to 42 B.
-- A Test answered 520 to 533 B in Datastar and 435 to 448 B in htmx. Both carry step 3's fields,
-  about 400 B, so a good test clears the messages a malformed one left. A malformed host is
-  answered at once: 605 B in ds-sdk, 603 B in ds-raw and 478 B in htmx, 422.
+- A Datastar Next answers with events, except from step 2. A good Next from step 1 or 3 is the
+  signals patch, 57 B, then that step's fields without messages, 428 B or 400 B; from step 2 it
+  is `{"step":3}` as JSON, 10 B, and 35 B with gzip, whose own header and trailer outweigh its
+  saving on so small an answer. A failing Next on step 1 sends 644 B of fields with messages.
+  Requests carried 108 to 155 B of signals, against htmx's 0 to 42 B.
+- A Test answered 422 to 435 B in Datastar, as HTML, and 435 to 448 B in htmx. Both carry step 3's
+  fields, about 400 B, so a good test clears the messages a malformed one left; Datastar's answer
+  also holds the result line's element, htmx's the result as text and the fields' `hx-swap-oob`.
+  Create's answer was 134 B in Datastar and 132 B in htmx. A malformed host is answered at once,
+  with events in Datastar: 605 B in ds-sdk and 603 B in ds-raw (381 B and 379 B with gzip), and
+  478 B in htmx (251 B), 422.
 
 ### Lighter markup, considered and not adopted
 
@@ -274,6 +290,24 @@ Raw bytes unless stated; "counted" means worked out from the answers above, not 
 - **Datastar: backtick strings.** templ writes each `'` in `@post('…')` as `&#39;`, 8 B for each of
   the page's five actions (counted). Datastar's docs write `@post('/endpoint')`, so the columns
   keep the quotes, as earlier examples do.
+- **Datastar: event streams for the three plain answers,** the way both columns answered before:
+  the same patches as events. Measured in the sequence above on the same build before the change,
+  gzip off and on: a good Next from step 2 was 57 B in ds-sdk and 56 B in ds-raw (92 B and 91 B)
+  against 10 B (35 B) as JSON; the Test of db.invalid 533 B and 531 B (302 B and 301 B) against
+  435 B (231 B), and of db.example.com 520 B and 518 B (344 B and 342 B) against 422 B (224 B);
+  Create 183 B and 182 B (173 B) against 134 B (132 B). The 14 requests came to 9,666 B and
+  9,643 B (4,658 B and 4,637 B). Every check of the sequence and of the second run came out the
+  same both ways, the result line keeping its element and the fields theirs. The difference is
+  the events' framing. Not adopted: an answer of one kind of patch in one mode needs no stream,
+  and Datastar's docs list both types among the answers an action handles (Configuration).
+- **Datastar: a malformed test as one `text/html` body.** The fields with their messages and the
+  emptied result line, joined with `templ.Join`, were 488 B (256 B with gzip) in both Datastar
+  columns against 605 B and 603 B (381 B and 379 B) as two events, measured at no added latency.
+  With `datastar-mode: replace`, a header Datastar reads for an HTML answer (read from source,
+  `datastar.js:9`), Host took focus on both Tests of "bad host", but the result line was replaced:
+  the property set on `#conn-result` was gone after the first, in both panes. In the default mode
+  the line kept its element, but the second Test left focus on `<body>`. Not adopted: the line must
+  stay the element a screen reader watches, and the first invalid field must take focus.
 - **Datastar: `filterSignals` on Test.** `/test` reads only `host` and `port`; an
   `{filterSignals: {include: /^(host|port)$/}}` option would cut a test's request from about 150 B
   to about 40 B, for about 45 B on the page (counted). Not adopted: the docs' default sends every
@@ -284,20 +318,25 @@ Raw bytes unless stated; "counted" means worked out from the answers above, not 
 From the source panel. Every column also uses `internal/domain/wizard`, which the panel names
 without counting.
 
-- **ds-sdk:** 258 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dssdk/handlers.go` 98),
+- **ds-sdk:** 267 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dssdk/handlers.go` 107),
   nothing shared in the repository.
-- **ds-raw:** 284 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dsraw/handlers.go` 124) + 196
+- **ds-raw:** 292 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dsraw/handlers.go` 132) + 196
   shared (`internal/dsraw` 85, `internal/sse` 111).
 - **htmx:** 233 lines (`hx/handlers.go` 95, `hx/views.templ` 138, the `<style>` rules included).
 
 ### The SDK against the standard library
 
-- The ds-raw handler is 26 lines longer than ds-sdk's: it renders each element to a string before
+- The ds-raw handler is 25 lines longer than ds-sdk's: it renders each element to a string before
   sending it, passes the patch mode, and answers 500 when a stream cannot start, where the SDK's
-  `NewSSE` panics (each column's `TestStreamSetupFailure`).
+  `NewSSE` panics (each column's `TestStreamSetupFailure`). The plain answers are the same code in
+  both columns.
 - The SDK ends each event with one more blank line, 1 B an event. `TestSDKAndRawEmitSameEvents`
   runs the page and answers of `/next`, `/test` and `/create` in both columns, failing, passing
-  and bad requests, and finds the same events.
+  and bad requests, and finds the same status and Content-Type for every answer, the same events
+  in each stream and the same body in each plain answer.
+- A test that passes after its client has gone is still remembered. The stream answered 200 with
+  no events; templ's handler renders nothing once the request's context has ended and answers
+  500. Neither reaches anyone (`TestTestClientGoneAfterResult` in each column).
 
 ### What was awkward
 

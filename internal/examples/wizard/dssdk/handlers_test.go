@@ -160,20 +160,27 @@ func TestNextValidates(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				desk := wizard.NewDesk(clock.System{}, 1)
 				defer desk.Close()
-				events := post(t, New(base, desk), "/next", tt.signals)
 				fields := tt.fields
 				if tt.msgs != nil {
 					fields = tt.step
 				}
-				if want := 1 + min(fields, 1); len(events) != want {
-					t.Fatalf("got %d events, want %d: the step, then the fields of step %d if any: %+v", len(events), want, fields, events)
+				h := New(base, desk)
+				if fields == 0 {
+					// The step alone patches signals only: one
+					// application/json body.
+					if body, want := plain(t, h, "/next", tt.signals, "application/json"), `{"step":`+strconv.Itoa(tt.step)+`}`; body != want {
+						t.Errorf("got %q, want %s", body, want)
+					}
+					return
+				}
+				events := post(t, h, "/next", tt.signals)
+				if len(events) != 2 {
+					t.Fatalf("got %d events, want 2: the step, then the fields of step %d: %+v", len(events), fields, events)
 				}
 				if e, want := events[0], `signals {"step":`+strconv.Itoa(tt.step)+`}`; e.Name != "datastar-patch-signals" || e.Data != want {
 					t.Errorf("event 0: %q %q, want %q", e.Name, e.Data, want)
 				}
-				if fields != 0 {
-					checkFields(t, events[1], fields, tt.msgs, tt.focused)
-				}
+				checkFields(t, events[1], fields, tt.msgs, tt.focused)
 			})
 		})
 	}
@@ -196,7 +203,7 @@ func TestNextRequiresTestedConnection(t *testing.T) {
 			t.Errorf("untested: event 2 %q %q, want %s morphed", e.Name, e.Data, notTested)
 		}
 
-		post(t, h, "/test", signals(3, nil))
+		plain(t, h, "/test", signals(3, nil), "text/html")
 		events = post(t, h, "/next", signals(3, map[string]any{"host": " db.example.com ", "port": "5432 "}))
 		if len(events) != 2 || events[0].Data != `signals {"step":4}` {
 			t.Fatalf("tested: got %+v, want step 4", events)
@@ -237,20 +244,32 @@ func TestTestConnection(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				desk := wizard.NewDesk(clock.System{}, 1)
 				defer desk.Close()
+				h := New(base, desk)
 				start := time.Now()
-				events := post(t, New(base, desk), "/test", signals(3, tt.edits))
-				if took := time.Since(start); tt.waits != (took >= time.Second) {
-					t.Errorf("answered after %v, want a wait of 1 s or more: %t", took, tt.waits)
-				}
-				if len(events) != 2 {
-					t.Fatalf("got %d events, want the fields, then the result: %+v", len(events), events)
-				}
-				checkFields(t, events[0], 3, tt.msgs, tt.focused)
 				// The result line is morphed, so it stays the element that
 				// announces its changes.
-				want := `elements <p id="conn-result" role="status">` + tt.result + `</p>`
-				if e := events[1]; e.Name != "datastar-patch-elements" || html.UnescapeString(e.Data) != want {
-					t.Errorf("event 1: %q %q, want %q", e.Name, e.Data, want)
+				result := `<p id="conn-result" role="status">` + tt.result + `</p>`
+				if tt.msgs == nil {
+					// A test that ran answers HTML: the fields without
+					// messages, then the result, both morphed.
+					body := html.UnescapeString(plain(t, h, "/test", signals(3, tt.edits), "text/html"))
+					fields, ok := strings.CutSuffix(body, result)
+					if !ok {
+						t.Fatalf("answer %q does not end with %s", body, result)
+					}
+					checkFieldsHTML(t, fields, 3, nil, "")
+				} else {
+					events := post(t, h, "/test", signals(3, tt.edits))
+					if len(events) != 2 {
+						t.Fatalf("got %d events, want the fields, then the result: %+v", len(events), events)
+					}
+					checkFields(t, events[0], 3, tt.msgs, tt.focused)
+					if e := events[1]; e.Name != "datastar-patch-elements" || html.UnescapeString(e.Data) != "elements "+result {
+						t.Errorf("event 1: %q %q, want %q", e.Name, e.Data, result)
+					}
+				}
+				if took := time.Since(start); tt.waits != (took >= time.Second) {
+					t.Errorf("answered after %v, want a wait of 1 s or more: %t", took, tt.waits)
 				}
 				var tested []string
 				if tt.remember != "" {
@@ -296,10 +315,11 @@ func TestTestClientGoneAfterResult(t *testing.T) {
 		desk := wizard.NewDesk(clock.System{}, 1)
 		defer desk.Close()
 		rec := serve(New(base, desk), request(goneCtx{t.Context()}, "POST", "/test", signals(3, nil)))
-		// The test passed, so the answer is the usual one, which sends
-		// nothing to a client that has gone.
-		if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
-			t.Errorf("POST /test = %d %q, want 200 and no events", rec.Code, rec.Body.String())
+		// The test passed, so the answer is the usual one. templ renders
+		// nothing once the request's context has ended and answers 500,
+		// which the client that has gone never reads.
+		if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "conn-result") {
+			t.Errorf("POST /test = %d %q, want 500 and no result", rec.Code, rec.Body.String())
 		}
 		if !desk.Tested(sess, "db.example.com", "5432") {
 			t.Error("passed test not remembered")
@@ -341,7 +361,7 @@ func TestCreateOutOfOrder(t *testing.T) {
 				defer desk.Close()
 				h := New(base, desk)
 				if tt.test {
-					post(t, h, "/test", signals(3, nil))
+					plain(t, h, "/test", signals(3, nil), "text/html")
 				}
 				events := post(t, h, "/create", tt.signals)
 				if len(events) < 2 || events[0].Data != `signals {"step":`+strconv.Itoa(tt.step)+`}` {
@@ -367,11 +387,11 @@ func TestCreate(t *testing.T) {
 		desk := wizard.NewDesk(clock.System{}, 1)
 		defer desk.Close()
 		h := New(base, desk)
-		post(t, h, "/test", signals(3, nil))
-		events := post(t, h, "/create", signals(4, map[string]any{"workspace": " Acme Ops "}))
-		want := `elements <div id="wizard" class="wiz-done"><h2>Workspace Acme Ops is ready.</h2><a class="button" href="` + base + `/">Start over</a></div>`
-		if len(events) != 1 || events[0].Name != "datastar-patch-elements" || events[0].Data != want {
-			t.Fatalf("got %+v, want #wizard morphed into %q", events, want)
+		plain(t, h, "/test", signals(3, nil), "text/html")
+		body := plain(t, h, "/create", signals(4, map[string]any{"workspace": " Acme Ops "}), "text/html")
+		want := `<div id="wizard" class="wiz-done"><h2>Workspace Acme Ops is ready.</h2><a class="button" href="` + base + `/">Start over</a></div>`
+		if body != want {
+			t.Fatalf("got %q, want #wizard morphed into %q", body, want)
 		}
 		if ws := desk.Snapshot(sess).(map[string]any)["workspaces"].([]wizard.Workspace); len(ws) != 1 || ws[0].Workspace != "Acme Ops" {
 			t.Errorf("created %+v, want Acme Ops", ws)
@@ -385,8 +405,8 @@ func TestReloadStartsOver(t *testing.T) {
 		defer desk.Close()
 		h := New(base, desk)
 		post(t, h, "/next", signals(1, nil))
-		if events := post(t, h, "/next", signals(2, nil)); len(events) == 0 || events[0].Data != `signals {"step":3}` {
-			t.Fatalf("did not reach step 3: %+v", events)
+		if body := plain(t, h, "/next", signals(2, nil), "application/json"); body != `{"step":3}` {
+			t.Fatalf("did not reach step 3: %q", body)
 		}
 		body := html.UnescapeString(serve(h, request(t.Context(), "GET", "/", "")).Body.String())
 		if want := `data-signals="{"step":1,"workspace":"","email":""`; !strings.Contains(body, want) {
@@ -434,15 +454,24 @@ func TestStreamSetupFailure(t *testing.T) {
 // those fields invalid and focusing focused.
 func checkFields(t *testing.T, e sse.Event, step int, msgs map[string]string, focused string) {
 	t.Helper()
-	id := `<div id="step-` + strconv.Itoa(step) + `-fields" class="wiz-fields">`
-	fields := elements(t, e.Data)
-	if e.Name != "datastar-patch-elements" || !strings.HasPrefix(fields, id) {
-		t.Fatalf("%q %.80q, want %s", e.Name, fields, id)
+	if e.Name != "datastar-patch-elements" {
+		t.Fatalf("%q, want datastar-patch-elements", e.Name)
 	}
 	// A failed step is replaced, so its data-init runs again on a second
 	// failure; cleared fields are morphed, in the default mode.
 	if replaced := strings.HasPrefix(e.Data, "mode replace\n"); replaced != (msgs != nil) {
 		t.Errorf("fields of step %d replaced: %t, want %t", step, replaced, msgs != nil)
+	}
+	checkFieldsHTML(t, elements(t, e.Data), step, msgs, focused)
+}
+
+// checkFieldsHTML fails t unless fields is the fields of step, cleared
+// when msgs is nil, or else holding each field's message from msgs,
+// marking those fields invalid and focusing focused.
+func checkFieldsHTML(t *testing.T, fields string, step int, msgs map[string]string, focused string) {
+	t.Helper()
+	if id := `<div id="step-` + strconv.Itoa(step) + `-fields" class="wiz-fields">`; !strings.HasPrefix(fields, id) {
+		t.Fatalf("%.80q, want %s", fields, id)
 	}
 	for _, f := range stepFields[step] {
 		tag, msg := fieldTag(fields, f), msgs[f]
@@ -484,14 +513,29 @@ func elements(t *testing.T, data string) string {
 	return html.UnescapeString(strings.Join(lines, "\n"))
 }
 
-// post posts signals to path on h and returns the events it sent.
+// post posts signals to path on h and returns the events of the stream it
+// answered.
 func post(t *testing.T, h http.Handler, path, signals string) []sse.Event {
 	t.Helper()
 	rec := serve(h, request(t.Context(), "POST", path, signals))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST %s = %d %q, want 200", path, rec.Code, rec.Body.String())
+	if ct := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || !strings.HasPrefix(ct, "text/event-stream") {
+		t.Fatalf("POST %s = %d %q %.80q, want 200 and a stream", path, rec.Code, ct, rec.Body.String())
 	}
 	return ssetest.Parse(t, rec.Body.Bytes())
+}
+
+// plain posts signals to path on h and returns the body of its answer,
+// failing t unless the answer is 200 with contentType and no datastar-mode
+// header: Datastar patches text/html as elements, each by its id in the
+// default mode, and application/json as signals.
+func plain(t *testing.T, h http.Handler, path, signals, contentType string) string {
+	t.Helper()
+	rec := serve(h, request(t.Context(), "POST", path, signals))
+	ct, mode := rec.Header().Get("Content-Type"), rec.Header().Get("datastar-mode")
+	if rec.Code != http.StatusOK || !strings.HasPrefix(ct, contentType) || mode != "" {
+		t.Fatalf("POST %s = %d %q, mode %q, %.80q, want 200 %s in the default mode", path, rec.Code, ct, mode, rec.Body.String(), contentType)
+	}
+	return rec.Body.String()
 }
 
 // request returns a request of the test session, made with ctx, with body
