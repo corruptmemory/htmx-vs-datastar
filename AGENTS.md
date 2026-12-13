@@ -63,8 +63,8 @@ The design is the source of truth; check it before deciding an architectural que
 - `./build.sh --race`: run all tests with the race detector (needs a C toolchain).
 - `./build.sh --smoke [--smoke-browser PATH]`: build, serve on 127.0.0.1:8444 and open every
   comparison page in a headless browser with playwright-cli; it fails when a page's console shows an
-  error or a wire panel is still empty after 3 s. It needs playwright-cli, mkcert, the certificate
-  from `--certs` and a Chromium-family browser, `/usr/bin/brave-origin` unless `--smoke-browser`
-  names another.
+  error or a wire panel is still empty after 3 s. It needs playwright-cli, mkcert, jq, the
+  certificate from `--certs` and a Chromium-family browser, `/usr/bin/brave-origin` unless
+  `--smoke-browser` names another.
 - `./build.sh --develop`: build once, then run air.
 - `./build.sh --run [ARGS]`: run the app with `ARGS`; it takes the rest of the line.
