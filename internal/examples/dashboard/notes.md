@@ -36,9 +36,9 @@ that stays open. Each replaces a default that fails this pattern (Datastar 1.0.5
   stream is gone for good keeps asking every 5 s.
 
 `openWhenHidden` keeps its default, `false` for `@get`: a hidden page closes its stream and
-reopens it as soon as it is shown, without spending a retry. Every patch carries a whole card, so
-nothing is lost while hidden, and on show each card is current again by its next update, within
-about 3 s. The reference calls `openWhenHidden: true` "useful for dashboards" at a cost in battery
+reopens it as soon as it is shown, without spending a retry. Each stream begins with every card's
+current state, so nothing is lost while hidden: on show every card is current as soon as the stream
+reopens. The reference calls `openWhenHidden: true` "useful for dashboards" at a cost in battery
 and connections, and Datastar's [progress bar](https://data-star.dev/examples/progress_bar)
 example sets it so that a running job's progress keeps arriving; this dashboard needs nothing from
 the stream while no one is looking. htmx closes and reopens the same way by default
@@ -89,8 +89,9 @@ and each end-of-stream row show the compressed size first, then the size before 
 parentheses when the two differ (`internal/web/assets/static/lab/compare.js:39-43`); with gzip off
 they show one number. Headers, HTTP/2 framing and TLS are not counted. A stream's bytes join the
 totals only when it ends (`compare.js:49-53`): 5 s into the streams the totals still read "2 req ·
-2.7 KB", the page alone, with 33 rows in each list. Event rows show no size; the sizes per event
-below come from the running byte counts each wire entry carries.
+2.7 KB" in both Datastar columns and "2 req · 2.6 KB" in htmx, the page alone, with 33 or 34 rows in
+each list. Event rows show no size; the sizes per event below come from the running byte counts
+each wire entry carries.
 
 ### Bytes per event
 
@@ -132,7 +133,8 @@ inside a string, which the panel's counter would misread.
   not the splitter and parser the wire inspector uses). Its handler is 12 lines longer than
   ds-sdk's: it renders each view to a string before sending it, and answers 500 when the stream
   cannot start.
-- **htmx:** 108 lines (`hx/handlers.go` 48, `hx/views.templ` 60) + 111 shared (`internal/sse`).
+- **htmx:** 108 lines (`hx/handlers.go` 48, `hx/views.templ` 60) + 111 shared (`internal/sse`), of
+  which it uses the same 57 as ds-raw.
 
 ### Kill streams
 
@@ -161,11 +163,11 @@ hide was simulated in each pane: `document.hidden` and `visibilityState` overrid
 `library/src/plugins/actions/fetch.ts:507-517`, htmx 4.0.2 `dist/ext/hx-sse.js:157-169`). Over four
 hides of 4 s:
 
-- All three columns closed their stream 4 ms to 5 ms after the hide (`net::ERR_ABORTED`) and made no
+- All three columns closed their stream 2 ms to 6 ms after the hide (`net::ERR_ABORTED`) and made no
   request while hidden; the cards stopped changing.
 - On show, ds-sdk and ds-raw reopened their stream 2 ms to 3 ms later: the default
   `openWhenHidden: false` of `@get`, and the reopen spends no retry.
-- htmx reopened 464 ms to 629 ms later. `pauseOnBackground` does not keep a connection waiting: on
+- htmx reopened 398 ms to 537 ms later. `pauseOnBackground` does not keep a connection waiting: on
   hide it cancels the reader, which ends the request, and on show it reconnects after its usual
   delay, with its attempt count set back to 1 (read from source, `hx-sse.js:157-169` and
   `:186-194`).
@@ -181,9 +183,18 @@ Read from source, datastar-go v1.2.2, with what the lab showed:
   `Connection: keep-alive` and ds-raw's and htmx's did not; over HTTP/2, which the lab's browser
   uses, all three sent the same headers, `cache-control: no-cache` and
   `content-type: text/event-stream`.
-- `datastar.NewSSE` panics when its first flush fails (`datastar/sse.go:72-79`), where ds-raw and
-  htmx answer 500 (`dsraw/handlers.go:28-32`, `hx/handlers.go:28-32`). Each column's
-  `TestStreamSetupFailure` pins its answer (`dssdk/handlers_test.go:101`).
+- `datastar.NewSSE` panics when its first flush fails (`datastar/sse.go:72-79`); the comment there
+  calls the panic a deliberate choice, for a fault of the environment that should never occur.
+  ds-raw and htmx get an error back and answer 500 (`dsraw/handlers.go:28-32`,
+  `hx/handlers.go:28-32`). In this lab the panic does not reach net/http: chi's `Recoverer`, which
+  the app installs on every route (`cmd/app/main.go:128`), logs it with a stack trace and answers
+  500 (chi v5.2.5 `middleware/recoverer.go:24-41`). A one-off test that ran the ds-sdk handler
+  behind it on a writer that cannot flush got a 500 with an empty body and the `text/event-stream`
+  type the SDK had set; ds-raw's and htmx's 500 carries the error as text. Without such a
+  middleware, net/http recovers the panic, logs it, and resets the HTTP/2 stream or closes the
+  HTTP/1 connection (Go 1.27.5 `net/http/server.go:82-88`). Under this page's `retry: 'always'`
+  Datastar retries either answer, a 500 or a reset (`fetch.ts:594-607`, `:687-697`). Each column's
+  `TestStreamSetupFailure` pins its handler's answer (`dssdk/handlers_test.go:101`).
 - The SDK locks a mutex around every send, so that several goroutines may share a stream
   (`datastar/sse.go:20`, `:55`, `:148-149`). Here one goroutine, the handler's, writes each stream
   (`dssdk/handlers.go:25-48`), so the lock is never contended.
@@ -202,6 +213,7 @@ Read from source, datastar-go v1.2.2, with what the lab showed:
 - Without a snapshot at the start of each stream, a pane that reconnects would show each card stale
   until its next update, up to 3 s for the users card (read from source,
   `internal/domain/metrics/metrics.go:52`). All three columns send one (Configuration).
-- In ds-sdk a stream that cannot start panics inside the SDK rather than answering an error; its
-  test pins the panic.
+- In ds-sdk a stream that cannot start panics inside the SDK, by design, instead of returning an
+  error for the handler to answer; here the app's `Recoverer` turns it into a 500 like the other
+  columns', with a stack trace in the log.
 - No column keeps a workaround.

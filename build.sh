@@ -275,20 +275,19 @@ function run_smoke() {
   SMOKE_DIR="$(mktemp -d)"
   (cd "$ROOT_DIR" && exec "$bin" serve --listen "$SMOKE_LISTEN") >"$SMOKE_DIR/server.log" 2>&1 &
   SMOKE_PID=$!
-  local tries=0
-  until curl -fsS --cacert "$ca" -o /dev/null "$base/ping" 2>/dev/null; do
+  local deadline=$((SECONDS + 10))
+  until curl -fsS --max-time 2 --cacert "$ca" -o /dev/null "$base/ping" 2>/dev/null; do
     if ! kill -0 "$SMOKE_PID" 2>/dev/null; then
       smoke_fail "the server exited before answering /ping"
     fi
-    tries=$((tries + 1))
-    if ((tries > 50)); then
+    if ((SECONDS >= deadline)); then
       smoke_fail "no answer from $base/ping after 10 s"
     fi
     sleep 0.2
   done
 
   local slugs
-  slugs="$(curl -fsS --cacert "$ca" "$base/" | grep -o 'href="/x/[a-z0-9-]*"' | sed -e 's|^href="/x/||' -e 's|"$||')" ||
+  slugs="$(curl -fsS --max-time 10 --cacert "$ca" "$base/" | grep -o 'href="/x/[a-z0-9-]*"' | sed -e 's|^href="/x/||' -e 's|"$||')" ||
     smoke_fail "the index links to no comparison page"
 
   cat >"$SMOKE_DIR/cli.config.json" <<EOF
@@ -298,7 +297,8 @@ EOF
   pw open --config="$SMOKE_DIR/cli.config.json" >/dev/null ||
     smoke_fail "playwright-cli could not open $SMOKE_BROWSER"
 
-  # The eval answers with the number of wire lists, then the ids of the empty ones.
+  # The eval answers with the number of wire lists, then the ids of the empty ones; any other
+  # answer, an empty one included, fails the page.
   local wire_check='() => { const lists = [...document.querySelectorAll("ol.wire[id^=wire-]")]; return [lists.length, ...lists.filter((l) => l.children.length === 0).map((l) => l.id)].join(" "); }'
   local slug console wire lists empty pages=0 failed=0
   for slug in $slugs; do
@@ -312,8 +312,11 @@ EOF
       echo "FAIL /x/$slug: the console has errors:"
       sed -n 's/^/    /p' <<<"$console"
       failed=$((failed + 1))
-    elif [[ "$lists" == "0" || -n "$empty" ]]; then
-      echo "FAIL /x/$slug: empty wire panels after ${SMOKE_WAIT} s: ${empty:-no wire panels at all}"
+    elif [[ ! "$lists" =~ ^[1-9][0-9]*$ ]]; then
+      echo "FAIL /x/$slug: no wire panels found; the check answered '$wire'"
+      failed=$((failed + 1))
+    elif [[ -n "$empty" ]]; then
+      echo "FAIL /x/$slug: empty wire panels after ${SMOKE_WAIT} s: $empty"
       failed=$((failed + 1))
     else
       echo "ok   /x/$slug: $lists wire panels filled, no console errors"

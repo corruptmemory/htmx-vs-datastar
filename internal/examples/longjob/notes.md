@@ -3,9 +3,10 @@ which the page starts, follows to the end, cancels, or sets to fail at a chosen 
 holds one job per session, so a reload, a second tab or a dropped connection finds the job where
 it is. Starting a job answers with the panel of the running job, and that panel holds the element
 that opens the job's event stream. Each message replaces the panel until the job ends; then the
-server ends the stream, and the finished panel has no such element. Datastar does not reopen a
-stream the server has ended; htmx would, but the finished panel removes the element, and htmx closes
-a connection whose element leaves the page. Datastar opens the stream with
+server ends the stream, and the finished panel has no such element. With its default `retry`,
+Datastar does not reopen a stream the server has ended; htmx would, but the finished panel removes
+the element, and htmx closes a connection whose element leaves the page. Datastar opens the stream
+with
 `data-init="@get(…)"` and morphs each `datastar-patch-elements` event into the panel; htmx opens it
 with `hx-sse:connect` and morphs each message into the panel (`hx-swap="outerMorph"`), or, in its
 poll mode, asks for the panel every second while the job runs. Kill streams drops the streams
@@ -141,14 +142,25 @@ HTML. At step 5 the running panel was 456 B in Datastar and 618 B in htmx:
 - 25 B: the progress element's `hx-sse:connect`, `hx-target` and `hx-swap`, against Datastar's
   `data-init="@get(…)"`;
 - 25 B: the Cancel button's `hx-post`, `hx-target` and `hx-swap`, against
-  `data-on:click="@post(…)"`.
+  `data-on:click="@post(…)"`; 12 B of it is the `?mode=stream` in its URL, which also exists only
+  for the two modes.
 
-templ escapes each `'` quoting a URL in a Datastar expression as `&#39;`, 16 B in a running panel,
-counted in the two 25 B figures. Without the switch an htmx running-panel event would be 514 B,
-against 504 B for ds-raw. The finished panel differed by 145 B: the switch, and a start `<form>`
-with `hx-post`, `hx-target` and `hx-swap`, against Datastar's `div` and `data-on:click`. With gzip
-on, an event cost 44.9 B (ds-sdk), 45.1 B (ds-raw) and 49.5 B (htmx) on average, 23 B to 282 B
-each; the first, which the compressor has nothing earlier to refer back to, is the largest.
+Without the two modes' 124 B, an htmx running-panel event would be 502 B, against 504 B (ds-raw)
+and 505 B (ds-sdk): about equal. Within that, htmx names a target and a swap on both elements,
+`hx-target="#job" hx-swap="outerMorph"`, 38 B each, which Datastar's patch, matched by the
+section's id, does not need. On the other side, Datastar's expressions take 18 B more syntax than
+htmx's attributes (`data-on:click="@post('…')"` against `hx-post="…"`), templ's escaping of each
+`'` quoting a URL as `&#39;` takes 16 B, the column name in each URL is 2 B longer (`ds-raw` and
+`ds-sdk` against `htmx`, 4 B in all), and the framing takes 40 B more per event (41 B in ds-sdk).
+
+The finished panel differed by 145 B: the switch (112 B), the same `?mode=stream` in the start
+form's URL (12 B), and ` selected` on the chosen option (9 B), which htmx's form carries in its
+HTML where Datastar's `data-bind` sets the select from the `failAt` signal. The other 12 B are the
+`<form>` with `hx-post`, `hx-target` and `hx-swap` against Datastar's `div` and the button's
+`data-on:click`, net of Datastar's 8 B of `&#39;` and its 2 B longer column name.
+
+With gzip on, an event cost 44.9 B (ds-sdk), 45.1 B (ds-raw) and 49.5 B (htmx) on average, 23 B to
+282 B each; the first, which the compressor has nothing earlier to refer back to, is the largest.
 
 Read from source: Datastar also patches an answer of type `text/html` (`fetch.ts:610-622`), so
 `POST /start` could answer with plain HTML, as htmx's does; both Datastar columns answer with a
@@ -166,8 +178,9 @@ notes; no file here has a `/*` inside a string.
   `internal/dsraw` (all but `PatchSignals`) and the 57 of `internal/sse` that write events. Its
   handler is 19 lines longer than ds-sdk's: it renders each panel to a string before sending it,
   and answers 500 when a stream cannot start.
-- **htmx:** 202 lines (`hx/handlers.go` 113, `hx/views.templ` 89) + 111 shared (`internal/sse`). Its
-  extra lines carry the poll mode: the `/progress` route, the mode in every route and the switch.
+- **htmx:** 202 lines (`hx/handlers.go` 113, `hx/views.templ` 89) + 111 shared (`internal/sse`), of
+  which it uses the same 57 as ds-raw. Its extra lines carry the poll mode: the `/progress` route,
+  the mode in every route and the switch.
 
 ### Kill streams
 
@@ -214,8 +227,12 @@ HTTP/1 only (absent here on HTTP/2), and a mutex that one writer per stream neve
 (`dssdk/handlers.go:67-91`). For this example:
 
 - `datastar.NewSSE` panics when its first flush fails, on `POST /start` and `GET /watch`
-  (`dssdk/handlers.go:55`, `:73`); ds-raw answers 500 on both (`dsraw/handlers.go:55-59`,
-  `:81-85`), and htmx on `/watch` (`hx/handlers.go:93-97`).
+  (`dssdk/handlers.go:55`, `:73`), by the SDK's design for a fault of the environment; ds-raw
+  answers 500 on both (`dsraw/handlers.go:55-59`, `:81-85`), and htmx on `/watch`
+  (`hx/handlers.go:93-97`). As the dashboard's notes describe, the app's `Recoverer` turns the
+  panic into a 500 too, and without it net/http would reset the stream. With the default
+  `retry: 'auto'`, Datastar retries a reset stream (`fetch.ts:687-697`) but not a 500
+  (`fetch.ts:594-607`).
 - `POST /start` reads the signals from the request body with no cap on its size, in both columns
   (`dssdk/handlers.go:39` through `datastar/signals.go:104-113`; `dsraw/handlers.go:39` through
   `internal/dsraw/dsraw.go:37-42`).
@@ -225,9 +242,10 @@ HTTP/1 only (absent here on HTTP/2), and a mutex that one writer per stream neve
 
 - Both libraries resume a dropped stream by sending its request again, so in neither can the POST
   that starts the job be the stream; both start with a POST and watch with a GET (Configuration).
-- The browser lists the htmx pane's last `/watch` of a job as `net::ERR_ABORTED` (3 of the 4 runs
-  checked) because the morph removes the connecting element as the server ends the stream; it is
-  cosmetic, and the wire panel records the stream's clean end with all its bytes.
+- In each of 6 runs watched to the end, the browser reported the htmx pane's last `/watch` as
+  failed with `net::ERR_ABORTED`, because the morph removes the connecting element as the server
+  ends the stream; it is cosmetic: nothing reaches the console, and the wire panel records that
+  stream's end with status 200 and all 21 events and their bytes.
 - Poll mode shows each change up to a second late and makes a request a second while the job runs;
   Kill streams does not reach it, since it holds nothing open.
 - No column keeps a workaround.
