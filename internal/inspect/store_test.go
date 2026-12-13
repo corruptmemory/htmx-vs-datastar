@@ -127,6 +127,43 @@ func TestStoreRecentBounded(t *testing.T) {
 	}
 }
 
+// TestStoreBoundedPerColumn checks that each column of an example is bounded
+// on its own: a column that fills up drops only its own oldest entries.
+func TestStoreBoundedPerColumn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewStore(3)
+		defer s.Close()
+		adds := []struct {
+			column string
+			n      int
+		}{
+			{"ds-raw", 2},  // Seq 1-2
+			{"htmx", 1},    // Seq 3
+			{"ds-sdk", 10}, // Seq 4-13; only 11-13 are kept
+			{"htmx", 1},    // Seq 14
+		}
+		for _, a := range adds {
+			for range a.n {
+				s.Add(entryFor("s1", "demo", a.column))
+			}
+		}
+		want := map[string][]uint64{
+			"ds-raw": {1, 2},
+			"htmx":   {3, 14},
+			"ds-sdk": {11, 12, 13},
+		}
+		got := map[string][]uint64{}
+		for _, e := range s.Recent("s1", "demo") {
+			got[e.Pane.Column] = append(got[e.Pane.Column], e.Seq)
+		}
+		for col, seqs := range want {
+			if !slices.Equal(got[col], seqs) {
+				t.Errorf("%s kept Seq %v, want %v", col, got[col], seqs)
+			}
+		}
+	})
+}
+
 func TestStoreRecentMergesColumns(t *testing.T) {
 	s := NewStore(500)
 	defer s.Close()

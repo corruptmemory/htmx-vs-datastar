@@ -97,7 +97,9 @@ type Entry struct {
 	// RawBytes is the number of response body bytes the handler had written
 	// when the entry was recorded.
 	RawBytes int64 `json:"rawBytes"`
-	// WireBytes is the number of response body bytes sent by then, after
-	// compression.
+	// WireBytes is the number of response body bytes, after compression,
+	// that the server's ResponseWriter had accepted by then. Headers, HTTP/2
+	// framing and TLS are not counted, and bytes accepted may still sit in
+	// the server's buffers.
 	WireBytes int64 `json:"wireBytes"`
 }

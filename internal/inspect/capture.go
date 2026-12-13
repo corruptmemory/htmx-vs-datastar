@@ -26,7 +26,8 @@ type Options struct {
 	// Gzip reports whether the response to a request may be compressed;
 	// nil means never. A response is compressed only when Gzip allows it,
 	// the request's Accept-Encoding accepts gzip, the status is not 204 or
-	// 304, and the handler has set no Content-Encoding of its own.
+	// 304, and the handler has set no Content-Encoding of its own. A response
+	// with neither a Content-Type nor a body is not compressed.
 	Gzip func(*http.Request) bool
 }
 
@@ -144,12 +145,14 @@ type requestBody struct {
 	buf bodyBuffer
 }
 
+// Read reads from the request body into p and records what it read.
 func (b *requestBody) Read(p []byte) (int, error) {
 	n, err := b.rc.Read(p)
 	b.buf.record(p[:n])
 	return n, err
 }
 
+// Close closes the request body.
 func (b *requestBody) Close() error { return b.rc.Close() }
 
 // wireCounter writes to the server's ResponseWriter and counts the bytes it
@@ -159,6 +162,8 @@ type wireCounter struct {
 	n int64
 }
 
+// Write writes p to the server's ResponseWriter and adds the bytes it
+// accepted to the count.
 func (c *wireCounter) Write(p []byte) (int, error) {
 	n, err := c.w.Write(p)
 	c.n += int64(n)
@@ -181,7 +186,8 @@ type captureWriter struct {
 	rc   *http.ResponseController // flushes the server's writer
 	gz   *gzip.Writer             // writes to wire; nil unless compressing
 
-	wroteHeader  bool
+	wroteHeader  bool // the status is decided
+	held         bool // the status waits for the first Write to sniff a type
 	status       int
 	respType     string
 	respEncoding string
@@ -197,21 +203,47 @@ type captureWriter struct {
 // Header returns the server writer's header map.
 func (cw *captureWriter) Header() http.Header { return cw.wire.w.Header() }
 
-// WriteHeader sends the response headers with code. Here the response
-// becomes an event stream or not, and compressed or not; a stream's
-// exchange entry is recorded. Informational (1xx) codes pass straight
-// through.
+// WriteHeader records code as the response's status. A status that allows
+// a body, given while the handler has set no Content-Type and no
+// Content-Encoding, is held until the first Write, which sniffs the type from
+// its bytes as the server would; a flush, or the handler's return, sends a
+// held status untyped. Any other status is sent at once. Here the response
+// becomes an event stream or not, and compressed or not; a stream's exchange
+// entry is recorded. Informational (1xx) codes pass straight through.
 func (cw *captureWriter) WriteHeader(code int) {
-	if cw.wroteHeader || (code >= 100 && code < 200) {
-		// Informational codes, and a superfluous second status (which the
-		// server logs), go straight to the server.
+	switch {
+	case code >= 100 && code < 200:
+		cw.wire.w.WriteHeader(code)
+		return
+	case cw.held:
+		// A second status: send the first, and let the server log this one
+		// as superfluous.
+		cw.sendHeader(true)
+		cw.wire.w.WriteHeader(code)
+		return
+	case cw.wroteHeader:
+		// A superfluous second status goes to the server, which logs it.
 		cw.wire.w.WriteHeader(code)
 		return
 	}
 	cw.wroteHeader = true
 	cw.status = code
 	h := cw.Header()
-	if cw.compresses(code) {
+	if _, typed := h["Content-Type"]; !typed && h.Get("Content-Encoding") == "" &&
+		code != http.StatusNoContent && code != http.StatusNotModified {
+		cw.held = true
+		return
+	}
+	cw.sendHeader(true)
+}
+
+// sendHeader sends the status WriteHeader recorded, compressing the response
+// when compress is set and [captureWriter.compresses] allows it, and records
+// a stream's exchange entry.
+func (cw *captureWriter) sendHeader(compress bool) {
+	cw.held = false
+	h := cw.Header()
+	if compress && cw.compresses(cw.status) {
 		h.Set("Content-Encoding", "gzip")
 		h.Add("Vary", "Accept-Encoding")
 		h.Del("Content-Length")
@@ -220,7 +252,7 @@ func (cw *captureWriter) WriteHeader(code int) {
 	cw.respType = h.Get("Content-Type")
 	cw.respEncoding = h.Get("Content-Encoding")
 	cw.stream = strings.HasPrefix(cw.respType, "text/event-stream")
-	cw.wire.w.WriteHeader(code)
+	cw.wire.w.WriteHeader(cw.status)
 	if cw.stream {
 		cw.st.Add(cw.exchange())
 	}
@@ -235,16 +267,19 @@ func (cw *captureWriter) compresses(code int) bool {
 }
 
 // Write sends p through the compressor, when there is one, to the server's
-// writer, and records the bytes accepted. A first Write with no Content-Type
-// set sniffs one from p, as the server would, so that the type survives
-// compression and is recorded.
+// writer, and records the bytes accepted. The first Write of a response
+// without a Content-Type sniffs one from p, as the server would, so that the
+// type survives compression and is recorded; an empty Write sends nothing.
 func (cw *captureWriter) Write(p []byte) (int, error) {
 	if !cw.wroteHeader {
-		h := cw.Header()
-		if _, typed := h["Content-Type"]; !typed && len(p) > 0 && h.Get("Content-Encoding") == "" {
-			h.Set("Content-Type", http.DetectContentType(p))
-		}
 		cw.WriteHeader(http.StatusOK)
+	}
+	if cw.held {
+		if len(p) == 0 {
+			return 0, nil
+		}
+		cw.Header().Set("Content-Type", http.DetectContentType(p))
+		cw.sendHeader(true)
 	}
 	var n int
 	var err error
@@ -269,6 +304,9 @@ func (cw *captureWriter) FlushError() error {
 	if !cw.wroteHeader {
 		cw.WriteHeader(http.StatusOK)
 	}
+	if cw.held {
+		cw.sendHeader(true)
+	}
 	var err error
 	if cw.gz != nil {
 		err = cw.gz.Flush()
@@ -288,10 +326,16 @@ func (cw *captureWriter) Flush() { _ = cw.FlushError() }
 func (cw *captureWriter) Unwrap() http.ResponseWriter { return cw.wire.w }
 
 // finish ends the response when the handler returns and records the final
-// entry. After a panic it leaves the compressor open: the response is being
-// aborted.
+// entry. A status still held is sent uncompressed, since nothing was written.
+// After a panic it leaves the compressor open, and a held status unsent: the
+// response is being aborted.
 func (cw *captureWriter) finish(panicked bool) {
-	if !cw.wroteHeader && !panicked {
+	switch {
+	case cw.held && panicked:
+		cw.status = 0 // never sent
+	case cw.held:
+		cw.sendHeader(false)
+	case !cw.wroteHeader && !panicked:
 		// The server sends 200 for a handler that wrote nothing.
 		cw.status = http.StatusOK
 		cw.respType = cw.Header().Get("Content-Type")

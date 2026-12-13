@@ -166,6 +166,93 @@ func TestCaptureSniffsContentType(t *testing.T) {
 	}
 }
 
+// TestCaptureUntypedStatus covers a handler that sets a status but no
+// Content-Type: the type is sniffed from the first write, as net/http does,
+// whether or not the response is compressed.
+func TestCaptureUntypedStatus(t *testing.T) {
+	const page = "<p>invalid</p>"
+	const html = "text/html; charset=utf-8"
+	tests := []struct {
+		name     string
+		gzip     bool
+		h        func(t *testing.T, rec *httptest.ResponseRecorder) http.HandlerFunc
+		wantCode int
+		wantType string // Content-Type on the wire and in RespType
+		wantEnc  string // Content-Encoding on the wire and in RespEncoding
+		wantBody string // the body as the client decodes it
+	}{
+		{"status, then a write", false, statusThenWrite(page), 422, html, "", page},
+		{"status, then a write, gzip", true, statusThenWrite(page), 422, html, "gzip", page},
+		{"status and nothing written, gzip", true, func(*testing.T, *httptest.ResponseRecorder) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(422) }
+		}, 422, "", "", ""},
+		{"status released by a flush, gzip", true, func(t *testing.T, rec *httptest.ResponseRecorder) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(422)
+				w.(http.Flusher).Flush()
+				if !rec.Flushed || rec.Code != 422 {
+					t.Errorf("after Flush the client has status %d, flushed %v; want 422, true", rec.Code, rec.Flushed)
+				}
+				io.WriteString(w, page)
+			}
+		}, 422, "", "gzip", page},
+		{"a second status while held", false, func(*testing.T, *httptest.ResponseRecorder) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(422)
+				w.WriteHeader(http.StatusInternalServerError)
+				io.WriteString(w, page)
+			}
+		}, 422, "", "", page},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := newRequest(http.MethodPost, "/", nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			o := Options{BodyLimit: 1024}
+			if tt.gzip {
+				o.Gzip = gzipOn
+			}
+			st := NewStore(100)
+			defer st.Close()
+			rec := httptest.NewRecorder()
+			serve(st, o, tt.h(t, rec), rec, req)
+			e := onlyExchange(t, st.Recent(testSess, testPane.Example))
+
+			h := rec.Result().Header
+			if rec.Code != tt.wantCode || e.Status != tt.wantCode {
+				t.Errorf("status %d, Status %d; want %d", rec.Code, e.Status, tt.wantCode)
+			}
+			if got := h.Get("Content-Type"); got != tt.wantType || e.RespType != tt.wantType {
+				t.Errorf("Content-Type %q, RespType %q; want %q", got, e.RespType, tt.wantType)
+			}
+			if got := h.Get("Content-Encoding"); got != tt.wantEnc || e.RespEncoding != tt.wantEnc {
+				t.Errorf("Content-Encoding %q, RespEncoding %q; want %q", got, e.RespEncoding, tt.wantEnc)
+			}
+			body := rec.Body.String()
+			if tt.wantEnc == "gzip" {
+				var complete bool
+				if body, complete = gunzip(t, rec.Body.Bytes()); !complete {
+					t.Error("gzip stream not closed")
+				}
+			}
+			if body != tt.wantBody || e.RespBody.Text != tt.wantBody {
+				t.Errorf("client got %q, RespBody %q; want %q", body, e.RespBody.Text, tt.wantBody)
+			}
+		})
+	}
+}
+
+// statusThenWrite returns a handler that sends 422 with no Content-Type,
+// then body.
+func statusThenWrite(body string) func(*testing.T, *httptest.ResponseRecorder) http.HandlerFunc {
+	return func(*testing.T, *httptest.ResponseRecorder) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(422)
+			io.WriteString(w, body)
+		}
+	}
+}
+
 func TestCaptureTruncates(t *testing.T) {
 	body := strings.Repeat("abcdefghij", 500)
 	rec, entries := capture(t, Options{BodyLimit: 1024}, writeBody(body), newRequest(http.MethodGet, "/", nil))
@@ -529,6 +616,10 @@ func TestCaptureAbortStillEnds(t *testing.T) {
 			panic(http.ErrAbortHandler)
 		}, []Kind{KindExchange}, http.StatusOK, "<p>partial"},
 		{"before headers", false, func(w http.ResponseWriter, r *http.Request) {
+			panic(http.ErrAbortHandler)
+		}, []Kind{KindExchange}, 0, ""},
+		{"status held for a type", false, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(422)
 			panic(http.ErrAbortHandler)
 		}, []Kind{KindExchange}, 0, ""},
 	}
