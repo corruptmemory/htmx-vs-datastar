@@ -23,9 +23,9 @@ The design is the source of truth; check it before deciding an architectural que
   https://data-star.dev/.
 - htmx: 4.0.2. Its docs are at https://four.htmx.org/; htmx.org still documents 2.x, so do not
   take attribute names or behaviour from there.
-- `ds-raw` handlers use the standard library and the shared `internal/sse` and `internal/dsraw`
-  helpers only; they never import datastar-go. `ds-sdk` handlers use datastar-go. Both serve the
-  same `ds` views.
+- `ds-raw` handlers never import datastar-go: for SSE and Datastar work they use the standard
+  library and the shared `internal/sse` and `internal/dsraw` helpers. `ds-sdk` handlers use
+  datastar-go. Both serve the same `ds` views.
 - The libraries' own official examples and TodoMVC's spec and CSS may be adapted: name the source in
   the example's `notes.md` and list it with its license in `THIRD_PARTY_NOTICES.md`.
 - Lab plumbing (inspector hooks, pane identity, latency) stays out of the example packages. The
