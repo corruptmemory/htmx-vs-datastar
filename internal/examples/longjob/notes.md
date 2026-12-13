@@ -26,16 +26,23 @@ unchanged element is not opened again: Datastar runs a `data-*` attribute again 
 morph changes it, and htmx sets an element up again only when one of its `hx-*` attributes changes.
 In the lab, each running pane kept the same element and made one `/watch` request per job.
 
-The Datastar panel opens its stream with `@get('…/watch', {openWhenHidden: true})`, as the progress
-bar example does. `openWhenHidden` defaults to `false` for `@get`: a hidden page closes the stream
-and reopens it when it is shown, without spending a retry. With `true` the stream stays open while
-the page is hidden, at the cost of an open connection, and the job's progress keeps arriving. In
-the lab, a pane hidden at step 3 for 3 s was at step 11 when shown. Since `/watch` begins with the
-current panel, the default would lose nothing either: the pane would catch up as soon as it is
-shown, as htmx does.
+The Datastar panel opens its stream with a plain `@get('…/watch')`, keeping `openWhenHidden` at its
+default, `false` for `@get`. A hidden page closes the stream, and the page reopens it as soon as it
+is shown, without spending a retry. The progress bar example sets `openWhenHidden: true` because
+there the GET itself drives the progress: the server sends the bar while the request runs, so the
+stream must stay open for the progress to go on. Here the server owns the job, which runs whether
+anyone watches or not, and `/watch` opens with the current panel, so a page that was hidden loses
+nothing. In the lab:
 
-Every other Datastar setting keeps its default (Datastar 1.0.5,
-`library/src/plugins/actions/fetch.ts`), unlike the live dashboard's:
+- A pane hidden at step 3 for 2 s reopened its stream 2 ms after it was shown, and was at the
+  current step, 8, within 100 ms.
+- A pane hidden until the job had finished reopened its stream on show and received the finished
+  panel, and the stream ended.
+
+htmx closes and reopens the same way by default.
+
+Datastar's other fetch options keep their defaults as well (Datastar 1.0.5,
+`library/src/plugins/actions/fetch.ts`), unlike the live dashboard's retry options:
 
 - `retry: 'auto'` retries a dropped stream but not one the server ends cleanly. That is the right
   answer here, because `/watch` ends cleanly exactly when the job has ended. `'always'` would

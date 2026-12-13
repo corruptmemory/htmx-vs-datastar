@@ -34,9 +34,7 @@ templ Panel(base string, job jobs.Job, has bool, msg string) {
 			<p class="job-status">No job yet</p>
 			@start(base, "Start")
 		} else if !job.Finished() {
-			// Keep the stream open while the page is hidden, so the job's
-			// progress keeps arriving.
-			<div id="job-progress" class="job-progress" data-init={ fmt.Sprintf("@get('%s/watch', {openWhenHidden: true})", base) }>
+			<div id="job-progress" class="job-progress" data-init={ fmt.Sprintf("@get('%s/watch')", base) }>
 				<progress max={ strconv.Itoa(job.Steps) } value={ strconv.Itoa(job.Done) }></progress>
 				<span>{ strconv.Itoa(job.Percent()) }%</span>
 			</div>

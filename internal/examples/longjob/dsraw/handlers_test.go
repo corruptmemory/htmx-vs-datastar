@@ -22,7 +22,7 @@ const (
 	base = "/x/longjob/ds-raw"
 	sess = session.ID("0123456789abcdef0123456789abcdef")
 	// watchInit is the attribute of a running panel that opens its stream.
-	watchInit = `data-init="@get('` + base + `/watch', {openWhenHidden: true})"`
+	watchInit = `data-init="@get('` + base + `/watch')"`
 )
 
 func TestPageRenders(t *testing.T) {
