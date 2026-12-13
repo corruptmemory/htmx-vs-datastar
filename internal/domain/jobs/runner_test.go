@@ -455,3 +455,84 @@ func TestRaceClose(t *testing.T) {
 		wg.Wait()
 	}
 }
+
+func TestStepErrorsDoNotFail(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := NewRunner(clock.System{}, 1)
+		defer r.Close()
+		first, err := r.Start(sess, Spec{Steps: 4, Name: "people.csv", StepErrors: map[int][]string{2: {"a", "b"}, 3: {"c"}}})
+		if err != nil || first.Name != "people.csv" || len(first.Errors) != 0 {
+			t.Fatalf("Start = %+v, %v", first, err)
+		}
+		settle()
+		got, _ := r.Current(sess)
+		if got.Status != StatusSucceeded || got.Done != 4 || got.Name != "people.csv" {
+			t.Fatalf("job = %+v", got)
+		}
+		if want := []string{"a", "b", "c"}; !slices.Equal(got.Errors, want) {
+			t.Errorf("Errors = %q, want %q", got.Errors, want)
+		}
+		wantLog := []string{"step 1 of 4 done", "step 2 of 4 done, 2 errors", "step 3 of 4 done, 1 error", "step 4 of 4 done"}
+		if !slices.Equal(got.Log, wantLog) {
+			t.Errorf("Log = %q, want %q", got.Log, wantLog)
+		}
+	})
+}
+
+func TestStepErrorsFailedStepReportsNone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := NewRunner(clock.System{}, 1)
+		defer r.Close()
+		r.Start(sess, Spec{Steps: 4, FailAt: 2, StepErrors: map[int][]string{1: {"x"}, 2: {"y"}}})
+		settle()
+		got, _ := r.Current(sess)
+		if got.Status != StatusFailed || !slices.Equal(got.Errors, []string{"x"}) {
+			t.Fatalf("job = %+v", got)
+		}
+	})
+}
+
+func TestStepErrorsValidation(t *testing.T) {
+	tests := []struct {
+		name string
+		key  int
+		want string
+	}{
+		{"zero", 0, "stepErrors has step 0, outside 1 to 4"},
+		{"negative", -3, "stepErrors has step -3, outside 1 to 4"},
+		{"past the end", 5, "stepErrors has step 5, outside 1 to 4"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := NewRunner(clock.System{}, 1)
+				defer r.Close()
+				_, err := r.Start(sess, Spec{Steps: 4, StepErrors: map[int][]string{tt.key: {"a"}}})
+				if err == nil || err.Error() != tt.want {
+					t.Fatalf("err = %v, want %q", err, tt.want)
+				}
+				if _, ok := r.Current(sess); ok {
+					t.Error("a rejected Start left a job")
+				}
+			})
+		})
+	}
+}
+
+func TestCopiesDoNotAliasErrors(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := NewRunner(clock.System{}, 1)
+		defer r.Close()
+		in := map[int][]string{1: {"a", "b"}}
+		r.Start(sess, Spec{Steps: 2, StepErrors: in})
+		in[1][0] = "changed by the caller"
+		settle()
+		first, _ := r.Current(sess)
+		first.Errors[0] = "changed"
+		first.Errors = append(first.Errors[:1], "x")
+		second, _ := r.Current(sess)
+		if want := []string{"a", "b"}; !slices.Equal(second.Errors, want) {
+			t.Errorf("Errors = %q, want %q", second.Errors, want)
+		}
+	})
+}

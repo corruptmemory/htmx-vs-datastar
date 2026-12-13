@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"sync"
@@ -36,7 +37,9 @@ type rec struct {
 	job Job
 	num int
 	rng *rand.Rand
-	due time.Time // when the running job's current step ends
+	// stepErrs is the job's own copy of Spec.StepErrors.
+	stepErrs map[int][]string
+	due      time.Time // when the running job's current step ends
 }
 
 // runnerState is the state owned by the actor goroutine.
@@ -159,7 +162,16 @@ func (st *runnerState) step(sess session.ID, rc *rec, now time.Time) {
 		j.Log = append(j.Log, fmt.Sprintf("step %d of %d failed: the made-up service refused the request", k, j.Steps))
 	default:
 		j.Done = k
-		j.Log = append(j.Log, fmt.Sprintf("step %d of %d done", k, j.Steps))
+		msgs := rc.stepErrs[k]
+		j.Errors = append(j.Errors, msgs...)
+		switch len(msgs) {
+		case 0:
+			j.Log = append(j.Log, fmt.Sprintf("step %d of %d done", k, j.Steps))
+		case 1:
+			j.Log = append(j.Log, fmt.Sprintf("step %d of %d done, 1 error", k, j.Steps))
+		default:
+			j.Log = append(j.Log, fmt.Sprintf("step %d of %d done, %d errors", k, j.Steps, len(msgs)))
+		}
 		if j.Done == j.Steps {
 			j.Status = StatusSucceeded
 			j.Ended = now
@@ -213,8 +225,10 @@ func (st *runnerState) cancel(sess session.ID, rc *rec) {
 	st.publish(sess, rc)
 }
 
+// copyJob returns j sharing no slice with it.
 func copyJob(j Job) Job {
 	j.Log = append([]string{}, j.Log...)
+	j.Errors = slices.Clone(j.Errors)
 	return j
 }
 
@@ -238,7 +252,8 @@ func (r *Runner) do(fn func(*runnerState)) bool {
 
 // Start begins a job for sess and returns its first state. It fails with
 // [ErrBusy] while the session's job runs, leaving that job unchanged, with an
-// error naming the field when s is out of range, and with [ErrClosed] after
+// error naming the field when s is out of range (a StepErrors key outside
+// 1 to Steps included), and with [ErrClosed] after
 // Close. A finished job is replaced.
 func (r *Runner) Start(sess session.ID, s Spec) (Job, error) {
 	switch {
@@ -246,6 +261,15 @@ func (r *Runner) Start(sess session.ID, s Spec) (Job, error) {
 		return Job{}, fmt.Errorf("steps must be from 1 to 100, got %d", s.Steps)
 	case s.FailAt < 0 || s.FailAt > s.Steps:
 		return Job{}, fmt.Errorf("failAt must be from 0 to steps (%d), got %d", s.Steps, s.FailAt)
+	}
+	for _, k := range slices.Sorted(maps.Keys(s.StepErrors)) {
+		if k < 1 || k > s.Steps {
+			return Job{}, fmt.Errorf("stepErrors has step %d, outside 1 to %d", k, s.Steps)
+		}
+	}
+	stepErrs := make(map[int][]string, len(s.StepErrors))
+	for k, msgs := range s.StepErrors {
+		stepErrs[k] = slices.Clone(msgs)
 	}
 	var out Job
 	var err error
@@ -257,12 +281,14 @@ func (r *Runner) Start(sess session.ID, s Spec) (Job, error) {
 		st.count++
 		now := st.clk.Now()
 		rc := &rec{
-			num: st.count,
-			rng: rand.New(rand.NewPCG(st.seed, uint64(st.count))),
+			num:      st.count,
+			stepErrs: stepErrs,
+			rng:      rand.New(rand.NewPCG(st.seed, uint64(st.count))),
 			job: Job{
 				ID:      ID(fmt.Sprintf("job-%d", st.count)),
 				Steps:   s.Steps,
 				FailAt:  s.FailAt,
+				Name:    s.Name,
 				Status:  StatusRunning,
 				Log:     []string{},
 				Started: now,

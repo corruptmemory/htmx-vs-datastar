@@ -40,6 +40,12 @@ type Job struct {
 	FailAt int `json:"failAt"`
 	// Status is the job's state.
 	Status Status `json:"status"`
+	// Name says what the job works on, such as an uploaded file. It is empty
+	// when the [Spec] gave none.
+	Name string `json:"name,omitempty"`
+	// Errors holds the problems the job's steps reported without failing, in
+	// step order. A step adds its messages when it completes.
+	Errors []string `json:"errors,omitempty"`
 	// Log holds one line for each event of the job, oldest first.
 	Log []string `json:"log"`
 	// Started is the time the job started.
@@ -66,6 +72,13 @@ type Spec struct {
 	Steps int
 	// FailAt is the step that fails, from 1 to Steps, or 0 for none.
 	FailAt int
+	// Name says what the job works on, such as an uploaded file; it is copied
+	// to [Job.Name].
+	Name string
+	// StepErrors lists, by step, problems the step reports without failing
+	// the job: the step completes and its messages are added to [Job.Errors].
+	// Each key is from 1 to Steps. A failing step reports none.
+	StepErrors map[int][]string
 }
 
 var (
