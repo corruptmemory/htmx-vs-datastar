@@ -83,7 +83,9 @@ mkcert -install
 
 Then open <https://127.0.0.1:8443/>. `./build.sh --help` lists the other steps; `./build.sh --smoke`
 opens every comparison page in a headless browser and fails on a console error or an empty wire
-panel.
+panel. It needs [playwright-cli](https://github.com/microsoft/playwright-cli), mkcert and a
+Chromium-family browser: `/usr/bin/brave-origin` by default, another with
+`--smoke-browser PATH`.
 
 ## Status
 

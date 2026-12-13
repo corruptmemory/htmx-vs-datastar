@@ -18,6 +18,9 @@ The design is the source of truth; check it before deciding an architectural que
   prefer official patterns and official extensions, and do not handicap either side.
 - When an implementation needs a workaround, keep it visible and record it in the example's
   `notes.md`.
+- Before a byte difference is put down to a library, try the documented lighter alternatives in
+  both columns, such as a shorter swap mechanism or an inherited attribute. Record each one not
+  adopted in the example's `notes.md` with its measured cost.
 - Configure each library as a developer would once the pattern needs it, following its docs. A
   default that fails the pattern is not something to keep for purity. Record each such setting,
   and the default behaviour it replaces, in the example's `notes.md`.
@@ -58,8 +61,10 @@ The design is the source of truth; check it before deciding an architectural que
 - `./build.sh --build`: build `bin/app`.
 - `./build.sh --test [ARGS]`: run `go test` with `ARGS` (default `./...`); it takes the rest of the line.
 - `./build.sh --race`: run all tests with the race detector (needs a C toolchain).
-- `./build.sh --smoke`: build, serve on 127.0.0.1:8444 and open every comparison page in headless
-  Brave with playwright-cli; it fails when a page's console shows an error or a wire panel is still
-  empty after 3 s. It needs playwright-cli, mkcert and the certificate from `--certs`.
+- `./build.sh --smoke [--smoke-browser PATH]`: build, serve on 127.0.0.1:8444 and open every
+  comparison page in a headless browser with playwright-cli; it fails when a page's console shows an
+  error or a wire panel is still empty after 3 s. It needs playwright-cli, mkcert, the certificate
+  from `--certs` and a Chromium-family browser, `/usr/bin/brave-origin` unless `--smoke-browser`
+  names another.
 - `./build.sh --develop`: build once, then run air.
 - `./build.sh --run [ARGS]`: run the app with `ARGS`; it takes the rest of the line.

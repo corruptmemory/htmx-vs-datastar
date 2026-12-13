@@ -17,7 +17,7 @@ NORMALIZE_VERSION="3.0.1"
 NORMALIZE_BASE="https://cdn.jsdelivr.net/npm/modern-normalize@${NORMALIZE_VERSION}"
 CERT_DIR="$ROOT_DIR/certs"
 SMOKE_LISTEN="127.0.0.1:8444"
-SMOKE_BROWSER="/usr/bin/brave-origin"
+SMOKE_BROWSER="/usr/bin/brave-origin" # set with --smoke-browser
 SMOKE_WAIT=3 # seconds each comparison page runs before it is checked
 
 function usage() {
@@ -38,8 +38,10 @@ Options:
   -t, --test [ARGS] Run go test; everything after --test goes to it (default ./...), so it must be last
   -R, --race       Run all tests with the race detector (needs a C toolchain)
   -s, --smoke      Build, serve on 127.0.0.1:8444 and open every comparison page in
-                   headless Brave with playwright-cli; fail on a console error or an
+                   a headless browser with playwright-cli; fail on a console error or an
                    empty wire panel
+      --smoke-browser PATH  The Chromium-family browser --smoke drives
+                   (default /usr/bin/brave-origin)
   -c, --clean      Remove build artifacts
 
 Flags only record what to do. The steps then run once each in one fixed
@@ -54,6 +56,7 @@ Examples:
   ./build.sh --run
   ./build.sh --test -run 'TestX' ./cmd/app/
   ./build.sh --smoke
+  ./build.sh --smoke --smoke-browser /usr/bin/chromium
 EOF
 }
 
@@ -271,7 +274,8 @@ function run_smoke() {
     exit 1
   fi
   trap stop_smoke EXIT
-  trap 'exit 130' INT TERM
+  trap 'exit 130' INT  # 128 + the signal's number, as the shell reports it
+  trap 'exit 143' TERM
   SMOKE_DIR="$(mktemp -d)"
   (cd "$ROOT_DIR" && exec "$bin" serve --listen "$SMOKE_LISTEN") >"$SMOKE_DIR/server.log" 2>&1 &
   SMOKE_PID=$!
@@ -384,6 +388,14 @@ while [[ $# -gt 0 ]]; do
     -s|--smoke)
       DO_SMOKE=true
       shift
+      ;;
+    --smoke-browser)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "ERROR: --smoke-browser needs a path"
+        exit 1
+      fi
+      SMOKE_BROWSER="$2"
+      shift 2
       ;;
     -N|--refresh-normalize)
       DO_REFRESH_NORMALIZE=true

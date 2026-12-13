@@ -210,12 +210,13 @@ notes ▸
   each library adds (`Datastar-Request`, `HX-Request`, `HX-Target` and so on), the request body
   (signals JSON, form fields), status, response type and body. A `text/event-stream` response
   becomes one entry per event as the server flushes it, with its time. Running totals of requests
-  and bytes, reset with the pane.
+  and bytes, an open stream's bytes so far included, reset with the pane.
 - **State panel:** the server's state for this example and session, pushed when it changes, and
-  the client's state: Datastar's signals, or the htmx page's form values, URL and any `hx-live`
-  state the example keeps.
+  the client's state, in the same terms for both libraries: the URL, the values of the page's named
+  controls and its disabled controls; with Datastar's signals, or the htmx elements whose request
+  is in flight and any `hx-live` state the example keeps.
 - **Source panel:** the example's own files for that column, tabbed (templ, Go, JavaScript), with
-  non-blank, non-comment line counts. Shared domain code is linked, not counted.
+  non-blank, non-comment line counts. Shared domain code is named, not counted.
 - **Notes:** the example's `notes.md`, rendered below the panes.
 
 ### How the inspector works
@@ -239,9 +240,11 @@ notes ▸
 - **Server state.** Each domain store offers a snapshot for a session as JSON and notifies the lab
   when it changes; the lab streams snapshots to the state panel.
 - **Client state.** The pane layout (lab code, outside the example's package) adds a small script
-  that reports client state to the parent page with `postMessage`: for Datastar, the signals, read
-  from a hidden element carrying `data-json-signals`; for htmx, the values of the page's forms, its
-  URL, and any `hx-live` state. The example's own source never contains this script.
+  that reports client state to the parent page with `postMessage`. For both libraries: the URL's
+  path and query, the values of named controls inside and outside forms, and the disabled
+  controls. For Datastar, also the signals, read from a hidden element carrying
+  `data-json-signals`; for htmx, also the elements that carry htmx's request class, and any
+  `hx-live` state. The example's own source never contains this script.
 - **One inspector stream per page (a design call).** The comparison page opens a single lab stream
   that carries every wire entry and state snapshot for its three panes, rather than one stream per
   panel, to spend as few of the browser's connections as possible (see the open question below).
