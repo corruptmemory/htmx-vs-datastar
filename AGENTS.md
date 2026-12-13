@@ -46,3 +46,14 @@ The design is the source of truth; check it before deciding an architectural que
 
 - Doc comments on every package and exported declaration: documentation, not history.
 - Markdown tables minimal: `| a | b |`, one space each side, no padding.
+
+## Commands
+
+- `./build.sh --refresh-vendor`: download the pinned htmx, Datastar and modern-normalize files.
+- `./build.sh --certs`: make the local TLS certificate in `certs/` with mkcert.
+- `./build.sh --generate`: run templ code generation.
+- `./build.sh --build`: build `bin/app`.
+- `./build.sh --test [ARGS]`: run `go test` with `ARGS` (default `./...`); it takes the rest of the line.
+- `./build.sh --race`: run all tests with the race detector (needs a C toolchain).
+- `./build.sh --develop`: build once, then run air.
+- `./build.sh --run [ARGS]`: run the app with `ARGS`; it takes the rest of the line.

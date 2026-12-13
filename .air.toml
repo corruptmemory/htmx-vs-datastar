@@ -1,0 +1,17 @@
+root = "."
+tmp_dir = "tmp"
+
+[build]
+cmd = "go tool templ generate ./... && go build -trimpath -o ./tmp/app ./cmd/app"
+entrypoint = ["./tmp/app"]
+include_ext = ["go", "templ", "toml", "css", "js"]
+include_dir = ["cmd", "internal"]
+exclude_dir = ["bin", "tmp", ".git"]
+exclude_regex = ["_test\\.go", "_templ\\.go"]
+delay = 300
+stop_on_error = true
+send_interrupt = true
+kill_delay = "500ms"
+
+[log]
+time = true

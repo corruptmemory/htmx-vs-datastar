@@ -1,0 +1,28 @@
+:root {
+  --font-sans: "Avenir Next", "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+  --line: 1.5;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  --radius-1: 0.375rem;
+  --radius-2: 0.625rem;
+  --radius-3: 0.875rem;
+
+  --color-bg: #f4f2ee;
+  --color-bg-accent: #fceede;
+  --color-surface: #fffcf8;
+  --color-border: #ddd7cb;
+  --color-text: #1a1a1a;
+  --color-muted: #5f5a50;
+  --color-brand: #8f4e2c;
+  --color-brand-hover: #7d4324;
+  --color-result-bg: #f2ece3;
+  --shadow-1: 0 12px 26px rgba(20, 15, 10, 0.08);
+}
