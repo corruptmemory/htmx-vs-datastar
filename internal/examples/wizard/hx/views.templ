@@ -1,0 +1,179 @@
+package hx
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/wizard"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the wizard page at step n, its fields holding d. Its style sheet
+// swaps the Test connection button's text for "Testing…" while the button
+// carries htmx's request class.
+templ Page(base string, n int, d wizard.Draft) {
+	@lab.HTMXPage("Setup wizard", nil) {
+		<style>
+			.wiz-test .busy, .wiz-test .htmx-request .idle { display: none; }
+			.wiz-test .htmx-request .busy { display: inline; }
+		</style>
+		<main class="wiz-page">
+			@Wizard(base, n, d, nil, "")
+		</main>
+	}
+}
+
+// Wizard is step n of the wizard, its fields holding d and their messages
+// from ve, and on step 3 the result line holding conn. The step's form posts
+// its fields to base + "/step/<n>", and Back posts to base + "/back"; each
+// answer is morphed into #wizard. On step 3, Test connection posts the form
+// to base + "/test" and puts the answer in #conn-result; while the test is
+// in flight its button carries htmx's request class and is disabled.
+templ Wizard(base string, n int, d wizard.Draft, ve *wizard.ValidationError, conn string) {
+	<div id="wizard">
+		<form id={ "step-" + strconv.Itoa(n) } class="wiz-step" novalidate hx-post={ base + "/step/" + strconv.Itoa(n) } hx-target="#wizard" hx-swap="outerMorph">
+			<h2>{ heading(n) }</h2>
+			if n < wizard.Steps {
+				@Fields(n, d, ve, false)
+			}
+			if n == 3 {
+				<div class="wiz-test">
+					<button type="button" class="button" hx-post={ base + "/test" } hx-target="#conn-result" hx-swap="innerHTML swapEmpty:true" hx-include="closest form" hx-indicator="this" hx-disable="this"><span class="idle">Test connection</span><span class="busy">Testing…</span></button>
+					<p id="conn-result" role="status">{ conn }</p>
+				</div>
+			}
+			if n == wizard.Steps {
+				<dl class="wiz-review">
+					<dt>Workspace name</dt><dd>{ d.Workspace }</dd>
+					<dt>Email</dt><dd>{ d.Email }</dd>
+					<dt>Time zone</dt><dd>{ d.TimeZone }</dd>
+					<dt>Theme</dt><dd>{ d.Theme }</dd>
+					<dt>Daily digest</dt><dd>{ onOff(d.Digest) }</dd>
+					<dt>Connection</dt><dd>{ d.Host + ":" + d.Port }</dd>
+				</dl>
+			}
+			<div class="wiz-nav">
+				if n > 1 {
+					<button type="button" class="button" hx-post={ base + "/back" } hx-target="#wizard" hx-swap="outerMorph">Back</button>
+				}
+				if n < wizard.Steps {
+					<button class="button">Next</button>
+				} else {
+					<button class="button">Create</button>
+				}
+			</div>
+		</form>
+	</div>
+}
+
+// Fields holds the fields of step n, from 1 to 3, holding d, each with its
+// message from ve beside it. Each field ve names is marked invalid, and the
+// first is marked autofocus. Its id is "step-<n>-fields"; with oob set it is
+// morphed in out of band, in place of the fields on the page.
+templ Fields(n int, d wizard.Draft, ve *wizard.ValidationError, oob bool) {
+	<div
+		id={ "step-" + strconv.Itoa(n) + "-fields" }
+		class="wiz-fields"
+		if oob {
+			hx-swap-oob="outerMorph"
+		}
+	>
+		switch n {
+			case 1:
+				@field("workspace", "Workspace name", ve) {
+					<input id="workspace" name="workspace" required value={ d.Workspace } { invalid(ve, "workspace")... }/>
+				}
+				@field("email", "Email", ve) {
+					<input id="email" name="email" type="email" required value={ d.Email } { invalid(ve, "email")... }/>
+				}
+			case 2:
+				@field("timeZone", "Time zone", ve) {
+					<select id="timeZone" name="timeZone" { invalid(ve, "timeZone")... }>
+						for _, z := range wizard.TimeZones {
+							<option value={ z } selected?={ d.TimeZone == z }>{ z }</option>
+						}
+					</select>
+				}
+				@field("theme", "Theme", ve) {
+					<select id="theme" name="theme" { invalid(ve, "theme")... }>
+						for _, th := range wizard.Themes {
+							<option value={ th } selected?={ d.Theme == th }>{ th }</option>
+						}
+					</select>
+				}
+				<label class="wiz-check"><input id="digest" name="digest" type="checkbox" checked?={ d.Digest }/> Send a daily digest</label>
+			case 3:
+				@field("host", "Host", ve) {
+					<input id="host" name="host" required value={ d.Host } { invalid(ve, "host")... }/>
+				}
+				@field("port", "Port", ve) {
+					<input id="port" name="port" inputmode="numeric" required value={ d.Port } { invalid(ve, "port")... }/>
+				}
+		}
+	</div>
+}
+
+// TestAnswer is the answer to a connection test: msg, the result, which
+// lands in #conn-result, and step 3's fields holding d, with their messages
+// from ve, out of band.
+templ TestAnswer(msg string, d wizard.Draft, ve *wizard.ValidationError) {
+	{ msg }
+	@Fields(3, d, ve, true)
+}
+
+// Done is what the wizard shows once w is created: its name, and a link
+// that starts over.
+templ Done(base string, w wizard.Workspace) {
+	<div id="wizard" class="wiz-done">
+		<h2>Workspace { w.Workspace } is ready.</h2>
+		<a class="button" href={ templ.SafeURL(base + "/") }>Start over</a>
+	</div>
+}
+
+// field is the field called name, labelled label, around its control, with
+// its message from ve below it.
+templ field(name, label string, ve *wizard.ValidationError) {
+	<div class="wiz-field">
+		<label for={ name }>{ label }</label>
+		{ children... }
+		<p id={ name + "-error" } class="wiz-error">
+			if ve != nil {
+				{ ve.For(name) }
+			}
+		</p>
+	</div>
+}
+
+// notTested asks for a connection test before step 4.
+const notTested = "Test the connection before going on."
+
+// stepNames are the steps' names, in order.
+var stepNames = [wizard.Steps]string{"Account", "Preferences", "Connection", "Review"}
+
+// heading is the heading of step n, such as "Step 1 of 4: Account".
+func heading(n int) string {
+	return fmt.Sprintf("Step %d of %d: %s", n, wizard.Steps, stepNames[n-1])
+}
+
+// onOff says whether a setting is on.
+func onOff(on bool) string {
+	if on {
+		return "On"
+	}
+	return "Off"
+}
+
+// invalid returns the attributes of the control of field when ve has a
+// message for it: aria-invalid, aria-describedby naming the message, and,
+// on the first invalid field, autofocus, which htmx focuses once swapped
+// in.
+func invalid(ve *wizard.ValidationError, field string) templ.Attributes {
+	if ve == nil || ve.For(field) == "" {
+		return nil
+	}
+	a := templ.Attributes{"aria-invalid": "true", "aria-describedby": field + "-error"}
+	if ve.Errors[0].Field == field {
+		a["autofocus"] = true
+	}
+	return a
+}

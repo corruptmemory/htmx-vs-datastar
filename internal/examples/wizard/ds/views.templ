@@ -1,0 +1,190 @@
+package ds
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/wizard"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the wizard page, starting from signals, the JSON of [Signals].
+// All four steps are in it, each shown while the signal step holds its
+// number. Back changes the signal in the browser; Next posts the signals to
+// base + "/next", Test connection to base + "/test", and Create to base +
+// "/create". While a test is in flight the signal _testing is true, and the
+// Test connection button is disabled and reads "Testing…".
+templ Page(base, signals string) {
+	@lab.DatastarPage("Setup wizard") {
+		<main class="wiz-page" data-signals={ signals }>
+			<div id="wizard">
+				@step(1, base+"/next") {
+					@Fields(1, nil)
+					@nav(1)
+				}
+				@step(2, base+"/next") {
+					@Fields(2, nil)
+					@nav(2)
+				}
+				@step(3, base+"/next") {
+					@Fields(3, nil)
+					<div class="wiz-test">
+						<button type="button" class="button" data-indicator:_testing data-attr:disabled="$_testing" data-on:click={ "@post('" + base + "/test')" } data-text="$_testing ? 'Testing…' : 'Test connection'">Test connection</button>
+						@ConnResult("")
+					</div>
+					@nav(3)
+				}
+				@step(4, base+"/create") {
+					<dl class="wiz-review">
+						<dt>Workspace name</dt><dd data-text="$workspace"></dd>
+						<dt>Email</dt><dd data-text="$email"></dd>
+						<dt>Time zone</dt><dd data-text="$timeZone"></dd>
+						<dt>Theme</dt><dd data-text="$theme"></dd>
+						<dt>Daily digest</dt><dd data-text="$digest ? 'On' : 'Off'"></dd>
+						<dt>Connection</dt><dd data-text="$host + ':' + $port"></dd>
+					</dl>
+					@nav(4)
+				}
+			</div>
+		</main>
+	}
+}
+
+// step is the form of step n, shown while the signal step is n, which posts
+// the signals to url. The steps after the first start hidden, so none shows
+// before Datastar has applied data-show.
+templ step(n int, url string) {
+	<form
+		id={ "step-" + strconv.Itoa(n) }
+		class="wiz-step"
+		novalidate
+		data-show={ "$step == " + strconv.Itoa(n) }
+		if n > 1 {
+			style="display: none"
+		}
+		data-on:submit={ "@post('" + url + "')" }
+	>
+		<h2>{ heading(n) }</h2>
+		{ children... }
+	</form>
+}
+
+// nav holds the buttons of step n: Back on every step but the first, which
+// shows the step before without asking the server, then Next, or Create on
+// the last step, which submits the step's form.
+templ nav(n int) {
+	<div class="wiz-nav">
+		if n > 1 {
+			<button type="button" class="button" data-on:click="$step = $step - 1">Back</button>
+		}
+		if n < wizard.Steps {
+			<button class="button">Next</button>
+		} else {
+			<button class="button">Create</button>
+		}
+	</div>
+}
+
+// Fields holds the fields of step n, from 1 to 3, each bound to its signal
+// and with its message from ve beside it. Each field ve names is marked
+// invalid, and the first takes focus once patched in. Its id is
+// "step-<n>-fields", which a patch matches it by.
+templ Fields(n int, ve *wizard.ValidationError) {
+	<div id={ "step-" + strconv.Itoa(n) + "-fields" } class="wiz-fields">
+		switch n {
+			case 1:
+				@field("workspace", "Workspace name", ve) {
+					<input id="workspace" required data-bind:workspace { invalid(ve, "workspace")... }/>
+				}
+				@field("email", "Email", ve) {
+					<input id="email" type="email" required data-bind:email { invalid(ve, "email")... }/>
+				}
+			case 2:
+				@field("timeZone", "Time zone", ve) {
+					<select id="timeZone" data-bind:time-zone { invalid(ve, "timeZone")... }>
+						for _, z := range wizard.TimeZones {
+							<option value={ z }>{ z }</option>
+						}
+					</select>
+				}
+				@field("theme", "Theme", ve) {
+					<select id="theme" data-bind:theme { invalid(ve, "theme")... }>
+						for _, th := range wizard.Themes {
+							<option value={ th }>{ th }</option>
+						}
+					</select>
+				}
+				<label class="wiz-check"><input id="digest" type="checkbox" data-bind:digest/> Send a daily digest</label>
+			case 3:
+				@field("host", "Host", ve) {
+					<input id="host" required data-bind:host { invalid(ve, "host")... }/>
+				}
+				@field("port", "Port", ve) {
+					<input id="port" inputmode="numeric" required data-bind:port { invalid(ve, "port")... }/>
+				}
+		}
+	</div>
+}
+
+// field is the field called name, labelled label, around its control, with
+// its message from ve below it.
+templ field(name, label string, ve *wizard.ValidationError) {
+	<div class="wiz-field">
+		<label for={ name }>{ label }</label>
+		{ children... }
+		<p id={ name + "-error" } class="wiz-error">
+			if ve != nil {
+				{ ve.For(name) }
+			}
+		</p>
+	</div>
+}
+
+// ConnResult is the connection test's result line, holding msg. Its id is
+// "conn-result", which a patch matches it by; a patch in the default mode
+// morphs it, so it stays the element that assistive technology watches for
+// changes.
+templ ConnResult(msg string) {
+	<p id="conn-result" role="status">{ msg }</p>
+}
+
+// Done is what the wizard shows once w is created: its name, and a link
+// that starts over. Its id is "wizard", which a patch matches it by.
+templ Done(base string, w wizard.Workspace) {
+	<div id="wizard" class="wiz-done">
+		<h2>Workspace { w.Workspace } is ready.</h2>
+		<a class="button" href={ templ.SafeURL(base + "/") }>Start over</a>
+	</div>
+}
+
+// NotTested asks for a connection test before step 4.
+const NotTested = "Test the connection before going on."
+
+// Connected reports a test that reached host:port, each trimmed as the desk
+// trims them.
+func Connected(host, port string) string {
+	return fmt.Sprintf("Connected to %s:%s.", strings.TrimSpace(host), strings.TrimSpace(port))
+}
+
+// stepNames are the steps' names, in order.
+var stepNames = [wizard.Steps]string{"Account", "Preferences", "Connection", "Review"}
+
+// heading is the heading of step n, such as "Step 1 of 4: Account".
+func heading(n int) string {
+	return fmt.Sprintf("Step %d of %d: %s", n, wizard.Steps, stepNames[n-1])
+}
+
+// invalid returns the attributes of the control of field when ve has a
+// message for it: aria-invalid, aria-describedby naming the message, and,
+// on the first invalid field, data-init, which focuses it once patched in.
+func invalid(ve *wizard.ValidationError, field string) templ.Attributes {
+	if ve == nil || ve.For(field) == "" {
+		return nil
+	}
+	a := templ.Attributes{"aria-invalid": "true", "aria-describedby": field + "-error"}
+	if ve.Errors[0].Field == field {
+		a["data-init"] = "el.focus()"
+	}
+	return a
+}
