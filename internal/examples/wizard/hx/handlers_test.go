@@ -390,6 +390,31 @@ func TestHXTestCanceled(t *testing.T) {
 	})
 }
 
+// goneCtx is the context of a request whose client left once the desk's
+// test had finished: the desk, waiting on Done, saw nothing, and Err now
+// reports the request canceled.
+type goneCtx struct{ context.Context }
+
+func (goneCtx) Done() <-chan struct{} { return nil }
+func (goneCtx) Err() error            { return context.Canceled }
+
+func TestHXTestClientGoneAfterResult(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		desk := wizard.NewDesk(clock.System{}, 1)
+		defer desk.Close()
+		rec := serve(New(base, desk), request(goneCtx{t.Context()}, "POST", "/test", form(3, nil)))
+		// The test passed, so the handler goes on to the usual answer, not
+		// 503; templ renders nothing for a request already canceled, and
+		// nobody reads what it writes.
+		if rec.Code == http.StatusServiceUnavailable {
+			t.Errorf("POST /test = %d %q, want the usual answer", rec.Code, rec.Body.String())
+		}
+		if !desk.Tested(sess, "db.example.com", "5432") {
+			t.Error("passed test not remembered")
+		}
+	})
+}
+
 func TestHXCreateOutOfOrder(t *testing.T) {
 	tests := []struct {
 		name    string

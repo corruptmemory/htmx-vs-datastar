@@ -25,7 +25,8 @@ import (
 //   - POST /next leaves the signals' step, from 1 to 3. When a step up to it
 //     fails, it shows that step and replaces its fields with their
 //     messages. When step 3 passes untested, it asks for a test. Otherwise
-//     it shows the next step and clears the fields of the step left.
+//     it shows the next step and, leaving step 1 or 3, clears the step's
+//     messages; step 2's controls offer only valid values.
 //   - POST /test tests the signals' host and port: after one to three
 //     seconds #conn-result says whether they were reached, and step 3's
 //     fields are cleared. A host or port that is not well formed is
@@ -62,7 +63,8 @@ func New(base string, desk *wizard.Desk) http.Handler {
 			askForTest(sse)
 			return
 		}
-		if sse.MarshalAndPatchSignals(ds.StepSignals(sig.Step+1)) == nil {
+		// Clear stale messages for Back; step 2 offers only valid values, so has none.
+		if sse.MarshalAndPatchSignals(ds.StepSignals(sig.Step+1)) == nil && sig.Step != 2 {
 			sse.PatchElementTempl(ds.Fields(sig.Step, nil))
 		}
 	})
@@ -80,7 +82,7 @@ func New(base string, desk *wizard.Desk) http.Handler {
 			if sse.PatchElementTempl(ds.Fields(3, ve), datastar.WithModeReplace()) == nil {
 				sse.PatchElementTempl(ds.ConnResult(""))
 			}
-		case errors.Is(err, wizard.ErrClosed) || r.Context().Err() != nil:
+		case err != nil && (errors.Is(err, wizard.ErrClosed) || r.Context().Err() != nil):
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		default:
 			msg := ds.Connected(sig.Host, sig.Port)

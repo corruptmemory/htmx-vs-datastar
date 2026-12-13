@@ -109,6 +109,7 @@ func TestNextValidates(t *testing.T) {
 		step    int               // the step the answer shows
 		msgs    map[string]string // the message of each invalid field, if any
 		focused string            // the field that takes focus, if any
+		fields  int               // the step whose fields a passing Next clears, if any
 	}{
 		{
 			name:    "step 1, no workspace",
@@ -148,7 +149,10 @@ func TestNextValidates(t *testing.T) {
 			msgs:    map[string]string{"email": "Enter an email address like name@example.com."},
 			focused: "email",
 		},
-		{name: "step 1, valid", signals: signals(1, nil), step: 2},
+		// Step 1 left behind is cleared, so Back shows no stale message.
+		{name: "step 1, valid", signals: signals(1, nil), step: 2, fields: 1},
+		// Step 2's controls offer only valid values, so the page cannot show
+		// a message there to clear.
 		{name: "step 2, valid", signals: signals(2, nil), step: 3},
 	}
 	for _, tt := range tests {
@@ -157,19 +161,19 @@ func TestNextValidates(t *testing.T) {
 				desk := wizard.NewDesk(clock.System{}, 1)
 				defer desk.Close()
 				events := post(t, New(base, desk), "/next", tt.signals)
-				if len(events) != 2 {
-					t.Fatalf("got %d events, want the step, then the fields: %+v", len(events), events)
+				fields := tt.fields
+				if tt.msgs != nil {
+					fields = tt.step
+				}
+				if want := 1 + min(fields, 1); len(events) != want {
+					t.Fatalf("got %d events, want %d: the step, then the fields of step %d if any: %+v", len(events), want, fields, events)
 				}
 				if e, want := events[0], `signals {"step":`+strconv.Itoa(tt.step)+`}`; e.Name != "datastar-patch-signals" || e.Data != want {
 					t.Errorf("event 0: %q %q, want %q", e.Name, e.Data, want)
 				}
-				// The step left behind is cleared, so Back shows no stale
-				// message; a failing step is shown with its messages.
-				fieldsStep := tt.step
-				if tt.msgs == nil {
-					fieldsStep = tt.step - 1
+				if fields != 0 {
+					checkFields(t, events[1], fields, tt.msgs, tt.focused)
 				}
-				checkFields(t, events[1], fieldsStep, tt.msgs, tt.focused)
 			})
 		})
 	}
@@ -275,6 +279,30 @@ func TestTestCanceled(t *testing.T) {
 		}
 		if desk.Tested(sess, "db.example.com", "5432") {
 			t.Error("canceled test remembered")
+		}
+	})
+}
+
+// goneCtx is the context of a request whose client left once the desk's
+// test had finished: the desk, waiting on Done, saw nothing, and Err now
+// reports the request canceled.
+type goneCtx struct{ context.Context }
+
+func (goneCtx) Done() <-chan struct{} { return nil }
+func (goneCtx) Err() error            { return context.Canceled }
+
+func TestTestClientGoneAfterResult(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		desk := wizard.NewDesk(clock.System{}, 1)
+		defer desk.Close()
+		rec := serve(New(base, desk), request(goneCtx{t.Context()}, "POST", "/test", signals(3, nil)))
+		// The test passed, so the answer is the usual one, which sends
+		// nothing to a client that has gone.
+		if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+			t.Errorf("POST /test = %d %q, want 200 and no events", rec.Code, rec.Body.String())
+		}
+		if !desk.Tested(sess, "db.example.com", "5432") {
+			t.Error("passed test not remembered")
 		}
 	})
 }
