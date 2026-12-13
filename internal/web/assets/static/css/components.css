@@ -295,3 +295,57 @@
   min-height: 1.5em;
   color: var(--color-brand);
 }
+
+.busy-page {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-2);
+}
+
+.busy-page h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.busy-form {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 24rem;
+}
+
+.busy-field {
+  display: grid;
+  gap: var(--space-1);
+  font-size: 0.9rem;
+}
+
+.busy-field [aria-invalid="true"] {
+  border-color: var(--color-brand);
+}
+
+.busy-error {
+  min-height: 1.2em;
+  margin: 0;
+  color: var(--color-brand);
+  font-size: 0.8rem;
+}
+
+.busy-form .button {
+  justify-self: start;
+}
+
+.busy-form .button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.busy-form #form-msg {
+  min-height: 1.5em;
+  margin: 0;
+}
+
+.busy-saved {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: 0.85rem;
+}

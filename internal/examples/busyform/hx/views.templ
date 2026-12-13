@@ -1,0 +1,107 @@
+package hx
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/customers"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the form page: an empty form, and saved, the session's
+// customers, newest first. Its style sheet swaps the button's text for
+// "Saving…" while the button carries htmx's request class.
+templ Page(base string, saved []customers.Customer) {
+	@lab.HTMXPage("Busy buttons and form errors", nil) {
+		<style>
+			.busy-form .busy, .busy-form .htmx-request .idle { display: none; }
+			.busy-form .htmx-request .busy { display: inline; }
+		</style>
+		<main class="busy-page">
+			@Form(base, customers.Draft{}, nil, "")
+			<h2>Saved customers</h2>
+			@Saved(saved, false)
+		</main>
+	}
+}
+
+// Form is the customer form holding d, which posts its fields to base +
+// "/save" and is replaced by the answer. While the request is in flight its
+// button carries htmx's request class and is disabled. With ve, each field
+// shows its message beside it and is marked invalid, and the first invalid
+// field is marked autofocus. msg, when not empty, shows in the status line.
+templ Form(base string, d customers.Draft, ve *customers.ValidationError, msg string) {
+	<form id="customer-form" class="busy-form" novalidate hx-post={ base + "/save" } hx-target="this" hx-swap="outerHTML" hx-indicator="find button" hx-disable="find button">
+		@field("name", "Name", ve) {
+			<input id="name" name="name" required value={ d.Name } { invalid(ve, "name")... }/>
+		}
+		@field("email", "Email", ve) {
+			<input id="email" name="email" type="email" required value={ d.Email } { invalid(ve, "email")... }/>
+		}
+		@field("plan", "Plan", ve) {
+			<select id="plan" name="plan" required { invalid(ve, "plan")... }>
+				<option value="">Choose a plan</option>
+				for _, p := range customers.Plans {
+					<option value={ p } selected?={ d.Plan == p }>{ p }</option>
+				}
+			</select>
+		}
+		@field("seats", "Seats", ve) {
+			<input id="seats" name="seats" inputmode="numeric" required value={ d.Seats } { invalid(ve, "seats")... }/>
+		}
+		<button class="button"><span class="idle">Save</span><span class="busy">Saving…</span></button>
+		<p id="form-msg" role="status">{ msg }</p>
+	</form>
+}
+
+// Success is the answer to a save of c: the cleared form with a message,
+// and saved, the session's customers, out of band.
+templ Success(base string, c customers.Customer, saved []customers.Customer) {
+	@Form(base, customers.Draft{}, nil, fmt.Sprintf("Saved %s (customer %d).", c.Name, c.ID))
+	@Saved(saved, true)
+}
+
+// field is the field called name, labelled label, around its control, with
+// its message from ve below it.
+templ field(name, label string, ve *customers.ValidationError) {
+	<div class="busy-field">
+		<label for={ name }>{ label }</label>
+		{ children... }
+		<p id={ name + "-error" } class="busy-error">
+			if ve != nil {
+				{ ve.For(name) }
+			}
+		</p>
+	</div>
+}
+
+// Saved lists saved, the session's customers, newest first. With oob set
+// it is swapped out of band, in place of the list already on the page.
+templ Saved(saved []customers.Customer, oob bool) {
+	<ul
+		id="saved"
+		class="busy-saved"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		for _, c := range saved {
+			<li>{ c.Name } ({ c.Email }), { c.Plan }, { strconv.Itoa(c.Seats) } seats</li>
+		}
+	</ul>
+}
+
+// invalid returns the attributes of the control of field when ve has a
+// message for it: aria-invalid, aria-describedby naming the message, and,
+// on the first invalid field, autofocus, which htmx focuses once swapped
+// in.
+func invalid(ve *customers.ValidationError, field string) templ.Attributes {
+	if ve == nil || ve.For(field) == "" {
+		return nil
+	}
+	a := templ.Attributes{"aria-invalid": "true", "aria-describedby": field + "-error"}
+	if ve.Errors[0].Field == field {
+		a["autofocus"] = true
+	}
+	return a
+}

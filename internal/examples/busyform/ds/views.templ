@@ -1,0 +1,94 @@
+package ds
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/customers"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the form page: an empty form whose fields bind the signals
+// declared on <main>, and saved, the session's customers, newest first.
+templ Page(base string, saved []customers.Customer) {
+	@lab.DatastarPage("Busy buttons and form errors") {
+		<main class="busy-page" data-signals="{name: '', email: '', plan: '', seats: ''}">
+			@Form(base, nil, "")
+			<h2>Saved customers</h2>
+			@Saved(saved)
+		</main>
+	}
+}
+
+// Form is the customer form, which posts its signals to base + "/save".
+// While the request is in flight the signal _saving is true, and the
+// button is disabled and reads "Saving…". With ve, each field shows its
+// message beside it and is marked invalid, and the first invalid field
+// takes focus once patched in. msg, when not empty, shows in the status
+// line. Its id is "customer-form", which a patch matches it by.
+templ Form(base string, ve *customers.ValidationError, msg string) {
+	<form id="customer-form" class="busy-form" novalidate data-indicator:_saving data-on:submit={ "@post('" + base + "/save')" }>
+		@field("name", "Name", ve) {
+			<input id="name" required data-bind:name { invalid(ve, "name")... }/>
+		}
+		@field("email", "Email", ve) {
+			<input id="email" type="email" required data-bind:email { invalid(ve, "email")... }/>
+		}
+		@field("plan", "Plan", ve) {
+			<select id="plan" required data-bind:plan { invalid(ve, "plan")... }>
+				<option value="">Choose a plan</option>
+				for _, p := range customers.Plans {
+					<option value={ p }>{ p }</option>
+				}
+			</select>
+		}
+		@field("seats", "Seats", ve) {
+			<input id="seats" inputmode="numeric" required data-bind:seats { invalid(ve, "seats")... }/>
+		}
+		<button class="button" data-attr:disabled="$_saving" data-text="$_saving ? 'Saving…' : 'Save'">Save</button>
+		<p id="form-msg" role="status">{ msg }</p>
+	</form>
+}
+
+// field is the field called name, labelled label, around its control, with
+// its message from ve below it.
+templ field(name, label string, ve *customers.ValidationError) {
+	<div class="busy-field">
+		<label for={ name }>{ label }</label>
+		{ children... }
+		<p id={ name + "-error" } class="busy-error">
+			if ve != nil {
+				{ ve.For(name) }
+			}
+		</p>
+	</div>
+}
+
+// Saved lists saved, the session's customers, newest first. Its id is
+// "saved", which a patch matches it by.
+templ Saved(saved []customers.Customer) {
+	<ul id="saved" class="busy-saved">
+		for _, c := range saved {
+			<li>{ c.Name } ({ c.Email }), { c.Plan }, { strconv.Itoa(c.Seats) } seats</li>
+		}
+	</ul>
+}
+
+// SavedMessage reports that c was saved.
+func SavedMessage(c customers.Customer) string {
+	return fmt.Sprintf("Saved %s (customer %d).", c.Name, c.ID)
+}
+
+// invalid returns the attributes of the control of field when ve has a
+// message for it: aria-invalid, aria-describedby naming the message, and,
+// on the first invalid field, data-init, which focuses it once patched in.
+func invalid(ve *customers.ValidationError, field string) templ.Attributes {
+	if ve == nil || ve.For(field) == "" {
+		return nil
+	}
+	a := templ.Attributes{"aria-invalid": "true", "aria-describedby": field + "-error"}
+	if ve.Errors[0].Field == field {
+		a["data-init"] = "el.focus()"
+	}
+	return a
+}

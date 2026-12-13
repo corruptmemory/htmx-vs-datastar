@@ -1,0 +1,278 @@
+A form for a new customer, with a name, an email address, a plan and a number of seats, whose save
+takes one to three seconds on the server and can fail validation. While the save is in flight the
+button is disabled and reads "Saving…", and a second press, or Enter in a field, does nothing. A
+failed save puts each message in `<p id="<field>-error">` beside its field, marks the field
+`aria-invalid="true"` with `aria-describedby` naming the message, and focuses the first invalid
+field. A good save clears the form, says "Saved <name> (customer <id>)." in
+`<p id="form-msg" role="status">`, and lists the customer in `<ul id="saved">`. Each column saves
+to a desk of its own, one list of customers per session, which Reset empties. The desk waits on the
+request's context, so a request that ends early, a closed tab or a reload, stores nothing.
+Datastar keeps the fields in signals and posts them as JSON; the answer replaces the form and, after
+a save, patches the list and empties the signals. htmx posts the form's fields; the answer, 422 with
+the form and its messages or 200 with the cleared form and the list out of band, replaces the form.
+
+## Configuration
+
+**Both columns.** The form carries `novalidate`, so every draft reaches the server, which
+validates it; the fields still carry `required` and the email field `type="email"`, so without
+`novalidate` the browser would check them first (Findings). Seats is a text field with
+`inputmode="numeric"`, so "abc" reaches the server and comes back as a message. Both columns
+replace the form with each answer instead of morphing it; each library's morph fails the pattern
+in its own way, below. The whole form is the answer, and `#form-msg`, its status line, is inside
+it.
+
+**Datastar.** One setting replaces a default, the patch mode of the form.
+
+- Signals: `name`, `email`, `plan` and `seats`, declared on `<main>` as
+  `data-signals="{name: '', email: '', plan: '', seats: ''}"` and bound to the fields with
+  `data-bind`; `ds/signals.go` reads them into a draft.
+- The form: `data-indicator:_saving data-on:submit="@post('…/save')"`. `data-indicator` "creates a
+  signal and sets its value to true while a fetch request is in flight", which the docs suggest for
+  "disabling a button" ([attributes](https://data-star.dev/reference/attributes)). `_saving` starts
+  with an underscore, so requests leave it out (`exclude = /(^|\.)_/`, read from source,
+  `fetch.ts:40`). Datastar prevents the form's own submit.
+- The button: `data-attr:disabled="$_saving"` and `data-text="$_saving ? 'Saving…' : 'Save'"`.
+- Focus: the first invalid field carries `data-init="el.focus()"` in the patched form.
+- The form patch uses mode `replace`, the SDK's `WithModeReplace()`, in place of the default
+  `outer`, which morphs. `data-init` runs "when an element is patched into the DOM, and any time the
+  attribute is modified" ([attributes](https://data-star.dev/reference/attributes)), and Datastar's
+  morph sets an attribute only when its value differs (read from source, the morph's attribute loop
+  in the vendored `datastar.js`). With the morph, the first failed save focused Name, and a second
+  failed save of the same empty form left focus on `<body>`: the field already carried the same
+  `data-init`, so it did not run again. With `replace` each answer's fields are new elements; the
+  inputs bind again to the signals, which still hold what was typed, and Name took focus both times.
+  The replace costs 19 B a form patch (the `mode replace` line) and, after a good save, focus: the
+  field where Enter was pressed was replaced, and focus went to `<body>`.
+- A failed save answers 200 with one `datastar-patch-elements` event, the form with its messages. A
+  good save answers 200 with three: the cleared form, then `#saved`, then
+  `{"name":"","email":"","plan":"","seats":""}`, which empties the fields.
+- `requestCancellation` stays `'auto'` (`fetch.ts:43`): a second `@post` to the same URL would
+  abort the first (`:58-62`). No second request reached it (Findings).
+
+**htmx.** Two settings replace defaults, the swap and the indicator.
+
+- The form: `hx-post="…/save" hx-target="this" hx-swap="outerHTML"`. The default swap is
+  `innerHTML`, which would put the answer's form inside the old one.
+- `outerHTML`, not `outerMorph`. htmx's morph "preserves the user's value unless the `value`
+  attribute changes between old and new content"
+  ([morphing guide](https://four.htmx.org/docs/morphing-swaps-guide), and `dist/htmx.js:2205-2216`).
+  The empty form and the cleared form both carry `value=""`, so with `outerMorph` a good save made
+  straight from the empty form showed "Saved Mara Quill (customer 1)." with the fields still
+  holding Mara Quill, mara@example.com, team and 12. `outerHTML` puts in new fields, holding what
+  the server sent.
+- `hx-indicator="find button" hx-disable="find button"` on the form. In htmx 4, `hx-disable` takes
+  a selector and disables those elements for the duration of the request
+  ([docs](https://four.htmx.org/docs), "Disabling Elements"; `dist/htmx.js:1786-1796`); htmx 2's
+  `hx-disable`, which turned htmx off for an element, is `hx-ignore` in htmx 4 (`:240-242`).
+  `hx-indicator` puts the request class, `htmx-request`, on the button in place of the default,
+  the requesting element, here the form (`:1758-1774`).
+- The busy text: the button holds `<span class="idle">Save</span><span class="busy">Saving…</span>`,
+  and a `<style>` in the page shows one or the other by the request class:
+  `.busy-form .busy, .busy-form .htmx-request .idle { display: none; }` and
+  `.busy-form .htmx-request .busy { display: inline; }`, after the docs' "Custom Request Indicator
+  CSS". The rules sit in `hx/views.templ`, so the source panel counts them.
+- Focus: the first invalid field carries `autofocus`. htmx 4 honours it in swapped content: after
+  each swap it focuses the first `[autofocus]` in the new content itself (`dist/htmx.js:1196-1200`,
+  called at `:1507`), with `outerMorph` and with `outerHTML`. The browser does not: on each swap it
+  logged, at info level, "Autofocus processing was blocked because a document already has a focused
+  element." After a good save, focus went back to the field where Enter was pressed: htmx gives
+  focus back after an `outerHTML` swap to the new element with the old one's `id` (`:1396-1406`,
+  `:1478-1483`).
+- A failed save answers 422 with the form. htmx 4.0.2 swaps every response except 204 and 304
+  (`config.noSwap`, `dist/htmx.js:203`, `:2272-2285`) into the element's own target, so the 422
+  lands in `hx-target="this"` with no `hx-status` attribute; in the browser the messages showed
+  after every failed save. A good save answers 200 with the cleared form and
+  `<ul id="saved" hx-swap-oob="true">`.
+- `hx-sync` keeps its default, `queue first` (`dist/htmx.js:690`, `:90-117`): no second request
+  reached it (Findings).
+- `hx-pending`, the official extension to "show custom content during requests"
+  ([docs](https://four.htmx.org/docs), extensions), is not used: the busy button needs only the
+  request class and `hx-disable`.
+
+No code was copied from either library's examples; the patterns followed are named above.
+
+## Findings
+
+Observed in the lab in headless Brave over HTTP/2, at 200 ms of latency. Statements read from
+source rather than seen say so and cite the file and line: htmx 4.0.2's `dist/htmx.js`, and
+Datastar 1.0.5's `library/src/plugins/actions/fetch.ts`, whose bundle is the vendored
+`datastar.js`.
+
+### The sequence
+
+Reset, then in each pane in turn: Save on the empty form; Save again; fill in Mara Quill,
+mara@example.com, team and 12, double-click Save, then focus Seats and press Enter while the save
+is in flight; then Mara Quill, mara@example.com, starter and 3, and Save. In all three panes:
+
+- the button was disabled and read "Saving…" when first read after the click, 32 to 69 ms later,
+  and still 150 ms later, and read "Save" again once the answer was in;
+- both empty saves showed the four messages, marked all four fields invalid and put focus on Name;
+- the double-click and the Enter made one request between them, and one customer was saved: the
+  form cleared, "Saved Mara Quill (customer 1)." showed, and the list held one customer;
+- the same email again showed "That email address is already saved." beside Email, marked only
+  Email invalid, put focus on Email, kept the other fields as typed, and saved nothing.
+
+The Datastar consoles stayed empty. The htmx console logged the browser's "Failed to load
+resource: the server responded with a status of 422" for each failed save, and the autofocus line
+above.
+
+### What disabled the button, and what stopped the second request
+
+- **Datastar:** `data-indicator:_saving` sets `_saving` to true when its own element's fetch starts,
+  and `data-attr:disabled="$_saving"` sets the attribute. Both happen inside the submit handler:
+  the `@post` action dispatches its start before its first `await` (`fetch.ts:214`), and Datastar
+  runs a `data-on` handler in a batch whose effects run as it ends (read from source, the `on`
+  plugin in `datastar.js`).
+- **htmx:** `hx-disable` sets `disabled` on the button before the fetch (`dist/htmx.js:581`), with
+  no `await` before it on this form: `#handleTriggerEvent` awaits only `hx-vals` and `hx-headers`
+  that return promises (`:471-544`).
+- **The second request** was stopped by the disabled button in every column, before either
+  library saw it: a disabled button takes no click, and Enter in a field does nothing when the
+  form's default button is disabled. A capturing `submit` listener counted one submit event for the
+  double-click and the Enter together, and one for two `click()` calls on the button in one task,
+  in all three panes; the wire showed one POST each time. Neither `requestCancellation` nor
+  `hx-sync` was reached.
+**A second submit that gets past the button.** `form.requestSubmit()` ignores the button, so it
+stands for any submit the button does not guard. Each run: Save a valid draft, then 300 ms later
+change its email and call `requestSubmit()`, which sends the draft with the new email.
+
+| | requests | server | page |
+|---|---|---|---|
+| Datastar, `requestCancellation: 'auto'` | first aborted, the server logging 503 after 310 ms; second 200 | the second saved | the second |
+| htmx, `hx-sync` default (`queue first`) | first 200, then second 200, sent after the first's answer | both saved | the first only: 3 customers listed, 4 on the server |
+| htmx, `hx-sync="this:drop"` | first 200; second never sent | the first saved | the first |
+| htmx, `hx-sync="this:replace"` | first aborted, 503 after 311 ms; second 200 | the second saved | the second |
+
+With the default, htmx queued the second submit and sent it once the first had answered; its answer
+was not swapped, since its target, the form, had been replaced (`dist/htmx.js:613`), so the page
+showed one customer fewer than the server held. `this:drop` or `this:replace` would guard against
+it, at 20 or 23 B a form; neither is set, since no click or key reaches it.
+
+### Focus
+
+- **Datastar:** `data-init="el.focus()"` on the first invalid field, run as the replaced form goes
+  in. With the default morph, a repeated failure on the same field did not move focus
+  (Configuration).
+- **htmx:** `autofocus` on the first invalid field, focused by htmx after the swap.
+- After a good save Datastar left focus on `<body>` and htmx on the field focused before the swap,
+  if it had an `id`.
+
+### Without `novalidate`
+
+With `novalidate` removed in the browser, Save on the empty form sent nothing in all three panes:
+the capturing listener counted no submit event, the wire showed no request, the browser focused
+Name and marked all four fields `:invalid`, and an email of "x" got the browser's own "Please
+include an '@' in the email address. 'x' is missing an '@'." The browser validates before it fires
+`submit`, so neither library sees the press, and the server's messages, the duplicate email's
+included, show only for drafts the browser lets through; "abc" in Seats passes the browser. htmx
+would also call `reportValidity()` itself for a form without `novalidate` (`dist/htmx.js:403`,
+`:1808-1809`); Datastar checks validity only for `contentType: 'form'` (`fetch.ts:160`).
+
+### Typing while the save is in flight
+
+The fields stay enabled during a save in every column. Typing "Zed Moor" into Name 300 ms after
+Save on the empty form: after the failed save, both Datastar panes showed "Zed Moor", since the
+replaced input binds to the signal the typing set, and the htmx pane showed the empty value the
+server sent back.
+
+### Leaving mid-save
+
+Reloading each pane 500 ms after Save on a valid draft saved nothing in any column; the server
+logged each POST as 503 after 0.84 to 1.15 s, the time its context ended.
+
+### Where the state lived
+
+- **Server, every column:** the desk's customers for the session. The state panel showed the count
+  and the last 10 customers, newest first, `{"count": 0, "customers": []}` after Reset.
+- **Browser, ds-sdk and ds-raw:** the signals. During a save the client panel showed `name`,
+  `email`, `plan`, `seats` and `"_saving": true`, and the disabled button; afterwards
+  `"_saving": false`. Each POST carried the four field signals as JSON, 43 B for the empty form and
+  75 B for Mara Quill's draft.
+- **Browser, htmx:** the form's fields. During a save the client panel showed the disabled button
+  and the button among the elements in flight (`requesting button.button`). Each POST carried the
+  fields form-encoded, 25 B for the empty form and 59 B for Mara Quill's draft.
+
+### Requests and bytes for the sequence
+
+One request per save in every column. Bytes per answer, gzip off / gzip on, as the wire panel
+counts them (response bodies):
+
+| step | ds-sdk | ds-raw | htmx |
+|---|---|---|---|
+| empty form | 1,471 / 590 | 1,470 / 587 | 1,432 / 535 |
+| empty form again | 1,471 / 590 | 1,470 / 587 | 1,432 / 535 |
+| good save | 1,398 / 664 | 1,395 / 660 | 1,252 / 493 |
+| email taken | 1,246 / 534 | 1,245 / 533 | 1,243 / 508 |
+| 4 requests | 5,586 / 2,378 | 5,580 / 2,367 | 5,359 / 2,071 |
+
+- The page load: ds-sdk and ds-raw 1,843 B (754 B with gzip), htmx 1,897 B (752 B), the htmx page
+  holding its 144 B `<style>`.
+- Datastar answered with `text/event-stream`, every status 200: one event for a failed save,
+  three for a good one. htmx answered with `text/html`, 422 for a failed save.
+- In the failed save's answer, Datastar's form was 1,403 B against htmx's 1,432 B: htmx's fields
+  carry `name` and `value`, its form five `hx-*` attributes and its button two spans, against
+  Datastar's `data-bind`, `data-on:submit`, `data-indicator`, `data-attr` and `data-text`. The
+  stream's framing added 68 B (67 B in ds-raw): the event line, `mode replace`, the `elements`
+  prefix and the blank line.
+- The good save's answer carried a form of 1,098 B in Datastar against 1,140 B in htmx; Datastar's
+  other 300 B were three events' framing, `#saved` and the emptied signals, htmx's other 112 B the
+  list out of band.
+
+### Lighter markup, considered and not adopted
+
+Costs counted in the answers above, raw bytes; gzip not measured.
+
+- **htmx: `hx-target="this"`** is the default target (`dist/htmx.js:455-464`); dropping it saves
+  17 B in each form, on the page and in every answer. Kept: the plan's markup names it.
+- **htmx: `hx-indicator="find button"`.** Without it the request class lands on the form, and
+  `.busy-form.htmx-request .idle` would do the same; 27 B a form. Kept: the plan names the button
+  as the indicator.
+- **htmx, considered and not built: the `htmx-indicator` class.** htmx's own indicator CSS shows
+  an `.htmx-indicator` element by opacity inside an element in flight
+  ([docs](https://four.htmx.org/docs), "Request Indicators"), so
+  `<span class="htmx-indicator">Saving…</span>` would need no `<style>` for that span. It hides
+  nothing, though: "Save" would stay, and the hidden span would take its width when idle, so the
+  idle text would still need a rule of its own.
+- **Datastar: backtick strings.** `` @post(`…/save`) `` in place of `@post('…/save')` avoids the
+  two `&#39;` templ writes for the quotes, 8 B in each form, on the page and in every answer
+  (counted, not run; the longjob and admintable notes ran it). Datastar's docs write
+  `@post('/endpoint')`, so the column keeps the quotes, as those columns do.
+- **Datastar: the default morph** saves the 19 B `mode replace` line a form patch, measured on the
+  wire (1,452 B against 1,471 B for a failed save), and loses focus on a repeated failure.
+
+### Line counts
+
+From the source panel. Every column also uses `internal/domain/customers`, which the panel names
+without counting.
+
+- **ds-sdk:** 123 lines (`ds/signals.go` 11, `ds/views.templ` 70, `dssdk/handlers.go` 42),
+  nothing shared in the repository.
+- **ds-raw:** 136 lines (`ds/signals.go` 11, `ds/views.templ` 70, `dsraw/handlers.go` 55) + 196
+  shared (`internal/dsraw` 85, `internal/sse` 111).
+- **htmx:** 115 lines (`hx/handlers.go` 34, `hx/views.templ` 81, the `<style>` rules included).
+
+### The SDK against the standard library
+
+- The ds-raw handler is 13 lines longer than ds-sdk's: it renders each element to a string before
+  sending it, passes the patch mode, and answers 500 when a stream cannot start, where the SDK's
+  `NewSSE` panics (each column's `TestStreamSetupFailure`).
+- The SDK ends each event with one more blank line, 1 B an event. `TestSDKAndRawEmitSameEvents`
+  runs the page and every answer of `/save` in both columns and finds the same events.
+
+### What was awkward
+
+- **Each library's morph fails a form that is answered whole.** Datastar's leaves an unchanged
+  `data-init` alone, so focus is lost on a repeated failure; htmx's leaves an input's value alone
+  when its `value` attribute has not changed, so a good save does not clear the form. Both columns
+  replace the form instead.
+- **Replacing the form replaces the status line.** `#form-msg` is a new element in every answer,
+  which screen readers announce less reliably than text changed in place (not checked with a
+  screen reader).
+- **htmx's busy text takes markup and CSS:** two spans and two rules, against one `data-text`
+  expression in Datastar.
+- **htmx's queued second submit.** Had a second submit got past the button, the default `hx-sync`
+  would have sent it after the first and saved a second customer the page never showed; Datastar's
+  default cancels the first, and the server saves only the second.
+- **A failed save answers 422 in htmx,** which the browser logs as an error in the console;
+  Datastar answers 200, which it does not.
+- No column keeps a workaround.
