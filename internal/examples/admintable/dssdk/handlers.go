@@ -205,13 +205,15 @@ func userID(r *http.Request) int {
 	return id
 }
 
-// patchTable patches the table at p with msg, then the signals of what it
-// shows in place of sig's: q too when withQ is set.
+// patchTable patches the signals of the table at p, removing the
+// selection, q too when withQ is set, and the edit signals when sig has
+// any; then it replaces the table with the one at p and msg, without a
+// morph, so that no box keeps a tick.
 func patchTable(sse *datastar.ServerSentEventGenerator, base string, p users.Page, withQ bool, sig ds.Signals, msg string) error {
-	if err := sse.PatchElementTempl(ds.Section(base, p, msg)); err != nil {
+	if err := sse.MarshalAndPatchSignals(ds.Shown(p, withQ, len(sig.Edit) > 0)); err != nil {
 		return err
 	}
-	return sse.MarshalAndPatchSignals(ds.Shown(p, withQ, sig))
+	return sse.PatchElementTempl(ds.Section(base, p, msg), datastar.WithModeReplace())
 }
 
 // closeRow patches u's display row, then removes u's edit signals. The row

@@ -71,32 +71,20 @@ func Edited(u users.User) map[string]any {
 	return map[string]any{"edit": map[string]any{key(u): nil}}
 }
 
-// Shown returns the signals to patch once the section shows p, replacing
-// sig: p's query, with q only when withQ is set, since otherwise the input
-// already holds q as typed, and the selection cleared. A selected user that
-// p shows is unchecked; every other user of the selection is removed
-// (null), so the selection keeps no keys for rows no longer shown. The
-// section shows no edit row, so any edit signals are removed too.
-func Shown(p users.Page, withQ bool, sig Signals) map[string]any {
-	out := map[string]any{"role": p.Query.Role, "sort": p.Query.Sort, "desc": p.Query.Desc, "page": p.Page}
+// Shown returns the signals to patch before the section is replaced with
+// one that shows p: p's query, with q only when withQ is set, since
+// otherwise the input already holds q as typed, and the selection removed
+// whole, so that the keys of boxes ticked after the request left, which the
+// server cannot name, go too. The new boxes then bind afresh, unticked.
+// When editing is set, the edit signals are removed too, since the section
+// shows no edit row.
+func Shown(p users.Page, withQ, editing bool) map[string]any {
+	out := map[string]any{"role": p.Query.Role, "sort": p.Query.Sort, "desc": p.Query.Desc, "page": p.Page, "selected": nil}
 	if withQ {
 		out["q"] = p.Query.Q
 	}
-	if len(sig.Edit) > 0 {
+	if editing {
 		out["edit"] = nil
-	}
-	cleared := map[string]any{}
-	for k, on := range sig.Selected {
-		shown := slices.ContainsFunc(p.Users, func(u users.User) bool { return k == key(u) })
-		switch {
-		case !shown:
-			cleared[k] = nil
-		case on:
-			cleared[k] = false
-		}
-	}
-	if len(cleared) > 0 {
-		out["selected"] = cleared
 	}
 	return out
 }

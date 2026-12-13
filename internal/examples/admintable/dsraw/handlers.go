@@ -244,11 +244,17 @@ func patchElement(ctx context.Context, stream *dsraw.Stream, c templ.Component) 
 	return stream.PatchElements(html, dsraw.Patch{})
 }
 
-// patchTable patches the table at p with msg, then the signals of what it
-// shows in place of sig's: q too when withQ is set.
+// patchTable patches the signals of the table at p, removing the
+// selection, q too when withQ is set, and the edit signals when sig has
+// any; then it replaces the table with the one at p and msg, without a
+// morph, so that no box keeps a tick.
 func patchTable(ctx context.Context, stream *dsraw.Stream, base string, p users.Page, withQ bool, sig ds.Signals, msg string) error {
-	if err := patchElement(ctx, stream, ds.Section(base, p, msg)); err != nil {
+	if err := stream.PatchSignals(ds.Shown(p, withQ, len(sig.Edit) > 0)); err != nil {
 		return err
 	}
-	return stream.PatchSignals(ds.Shown(p, withQ, sig))
+	html, err := dsraw.RenderString(ctx, ds.Section(base, p, msg))
+	if err != nil {
+		return err
+	}
+	return stream.PatchElements(html, dsraw.Patch{Mode: "replace"})
 }

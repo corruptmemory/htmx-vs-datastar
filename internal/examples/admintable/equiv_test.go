@@ -106,7 +106,7 @@ func TestSDKAndRawEmitSameEvents(t *testing.T) {
 	if rows := ssetest.Parse(t, sdk.steps[0]); len(rows) != 3 || !strings.Contains(rows[2].Data, `history.pushState({}, "", "/x/admintable/ds-sdk/?desc=1&q=ada&sort=email")`) {
 		t.Errorf("rows sent %+v, want a pushState of the canonical URL last", rows)
 	}
-	if back := ssetest.Parse(t, sdk.steps[1]); len(back) != 2 || !strings.Contains(back[1].Data, `"page":2,"q":"ada"`) {
+	if back := ssetest.Parse(t, sdk.steps[1]); len(back) != 2 || !strings.Contains(back[0].Data, `"page":2,"q":"ada"`) {
 		t.Errorf("back sent %+v, want the table and the address's query, q included, as signals", back)
 	}
 }

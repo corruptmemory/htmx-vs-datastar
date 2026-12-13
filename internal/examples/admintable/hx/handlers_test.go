@@ -84,6 +84,7 @@ func TestRowsLeavesFilterAlone(t *testing.T) {
 // TestPageNormalizesURL opens the page at hand-edited or stale URLs, which
 // must show the normalized query, never an error.
 func TestPageNormalizesURL(t *testing.T) {
+	long := strings.Repeat("a", 500)
 	tests := []struct {
 		name    string
 		target  string
@@ -94,6 +95,9 @@ func TestPageNormalizesURL(t *testing.T) {
 		{"page, sort and role out of range", "/?page=999&sort=bogus&role=nobody", users.Query{Page: 25},
 			[]string{"Page 25 of 25", `<input type="hidden" name="page" value="25">`}, []string{`name="sort"`, `value="nobody"`}},
 		{"desc not a flag", "/?desc=maybe", users.Query{}, []string{"Page 1 of 25"}, []string{`name="desc"`}},
+		{"q too long", "/?q=" + long, users.Query{Q: long[:users.MaxQuery]},
+			[]string{`name="q" maxlength="100" value="` + long[:users.MaxQuery] + `"`}, []string{long[:users.MaxQuery+1]}},
+		{"q padded", "/?q=%20ada%20", users.Query{Q: "ada"}, []string{`value="ada"`}, []string{`value=" ada "`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

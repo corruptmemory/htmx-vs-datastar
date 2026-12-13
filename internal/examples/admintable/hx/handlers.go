@@ -61,13 +61,12 @@ func New(base string, store *users.Store) http.Handler {
 	}
 
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		v := r.URL.Query()
-		p, err := store.List(session.From(r.Context()), users.ParseQuery(v))
+		p, err := store.List(session.From(r.Context()), users.ParseQuery(r.URL.Query()))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		templ.Handler(Page(base, p, v.Get("q"))).ServeHTTP(w, r)
+		templ.Handler(Page(base, p)).ServeHTTP(w, r)
 	})
 	mux.HandleFunc("GET /rows", func(w http.ResponseWriter, r *http.Request) {
 		v := r.URL.Query()

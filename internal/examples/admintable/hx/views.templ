@@ -34,23 +34,21 @@ func BulkMessage(active bool, n int) string {
 	return fmt.Sprintf("%s %d %s.", verb, n, noun)
 }
 
-// Page is the admin table at p, with typed in the search input. Every
-// request from inside the page replaces the section unless it names
-// another target.
-templ Page(base string, p users.Page, typed string) {
+// Page is the admin table at p. Every request from inside the page replaces
+// the section unless it names another target.
+templ Page(base string, p users.Page) {
 	@lab.HTMXPage("Admin table", nil) {
 		<main class="users-page" hx-target:inherited="#users" hx-swap:inherited="outerHTML">
-			@filters(base, p.Query, typed)
+			@filters(base, p.Query)
 			@Section(base, p, "")
 		</main>
 	}
 }
 
-// filters is the filter form, with typed in the search input. It sends the
-// search, the role and the section's query to base + "/rows" at page 1.
-// It stays outside the section it replaces, so a swap leaves alone what
-// the user goes on typing.
-templ filters(base string, q users.Query, typed string) {
+// filters is the filter form, holding q's search and role. It sends them
+// and the section's query to base + "/rows" at page 1. It stays outside the
+// section it replaces, so a swap leaves alone what the user goes on typing.
+templ filters(base string, q users.Query) {
 	<form
 		id="filters"
 		class="users-filters"
@@ -62,7 +60,7 @@ templ filters(base string, q users.Query, typed string) {
 	>
 		<label>
 			Search
-			<input id="q" type="search" name="q" maxlength="100" value={ typed }/>
+			<input id="q" type="search" name="q" maxlength="100" value={ q.Q }/>
 		</label>
 		<label>
 			Role

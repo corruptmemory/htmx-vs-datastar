@@ -3,8 +3,8 @@ pages 20 at a time, edits a row in place, deletes a row after a confirm, and act
 deactivates the users ticked in the table. The query lives in the URL, so Back and Forward step
 through the tables shown and a reload or a pasted link opens the same one. Each column keeps its own
 store, one list per session, which Reset restores. Datastar keeps the query, the ticks and the
-fields of each row being edited in signals, and each change asks the server for the table, which it
-patches by morph. htmx keeps them in form fields and asks for the table with the fields in the URL,
+fields of each row being edited in signals, and each change asks the server for the table, which
+replaces the section, or for one row, which it morphs. htmx keeps them in form fields and asks for the table with the fields in the URL,
 and swaps the section. Back in Datastar asks the server for the table of the URL it lands on; in
 htmx it asks for the whole page at that URL.
 
@@ -12,13 +12,15 @@ htmx it asks for the whole page at that URL.
 
 **Both columns.** The server reads the query from the URL (`q`, `role`, `sort`, `desc`, `page`)
 and answers with the canonical form: a page beyond the end shows the last page, an unknown sort or
-role is dropped, and a search over 100 characters is cut to 100. The filter bar sits outside the
+role is dropped, and a search over 100 characters is cut to 100. The page's search box shows that
+canonical search, so `/?q=%20ada%20` shows `ada` in both. The filter bar sits outside the
 section that each answer replaces, as in htmx's active search example: htmx's swap would otherwise
 replace the input while the user types (What was awkward). Nothing in the bar comes back from the
 server after a filter, so what was typed stays as typed. The confirm before a delete is the
 browser's own dialog in both.
 
-**Datastar.** No setting replaces a default; these are the choices the pattern needed.
+**Datastar.** One setting replaces a default, the patch mode of the table (below); the rest are
+the choices the pattern needed.
 
 - Signals: the query, `selected`, and `edit`. Each row's checkbox binds `selected.u<id>`, and each
   row open for editing binds its fields to `edit.u<id>.name`, `.email` and `.role`. Keys by user
@@ -36,9 +38,16 @@ browser's own dialog in both.
   signal of the query, `q` included, and pushes nothing.
 - A filter, sort or page answer patches the query's signals except `q`, so it neither overwrites
   what the user typed after the request left nor trims a trailing space.
-- Every patch of the table clears the selection: each ticked key on the new page is set `false`
-  and each key not on it is removed (`null`), so `selected` never holds more than the rows shown.
-  It also removes the `edit` signals, since the new table has no edit row.
+- Every answer with a table clears the selection. It sends the signals first, with `selected`
+  set to `null` ("Signals can be removed by setting their values to `null`",
+  [SSE events](https://data-star.dev/reference/sse_events)), which removes every key, a box
+  ticked after the request left included, though the request did not carry it. Then it patches
+  the section in mode `replace`, the SDK's `WithModeReplace()`, in place of the default `outer`:
+  the docs say `outer` "Morphs" and `replace` "Replaces the outer HTML of the elements". The new
+  checkboxes bind afresh and create their keys unticked. A morph keeps each checkbox element, its
+  tick and its binding to the removed key: with the morph, a box ticked during a same-page answer
+  stayed ticked with its key `false`, and Deactivate then left it out. The same signals remove the
+  `edit` signals, since the new table has no edit row.
 - Edit patches the row's `edit` signals, then the edit row, so its inputs bind to signals that
   already hold the user's fields. Save and Cancel patch the display row, then remove that row's
   `edit` signals; the row goes first, so no input is bound to a signal when it goes.
@@ -65,7 +74,7 @@ browser's own dialog in both.
   including the filter form would send two `role` values.
 - A failed save answers 422 with the edit row; htmx 4 swaps every status but 204 and 304
   (`htmx.js:203`), so no setting is needed.
-- The URL: `GET /rows` answers with `HX-Push-Url` (`hx/handlers.go:79`). On Back, htmx asks for the
+- The URL: `GET /rows` answers with `HX-Push-Url` (`hx/handlers.go:78`). On Back, htmx asks for the
   URL itself with `HX-History-Restore-Request: true` and swaps the body (`htmx.js:1633-1672`), so
   `GET /` answers the whole page.
 - A request about a user that no longer exists answers the table with "That user no longer
@@ -110,35 +119,35 @@ Bytes per answer, gzip off / gzip on, as the wire panel counts them (response bo
 
 | step | ds-sdk | ds-raw | htmx |
 |---|---|---|---|
-| type "an" (`GET /rows`) | 11,007 / 1,665 | 11,004 / 1,663 | 9,445 / 1,412 |
-| sort by email | 10,781 / 1,681 | 10,778 / 1,679 | 9,522 / 1,429 |
-| page 2 | 11,086 / 1,666 | 11,083 / 1,662 | 9,699 / 1,422 |
-| Back | 10,841 / 1,569 | 10,839 / 1,567 | 10,651 / 1,891 |
-| Back | 10,593 / 1,528 | 10,591 / 1,526 | 10,574 / 1,877 |
+| type "an" (`GET /rows`) | 10,804 / 1,653 | 10,801 / 1,650 | 9,445 / 1,412 |
+| sort by email | 10,816 / 1,667 | 10,813 / 1,664 | 9,522 / 1,429 |
+| page 2 | 10,869 / 1,652 | 10,866 / 1,646 | 9,699 / 1,424 |
+| Back | 10,629 / 1,560 | 10,627 / 1,558 | 10,651 / 1,891 |
+| Back | 10,628 / 1,554 | 10,626 / 1,552 | 10,574 / 1,877 |
 | Edit | 765 / 413 | 763 / 411 | 624 / 310 |
 | Save, bad email | 729 / 368 | 728 / 367 | 702 / 345 |
 | Save, fixed | 561 / 386 | 559 / 383 | 396 / 248 |
-| Delete | 10,636 / 1,542 | 10,634 / 1,540 | 9,472 / 1,410 |
-| Deactivate | 10,671 / 1,508 | 10,669 / 1,506 | 9,480 / 1,420 |
-| Next | 11,071 / 1,660 | 11,068 / 1,658 | 9,589 / 1,415 |
-| 11 requests | 88,741 / 13,986 | 88,716 / 13,962 | 80,154 / 13,179 |
+| Delete | 10,646 / 1,543 | 10,644 / 1,541 | 9,472 / 1,410 |
+| Deactivate | 10,654 / 1,550 | 10,652 / 1,548 | 9,480 / 1,420 |
+| Next | 10,854 / 1,646 | 10,851 / 1,643 | 9,589 / 1,416 |
+| 11 requests | 87,955 / 13,992 | 87,930 / 13,963 | 80,154 / 13,182 |
 
 - Datastar answered every request with `text/event-stream`, all status 200: a filter, sort or page
-  with 3 events (the section, the signals, the push script); Back with 2 (the section, the
-  signals); Edit with 2 (the signals, the row); the bad save with 1; the good save with 2 (the row,
-  the removal of its signals); Delete and Deactivate with 2 (the section, the signals).
+  with 3 events (the signals, the section, the push script); Back with 2 (the signals, the
+  section); Edit with 2 (the signals, the row); the bad save with 1; the good save with 2 (the row,
+  the removal of its signals); Delete and Deactivate with 2 (the signals, the section).
 - htmx answered with `text/html`: the section, the row, or on Back the whole page,
   `GET /?q=an&sort=email` and `GET /?q=an`; the bad save was 422.
 - The page load before the sequence: ds-sdk and ds-raw 11,821 B (1,892 B with gzip), htmx 10,489 B
   (1,829 B).
 
 Where a table answer's bytes go, page 1 of all 500 users in ds-raw and htmx: Datastar's stream was
-10,770 B against htmx's 9,364 B. Of the 1,406 B between them, 960 B is the rows (451 B a row
-against 403 B), 126 B the rest of the section, and 320 B the event framing, the signals and the push
-script. In a Datastar row, each `@get('…')` costs 8 B more for the two `'`, which templ writes as
+10,803 B against htmx's 9,362 B. Of the 1,441 B between them, 960 B is the rows (451 B a row
+against 403 B), 126 B the rest of the section, and 355 B the event framing, the signals (with
+`"selected":null`), the line `mode replace` and the push script. In a Datastar row, each `@get('…')` costs 8 B more for the two `'`, which templ writes as
 `&#39;`, and the confirm costs `&#34;` twice and `&amp;&amp;`; the paths name the column, and
 `ds-raw` is 2 characters longer than `htmx`, 48 times in Datastar's table. With gzip on, Datastar's
-table answers were 6% to 18% larger than htmx's (1,508 B against 1,420 B for Deactivate, 1,665 B
+table answers were 9% to 17% larger than htmx's (1,550 B against 1,420 B for Deactivate, 1,653 B
 against 1,412 B for the filter), and htmx's Back, a whole page, was the largest answer, 1,891 B.
 
 ### Lighter markup, measured: one adopted, one not
@@ -160,12 +169,19 @@ against 1,412 B for the filter), and htmx's Back, a whole page, was the largest 
   with a next and a previous page. A boosted link would follow its `href` alone, but `GET /` would
   then answer the section to a boosted request and the whole page otherwise, beside htmx's history
   restore, which asks for the same URL.
+- **Datastar, not adopted: the removal of the selection in an event of its own.** With
+  `{"selected":null}` sent alone before the section and the query's signals after it, each table
+  answer was 4 events. In ds-sdk the sequence came to 88,339 B, 14,619 B with gzip, against
+  87,955 B and 13,992 B with the removal in the query's signals: about 100 B more with gzip on each
+  table answer, for an event that opens the stream.
 - **Datastar, considered and not built: one array for the selection.** Datastar's bulk-update
   example binds every row's checkbox to one array, `selections`. Datastar 1.0.5 gives each bound
   element its index in the array once, when it binds (read from source, the `bind` plugin in
   `internal/web/assets/static/vendor/datastar/datastar.js`). A delete moves the rows below up while
   the morph keeps their elements and indexes, and the new last row takes an index a kept row still
-  holds. Keys by user id avoid that, at the cost of a key per row in every request.
+  holds. Keys by user id avoid that, at the cost of a key per row in every request. The table is
+  now replaced rather than morphed (Configuration), so that reason no longer holds; the array was
+  not built again to measure it.
 
 ### Typing while a request is in flight
 
@@ -190,6 +206,18 @@ latency, 0, 50, 200 and 500 ms: 28 runs a pane.
   cancel that lands between the start of the handler and its first flush would still panic in
   ds-sdk and answer 500 in ds-raw, as each column's `TestStreamSetupFailure` pins.
 
+### Ticking while a table request is in flight
+
+At 500 ms of latency, each pane ticked a box 100 ms after Next, then pressed Deactivate on the new
+page; then ticked a box 100 ms after a Deactivate with nothing ticked, an answer that keeps the
+page. In all three the new page showed no tick and Deactivate answered "Select at least one user.",
+and the same-page answer left no box ticked. On the earlier answer, which cleared only the keys
+the request carried, `TestTableClearsTicksMadeInFlight` failed in both Datastar columns: a key the
+request did not carry outlived a page change, and a box ticked during a same-page answer kept its
+key `true`; in both cases a Deactivate sent next answered "Deactivated 2 users." for the two boxes
+ticked in flight. With the whole selection removed but the table still morphed, the browser showed
+the box ticked during the same-page answer still ticked, with its key `false` (Configuration).
+
 ### Two rows open for editing
 
 Before the edit signals were keyed by user, both Datastar edit rows bound one `edit` signal: with
@@ -203,13 +231,13 @@ second save. htmx's rows are independent forms, as its edit-row pattern needs.
 From the source panel. Every column also uses `internal/domain/users`, which the panel names
 without counting.
 
-- **ds-sdk:** 429 lines (`ds/views.templ` 258, `dssdk/handlers.go` 171), nothing shared in the
+- **ds-sdk:** 416 lines (`ds/views.templ` 245, `dssdk/handlers.go` 171), nothing shared in the
   repository.
-- **ds-raw:** 456 lines (`ds/views.templ` 258, `dsraw/handlers.go` 198) + 196 shared
+- **ds-raw:** 447 lines (`ds/views.templ` 245, `dsraw/handlers.go` 202) + 196 shared
   (`internal/dsraw` 85, `internal/sse` 111). It uses every function of `internal/dsraw`. Its
-  handler is 27 lines longer than ds-sdk's: it renders each element to a string before sending
+  handler is 31 lines longer than ds-sdk's: it renders each element to a string before sending
   it, and answers 500 when a stream cannot start.
-- **htmx:** 351 lines (`hx/handlers.go` 131, `hx/views.templ` 220).
+- **htmx:** 350 lines (`hx/handlers.go` 130, `hx/views.templ` 220).
 - Datastar's views hold what the server does with the signals: their type, the selected IDs, and
   the signals to patch after a table, an edit and a save. htmx gets the same from form fields.
 
@@ -232,6 +260,10 @@ without counting.
 - **Every Datastar request carries every signal.** A `selected` key per row shown and a block of
   fields per row being edited go with each request, 558 to 580 characters in each `GET` of the
   sequence against htmx's 4 to 22.
+- **Datastar's recommended patch mode keeps a stale tick.** A box ticked while a table request is
+  in flight is in no request the server sees, so the server removes the whole selection, and the
+  table must then be replaced, not morphed with the default `outer`, or the kept box goes on
+  showing its tick. htmx's `outerHTML` swap starts every box afresh without a setting.
 - **htmx's swap replaces the input it holds.** With the filter bar inside the section, typing while
   a request was in flight lost keys (above). Moving the bar out of the section needed the table's
   own query in hidden inputs inside it, which every request then includes.

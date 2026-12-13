@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +21,9 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
 )
+
+// replaceUsers begins the event that replaces the table, without a morph.
+const replaceUsers = "mode replace\nelements <section id=\"users\""
 
 const (
 	base = "/x/admintable/ds-raw"
@@ -102,24 +106,24 @@ func TestRowsPushesCanonicalURL(t *testing.T) {
 		if len(events) != 3 {
 			t.Fatalf("got %d events, want 3: %+v", len(events), events)
 		}
-		if e := events[0]; e.Name != "datastar-patch-elements" || !strings.HasPrefix(e.Data, `elements <section id="users"`) {
-			t.Errorf("event 0: %q %.60q, want a patch of #users", e.Name, e.Data)
+		p, err := store.List(sess, users.Query{Q: "ada"})
+		if err != nil {
+			t.Fatal(err)
 		}
-		if e := events[1]; e.Name != "datastar-patch-signals" || e.Data != `signals {"desc":false,"page":1,"role":"","sort":"name"}` {
-			t.Errorf("event 1: %q %q, want the query's signals without q", e.Name, e.Data)
+		if e := events[0]; e.Name != "datastar-patch-signals" || e.Data != `signals {"desc":false,"page":1,"role":"","selected":null,"sort":"name"}` {
+			t.Errorf("event 0: %q %q, want the query's signals without q, and no selection", e.Name, e.Data)
+		}
+		if e := events[1]; e.Name != "datastar-patch-elements" || !strings.HasPrefix(e.Data, replaceUsers) {
+			t.Errorf("event 1: %q %.60q, want #users replaced", e.Name, e.Data)
 		}
 		want := "selector body\nmode append\n" +
 			`elements <script data-effect="el.remove()">history.pushState({}, "", "` + base + `/?q=ada")</script>`
 		if e := events[2]; e.Name != "datastar-patch-elements" || e.Data != want {
 			t.Errorf("event 2: %q %q, want %q", e.Name, e.Data, want)
 		}
-		p, err := store.List(sess, users.Query{Q: "ada"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		inOrder(t, html.UnescapeString(events[0].Data), p.Users)
+		inOrder(t, html.UnescapeString(events[1].Data), p.Users)
 		for _, s := range []string{`users-filters`, `id="q"`, `id="role"`} {
-			if strings.Contains(events[0].Data, s) {
+			if strings.Contains(events[1].Data, s) {
 				t.Errorf("the patch of #users has %s; the filter bar stays outside it", s)
 			}
 		}
@@ -135,8 +139,8 @@ func TestRowsBackDoesNotPush(t *testing.T) {
 		if len(events) != 2 {
 			t.Fatalf("got %d events, want 2: %+v", len(events), events)
 		}
-		if want := `signals {"desc":false,"page":1,"q":"","role":"","sort":"role"}`; events[1].Data != want {
-			t.Errorf("signals %q, want %q", events[1].Data, want)
+		if want := `signals {"desc":false,"page":1,"q":"","role":"","selected":null,"sort":"role"}`; events[0].Data != want {
+			t.Errorf("signals %q, want %q", events[0].Data, want)
 		}
 		for _, e := range events {
 			if strings.Contains(e.Data, "pushState") {
@@ -157,35 +161,74 @@ func TestRowsBadSignals(t *testing.T) {
 	})
 }
 
-// TestRowsClearsSelection checks the selection patch: a selected user on
-// the new page is unchecked, and every other user the selection held is
-// removed from it.
-func TestRowsClearsSelection(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		store := users.NewStore(clock.System{}, 1)
-		defer store.Close()
-		p1, _ := store.List(sess, users.Query{Page: 1})
-		p2, _ := store.List(sess, users.Query{Page: 2})
-		on, onFalse, off := key(p2.Users[0]), key(p2.Users[1]), key(p1.Users[0])
-		signals := `{"page":2,"selected":{"` + on + `":true,"` + onFalse + `":false,"` + off + `":true}}`
-		events := stream(t, New(base, store), "GET", "/rows?datastar="+url.QueryEscape(signals), "")
-		if len(events) != 3 {
-			t.Fatalf("got %d events, want 3: %+v", len(events), events)
-		}
-		var got struct {
-			Selected map[string]any `json:"selected"`
-		}
-		if err := json.Unmarshal([]byte(strings.TrimPrefix(events[1].Data, "signals ")), &got); err != nil {
-			t.Fatal(err)
-		}
-		want := map[string]any{on: false, off: nil}
-		if len(got.Selected) != len(want) || got.Selected[on] != false || got.Selected[off] != nil {
-			t.Errorf("selected %v, want %v", got.Selected, want)
-		}
-		if _, ok := got.Selected[off]; !ok {
-			t.Errorf("selected %v lacks %s: null", got.Selected, off)
-		}
-	})
+// TestTableClearsTicksMadeInFlight ticks two boxes after the request has
+// left, as a user does while a table request is in flight, then applies the
+// answer's signal patches as the browser does. No key may stay in the
+// selection, the table must be replaced, so that its boxes bind afresh,
+// unticked, and a bulk action sent next must find nothing selected.
+func TestTableClearsTicksMadeInFlight(t *testing.T) {
+	tests := []struct {
+		name    string
+		page    int  // the page the request asks for
+		carried bool // whether the request carried page 1's boxes, unticked
+	}{
+		{"next page", 2, true},
+		{"same page", 1, true},
+		{"boxes not carried", 2, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				store := users.NewStore(clock.System{}, 1)
+				defer store.Close()
+				h := New(base, store)
+				p1, err := store.List(sess, users.Query{Page: 1})
+				if err != nil {
+					t.Fatal(err)
+				}
+				selected := map[string]any{}
+				for _, u := range p1.Users {
+					selected[key(u)] = false
+				}
+				browser := map[string]any{"page": 1, "selected": selected}
+				sent := map[string]any{"page": tt.page}
+				if tt.carried {
+					sent["selected"] = maps.Clone(selected)
+				}
+				body, _ := json.Marshal(sent)
+				selected[key(p1.Users[0])], selected[key(p1.Users[1])] = true, true
+
+				for _, e := range stream(t, h, "GET", "/rows?datastar="+url.QueryEscape(string(body)), "") {
+					if e.Name == "datastar-patch-elements" && strings.HasPrefix(e.Data, "elements <section") {
+						t.Errorf("the table was morphed, which keeps its boxes and their ticks: %.60q", e.Data)
+					}
+					if e.Name != "datastar-patch-signals" {
+						continue
+					}
+					var patch map[string]any
+					if err := json.Unmarshal([]byte(strings.TrimPrefix(e.Data, "signals ")), &patch); err != nil {
+						t.Fatal(err)
+					}
+					mergePatch(browser, patch)
+				}
+				if after, ok := browser["selected"]; ok {
+					t.Errorf("after the patch the selection is %v, want it removed", after)
+				}
+
+				before := []users.User{p1.Users[0], p1.Users[1]}
+				signals, _ := json.Marshal(browser)
+				events := stream(t, h, "POST", "/bulk/deactivate", string(signals))
+				if len(events) != 2 || !strings.Contains(events[1].Data, "Select at least one user.") {
+					t.Errorf("bulk after the patch: %+v, want #users with Select at least one user.", events)
+				}
+				for _, u := range before {
+					if got, _ := store.Get(sess, u.ID); got.Active != u.Active {
+						t.Errorf("user %d active %v after the bulk action, want %v", u.ID, got.Active, u.Active)
+					}
+				}
+			})
+		})
+	}
 }
 
 func TestEditSaveCancel(t *testing.T) {
@@ -274,8 +317,8 @@ func TestTableClosesEditRows(t *testing.T) {
 		if len(events) != 3 {
 			t.Fatalf("got %d events, want 3: %+v", len(events), events)
 		}
-		if want := `signals {"desc":false,"edit":null,"page":1,"role":"","sort":"name"}`; events[1].Data != want {
-			t.Errorf("signals %q, want %q", events[1].Data, want)
+		if want := `signals {"desc":false,"edit":null,"page":1,"role":"","selected":null,"sort":"name"}`; events[0].Data != want {
+			t.Errorf("signals %q, want %q", events[0].Data, want)
 		}
 	})
 }
@@ -289,8 +332,8 @@ func TestDelete(t *testing.T) {
 		if len(events) != 2 {
 			t.Fatalf("got %d events, want 2: %+v", len(events), events)
 		}
-		section := html.UnescapeString(events[0].Data)
-		if !strings.HasPrefix(section, `elements <section id="users"`) || !strings.Contains(section, "Deleted "+u.Name+".") {
+		section := html.UnescapeString(events[1].Data)
+		if !strings.HasPrefix(section, replaceUsers) || !strings.Contains(section, "Deleted "+u.Name+".") {
 			t.Errorf("got %.80q, want #users with Deleted %s.", section, u.Name)
 		}
 		if !strings.Contains(section, "Page 3 of 25") {
@@ -325,11 +368,11 @@ func TestGoneUser(t *testing.T) {
 				if len(events) != 2 {
 					t.Fatalf("got %d events, want 2: %+v", len(events), events)
 				}
-				if d := events[0].Data; !strings.HasPrefix(d, `elements <section id="users"`) || !strings.Contains(d, gone) {
-					t.Errorf("got %.80q, want #users with %q", d, gone)
+				if events[0].Name != "datastar-patch-signals" {
+					t.Errorf("event 0 is %q, want the signals", events[0].Name)
 				}
-				if events[1].Name != "datastar-patch-signals" {
-					t.Errorf("event 1 is %q, want the signals", events[1].Name)
+				if d := events[1].Data; !strings.HasPrefix(d, replaceUsers) || !strings.Contains(d, gone) {
+					t.Errorf("got %.80q, want #users with %q", d, gone)
 				}
 			})
 		})
@@ -364,7 +407,7 @@ func TestBulk(t *testing.T) {
 				}
 				if tt.code == 200 {
 					events := ssetest.Parse(t, rec.Body.Bytes())
-					if len(events) != 2 || !strings.Contains(events[0].Data, tt.msg) {
+					if len(events) != 2 || !strings.Contains(events[1].Data, tt.msg) {
 						t.Errorf("got %+v, want #users with %q", events, tt.msg)
 					}
 				}
@@ -444,6 +487,27 @@ func inOrder(t *testing.T, body string, us []users.User) {
 
 // key returns u's key in the selected signal.
 func key(u users.User) string { return "u" + strconv.Itoa(u.ID) }
+
+// mergePatch applies patch to dst as the browser applies a
+// datastar-patch-signals event: a JSON merge patch, in which null removes a
+// key.
+func mergePatch(dst, patch map[string]any) {
+	for k, v := range patch {
+		switch v := v.(type) {
+		case nil:
+			delete(dst, k)
+		case map[string]any:
+			sub, ok := dst[k].(map[string]any)
+			if !ok {
+				sub = map[string]any{}
+				dst[k] = sub
+			}
+			mergePatch(sub, v)
+		default:
+			dst[k] = v
+		}
+	}
+}
 
 // stream serves a request in the test's session from h and returns the
 // events it sent.
