@@ -44,9 +44,10 @@ type served struct {
 
 // answer is the status, Content-Type and body of one response.
 type answer struct {
-	status      int
-	contentType string
-	body        []byte
+	status         int
+	contentType    string
+	selector, mode string
+	body           []byte
 }
 
 // serve runs the steps against a handler newHandler builds over a fresh
@@ -72,14 +73,16 @@ func serve(t *testing.T, seed uint64, newHandler func(*sales.Book) http.Handler)
 			t.Errorf("%s: GET %s = %d %q", s.name, path, rec.Code, rec.Body.String())
 		}
 		out.names = append(out.names, s.name)
-		out.steps = append(out.steps, answer{rec.Code, rec.Header().Get("Content-Type"), rec.Body.Bytes()})
+		out.steps = append(out.steps, answer{rec.Code, rec.Header().Get("Content-Type"),
+			rec.Header().Get("datastar-selector"), rec.Header().Get("datastar-mode"), rec.Body.Bytes()})
 	}
 	return out
 }
 
 // TestSDKAndRawEmitSameEvents runs the steps against both Datastar
-// columns: every answer must have the same status and Content-Type, a
-// stream the same events and any other answer the same body.
+// columns: every answer must have the same status, Content-Type and
+// datastar-selector and datastar-mode headers, a stream the same events
+// and any other answer the same body.
 func TestSDKAndRawEmitSameEvents(t *testing.T) {
 	const seed = 7
 	sdk := serve(t, seed, func(b *sales.Book) http.Handler { return dssdk.New("/x/chart/ds-sdk", b) })
@@ -90,8 +93,9 @@ func TestSDKAndRawEmitSameEvents(t *testing.T) {
 	}
 	for i, name := range sdk.names {
 		sa, ra := sdk.steps[i], raw.steps[i]
-		if sa.status != ra.status || sa.contentType != ra.contentType {
-			t.Errorf("%s: ds-sdk %d %q, ds-raw %d %q", name, sa.status, sa.contentType, ra.status, ra.contentType)
+		if sa.status != ra.status || sa.contentType != ra.contentType || sa.selector != ra.selector || sa.mode != ra.mode {
+			t.Errorf("%s: ds-sdk %d %q %q %q, ds-raw %d %q %q %q", name,
+				sa.status, sa.contentType, sa.selector, sa.mode, ra.status, ra.contentType, ra.selector, ra.mode)
 			continue
 		}
 		if !strings.HasPrefix(sa.contentType, "text/event-stream") {
@@ -110,10 +114,10 @@ func TestSDKAndRawEmitSameEvents(t *testing.T) {
 		}
 	}
 	// The good range patches the figures, then clears the error; a range
-	// error answers HTML.
+	// error answers HTML, the reason alone, which goes inside #range-error.
 	for i, name := range sdk.names[1:] {
-		if ct := sdk.steps[i+1].contentType; !strings.HasPrefix(ct, "text/html") {
-			t.Errorf("%s answered %q, want text/html", name, ct)
+		if a := sdk.steps[i+1]; !strings.HasPrefix(a.contentType, "text/html") || a.selector != "#range-error" || a.mode != "inner" {
+			t.Errorf("%s answered %q, selector %q, mode %q, want text/html into #range-error, inner", name, a.contentType, a.selector, a.mode)
 		}
 	}
 	if good := ssetest.Parse(t, sdk.steps[0].body); len(good) != 2 || !strings.HasPrefix(good[0].Data, `signals {"_series":{"days":[`) {

@@ -38,7 +38,7 @@ never holds the caller's arrays. The change is in the shared script and both col
 parses fresh arrays from the JSON on every draw and would not need it. With it the console stayed
 clean and `#lab-signals` held no key beyond the figures'.
 
-**Datastar.** No setting replaces a default.
+**Datastar.** Two headers on one answer replace defaults.
 
 - Signals: `measure` (`"units"` or `"dollars"`), `show` (`web`, `store`, `phone` and `partner`, all
   `true`), `from` and `to` (YYYY-MM-DD), and `_series`, the figures. `<main>` declares them in
@@ -58,11 +58,18 @@ clean and `#lab-signals` held no key beyond the figures'.
   `{"_series": …}`, then a patch of an empty `#range-error`. It stays a stream because it patches a
   signal and an element, and a plain answer carries one kind of patch: elements (`text/html`) or
   signals (`application/json`).
-- A range error is answered 200 `text/html`: `#range-error` with the reason, which Datastar morphs
-  into the element with its id, as it does a `datastar-patch-elements` event
-  ([actions reference](https://data-star.dev/reference/actions), "Response Handling"; read from
-  source, `datastar.js:9`), and no signals. It replaces a stream of one event. datastar-go v1.2.2
-  writes event streams only, so ds-sdk writes this answer with templ's handler, as ds-raw does.
+- A range error is answered 200 `text/html` whose body is the reason alone, escaped by templ, with
+  `datastar-selector: #range-error` and `datastar-mode: inner`, and no signals. Datastar handles a
+  `text/html` answer as a `datastar-patch-elements` event and reads these headers as the event's
+  selector and mode ([actions reference](https://data-star.dev/reference/actions), "Response
+  Handling"; read from source, `datastar.js:9`). The selector replaces the default, none, under
+  which each element of the body is patched into the element with its id; the mode replaces the
+  default, `outer`, which morphs the element whole. With both, the reason goes inside the line in
+  place of its content, as htmx's `innerHTML` swap puts it. A body with no element has no id to
+  match, and Datastar refuses a mode other than `outer` or `replace` without a selector
+  (`PatchElementsExpectedSelector`, `datastar.js:9`), so the answer needs both. It replaces a
+  stream of one event. datastar-go v1.2.2 writes event streams only, so ds-sdk sets the headers
+  and writes this answer with templ's handler, as ds-raw does.
 - `requestCancellation` stays `'auto'`: a new `@get` from the form cancels one still in flight.
 
 **htmx.** One extension and three settings that replace defaults.
@@ -148,18 +155,28 @@ Bytes per answer, gzip off / gzip on, as the wire panel counts them (response bo
 | page (`GET /`) | 5,629 / 2,090 | 5,629 / 2,090 | 5,084 / 2,118 |
 | Dollars, hide Phone | no request | no request | no request |
 | 30-day range | 1,700 / 808 | 1,698 / 806 | 1,670 / 765 |
-| reversed range | 74 / 99 | 74 / 99 | 37 / 62 |
-| 3 requests | 7,403 / 2,997 | 7,401 / 2,995 | 6,791 / 2,945 |
+| reversed range | 37 / 62 | 37 / 62 | 37 / 62 |
+| 3 requests | 7,366 / 2,960 | 7,364 / 2,958 | 6,791 / 2,945 |
 
 - Datastar answered `/series` with status 200: a good range with `text/event-stream`, 2 events (the
-  signals, 1,575 B of data, and the empty line), a range error with `text/html`, the error line
-  with its id, 74 B, and 63 B for an emptied start date.
+  signals, 1,575 B of data, and the empty line), a range error with `text/html`, the reason alone,
+  37 B, and 26 B for an emptied start date.
 - htmx answered with `text/html`: the script and the out-of-band line with 200, the reason alone
   with 422, 37 B, and 26 B for an emptied start date.
-- The 37 B between them on a range error is a cost the Datastar columns chose, not one Datastar
-  imposes: an HTML answer holding the reason alone, aimed by `datastar-selector` and
-  `datastar-mode` headers, was 37 B too (Lighter alternatives). htmx names the target and swap once,
-  in the page's `hx-status:422`.
+- The bodies of a range error are the same; the headers are not, and the wire panel counts bodies
+  only. Datastar's answer carries `datastar-selector: #range-error` and `datastar-mode: inner`,
+  47 B of names and values (55 B as HTTP/1.1 header lines), on every range error. htmx names the
+  same target and swap once, in the page: `hx-status:422="target:#range-error swap:innerHTML"`,
+  51 B of the page's 5,084 B, compressed with the rest of the page when gzip is on.
+- The connection is HTTP/2, whose HPACK compression sends a header in full the first time on a
+  connection and as an index into a table after that. Measured with the DevTools protocol (the
+  HEADERS frame, `Network.responseReceived`'s `encodedDataLength`), applying the reversed range in
+  one pane on a fresh connection, gzip off: the first range error's headers were 80 B in each
+  Datastar column against 42 B for htmx's first 422, and every later one 15 B against 13 B. With
+  gzip on, later ones were 17 B against 15 B. Without the two headers, answering the line whole
+  (Lighter alternatives), Datastar's later ones were 13 B, as htmx's are. An answer in a new second
+  carried the new `Date`, about 23 B more, in every column. The three panes share one connection, so in the lab the second
+  Datastar pane reuses the entries the first one added.
 - ds-sdk's streams are 1 B an event longer than ds-raw's: the SDK ends each event with one more
   newline (seen with curl).
 
@@ -217,23 +234,21 @@ expressions take more than 16 ms (`dist/ext/hx-live.js:58-61`); none appeared.
   not from Datastar's protocol, and gzip takes them back. Not chased.
 - **Datastar, an event stream for a range error,** the way both columns answered before: one
   `datastar-patch-elements` event holding `#range-error`. The reversed range was 123 B in ds-sdk
-  and 122 B in ds-raw (158 B and 157 B with gzip) against 74 B (99 B) as HTML. Either way the line
-  showed the message and kept its element (a property set on it before the sequence was still on
-  it), the chart kept its 30 days, and focus stayed on Apply; the event's framing, 49 B in ds-sdk
-  and 48 B in ds-raw, was all of the difference. Not adopted: an answer of one body needs no
-  stream, and Datastar's docs list `text/html` among the answers an action handles
-  (Configuration).
-- **Datastar, the reason alone in a range error's answer.** A `text/html` answer may carry
-  `datastar-selector` and `datastar-mode` headers ([actions
-  reference](https://data-star.dev/reference/actions), "Response Handling"; read from source,
-  `datastar.js:9`). With `datastar-selector: #range-error` and `datastar-mode: inner` and the
-  reason alone as the body, the reversed range was 37 B (62 B with gzip) in both Datastar columns
-  against 74 B (99 B), and an emptied start date 26 B (51 B) against 63 B (88 B), the same as
-  htmx's 422s. The line kept its element and showed the same messages, and focus stayed on Apply.
-  The two headers add 47 B of names and values to each such answer, which the wire panel does not
-  count; HTTP/2 compresses them on repeats. Not adopted: answered as an element matched by its id,
-  Datastar's default, the answer needs no headers and is the line it patches, as in the upload
-  example's notes; its 37 B is the cost of that choice.
+  and 122 B in ds-raw (158 B and 157 B with gzip) against 74 B (99 B) for the line as HTML, the
+  next alternative. Either way the line showed the message and kept its element (a property set on
+  it before the sequence was still on it), the chart kept its 30 days, and focus stayed on Apply;
+  the event's framing, 49 B in ds-sdk and 48 B in ds-raw, was all of the difference. Not adopted:
+  an answer of one body needs no stream, and Datastar's docs list `text/html` among the answers an
+  action handles (Configuration).
+- **Datastar, the line as the answer,** the way both columns answered before: `text/html` holding
+  `<p id="range-error" role="alert">` with the reason, no headers, which Datastar morphs into the
+  element with its id in the default mode. The reversed range was 74 B (99 B with gzip) in both
+  Datastar columns against 37 B (62 B), an emptied start date 63 B (88 B) against 26 B (51 B), and
+  the 3 requests 7,403 B (2,997 B) in ds-sdk and 7,401 B (2,995 B) in ds-raw. Its headers were
+  13 B a range error once HTTP/2 had indexed them, 2 B fewer than with the two headers. The morph
+  kept the line's element, its role and the messages, and focus stayed on Apply. Not adopted: htmx
+  sends the reason alone into the kept line, and Datastar does the same with two headers, 37 B less
+  a body for 2 B more of headers once indexed and 38 B more on a connection's first range error.
 - **htmx, the line swapped whole,** the way the column answered before:
   `hx-status:422="target:#range-error swap:outerHTML"` with the whole `<p id="range-error"
   role="alert">` as the 422's body, and `hx-swap-oob="true"` on the emptied line. The reversed
@@ -248,9 +263,9 @@ expressions take more than 16 ms (`dist/ext/hx-live.js:58-61`); none appeared.
 From the source panel. Every column also uses `internal/domain/sales`, which the panel names without
 counting.
 
-- **ds-sdk:** 115 lines (`ds/signals.go` 32, `ds/views.templ` 36, `dssdk/handlers.go` 47) + 29 shared
+- **ds-sdk:** 120 lines (`ds/signals.go` 32, `ds/views.templ` 39, `dssdk/handlers.go` 49) + 29 shared
   (`sales-chart.js`).
-- **ds-raw:** 127 lines (`ds/signals.go` 32, `ds/views.templ` 36, `dsraw/handlers.go` 59) + 225
+- **ds-raw:** 132 lines (`ds/signals.go` 32, `ds/views.templ` 39, `dsraw/handlers.go` 61) + 225
   shared (`internal/dsraw` 85, `internal/sse` 111, `sales-chart.js` 29). It uses `ReadSignals`,
   `NewStream`, `PatchSignals`, `PatchElements` and `RenderString` of `internal/dsraw`.
 - **htmx:** 101 lines (`hx/handlers.go` 38, `hx/views.templ` 63) + 29 shared (`sales-chart.js`).
@@ -260,8 +275,9 @@ counting.
 ### The SDK against the standard library
 
 - `TestSDKAndRawEmitSameEvents` runs a good range and each kind of range error in both columns and
-  finds the same status and Content-Type for every answer, the same events for the good range and
-  the same body for each range error; the pages differ only in the column's name.
+  finds the same status, Content-Type, `datastar-selector` and `datastar-mode` for every answer,
+  the same events for the good range and the same body for each range error; the pages differ only
+  in the column's name.
 - ds-raw's handler is 12 lines longer: it renders the element to a string before sending it, and
   answers 500 when a stream cannot start, where the SDK's `datastar.NewSSE` panics
   (`TestStreamSetupFailure` in each column, on a good range). A range error is the same code in

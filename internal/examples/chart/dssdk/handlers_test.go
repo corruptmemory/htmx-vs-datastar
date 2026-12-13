@@ -140,11 +140,11 @@ func TestSeriesRangeError(t *testing.T) {
 			if tt.signals != "" {
 				path += "?datastar=" + url.QueryEscape(tt.signals)
 			}
-			// The answer is #range-error alone, as HTML, which Datastar
-			// morphs into the element with its id; no signals change.
-			body := htmlAnswer(t, serve(New(base, book), httptest.NewRequest("GET", path, nil)))
-			if want := `<p id="range-error" role="alert">` + tt.msg + `</p>`; html.UnescapeString(body) != want {
-				t.Errorf("got %q, want %s", body, want)
+			// The answer is the reason alone, escaped, which Datastar puts
+			// inside #range-error; no signals change.
+			body := innerAnswer(t, serve(New(base, book), httptest.NewRequest("GET", path, nil)), "#range-error")
+			if want := html.EscapeString(tt.msg); body != want {
+				t.Errorf("got %q, want %q", body, want)
 			}
 		})
 	}
@@ -189,10 +189,10 @@ func goodRange(t *testing.T) *http.Request {
 	return httptest.NewRequest("GET", "/series?datastar="+url.QueryEscape(`{"from":"`+day(b, 10)+`","to":"`+day(b, 39)+`"}`), nil)
 }
 
-// htmlAnswer returns the body of rec, failing t unless it is a 200
-// text/html answer with no datastar-mode header, which Datastar patches as
-// elements, each by its id in the default mode.
-func htmlAnswer(t *testing.T, rec *httptest.ResponseRecorder) string {
+// innerAnswer returns the body of rec, failing t unless it is a 200
+// text/html answer whose datastar-selector header names selector and whose
+// datastar-mode header is inner: Datastar puts the body inside that element.
+func innerAnswer(t *testing.T, rec *httptest.ResponseRecorder, selector string) string {
 	t.Helper()
 	if rec.Code != http.StatusOK {
 		t.Errorf("status %d, want 200", rec.Code)
@@ -200,8 +200,8 @@ func htmlAnswer(t *testing.T, rec *httptest.ResponseRecorder) string {
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Errorf("Content-Type %q, want text/html", ct)
 	}
-	if mode := rec.Header().Get("datastar-mode"); mode != "" {
-		t.Errorf("datastar-mode %q, want none: the default mode", mode)
+	if sel, mode := rec.Header().Get("datastar-selector"), rec.Header().Get("datastar-mode"); sel != selector || mode != "inner" {
+		t.Errorf("datastar-selector %q, datastar-mode %q, want %q and inner", sel, mode, selector)
 	}
 	return rec.Body.String()
 }

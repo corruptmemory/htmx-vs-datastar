@@ -40,7 +40,14 @@ templ Page(base string, signals string) {
 
 // RangeError is the line that shows msg, why the range asked for has no
 // figures, or nothing when msg is empty. Its id is "range-error", which a
-// patch matches it by.
+// patch matches it by; a range error's [Reason] goes inside it.
 templ RangeError(msg string) {
 	<p id="range-error" role="alert">{ msg }</p>
+}
+
+// Reason is the answer to a range that must change: msg alone, escaped,
+// which Datastar puts inside #range-error as the answer's
+// datastar-selector and datastar-mode headers say.
+templ Reason(msg string) {
+	{ msg }
 }
