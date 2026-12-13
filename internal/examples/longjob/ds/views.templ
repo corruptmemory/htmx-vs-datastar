@@ -9,10 +9,11 @@ import (
 )
 
 // Page is the long-job page: the [Panel] of job, or of no job when has is
-// false. Its failAt signal holds the step the next job fails at, 0 for none.
+// false. Its failAt signal holds the step the next job fails at, 0 for none,
+// and starts as job's, so the choice outlives a reload.
 templ Page(base string, job jobs.Job, has bool) {
 	@lab.DatastarPage("Long job") {
-		<main class="job-page" data-signals="{failAt: 0}">
+		<main class="job-page" data-signals={ fmt.Sprintf("{failAt: %d}", job.FailAt) }>
 			@Panel(base, job, has, "")
 		</main>
 	}

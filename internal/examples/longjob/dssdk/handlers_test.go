@@ -28,7 +28,8 @@ const (
 func TestPageRenders(t *testing.T) {
 	tests := []struct {
 		name    string
-		start   bool // start a job before getting the page
+		start   string        // the signals of a job started first, or "" for none
+		wait    time.Duration // how long the job runs before the page is got
 		present []string
 		absent  []string
 	}{
@@ -39,9 +40,22 @@ func TestPageRenders(t *testing.T) {
 		},
 		{
 			name:    "running",
-			start:   true,
+			start:   `{"failAt":0}`,
 			present: []string{`data-signals="{failAt: 0}"`, watchInit, `<progress max="20" value="0">`, `data-on:click="@post('` + base + `/cancel')"`},
 			absent:  []string{"No job yet", "/start"},
+		},
+		{
+			name:    "running, set to fail",
+			start:   `{"failAt":12}`,
+			present: []string{`data-signals="{failAt: 12}"`, watchInit},
+			absent:  []string{"No job yet", "/start"},
+		},
+		{
+			name:    "failed",
+			start:   `{"failAt":5}`,
+			wait:    time.Minute,
+			present: []string{`data-signals="{failAt: 5}"`, "failed", "Start again", `data-bind:fail-at`},
+			absent:  []string{"/watch"},
 		},
 	}
 	for _, tt := range tests {
@@ -50,8 +64,9 @@ func TestPageRenders(t *testing.T) {
 				runner := jobs.NewRunner(clock.System{}, 1)
 				defer runner.Close()
 				h := New(base, runner)
-				if tt.start {
-					serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`))
+				if tt.start != "" {
+					serve(h, request(t.Context(), "POST", "/start", tt.start))
+					time.Sleep(tt.wait)
 				}
 				rec := serve(h, request(t.Context(), "GET", "/", ""))
 				if rec.Code != http.StatusOK {

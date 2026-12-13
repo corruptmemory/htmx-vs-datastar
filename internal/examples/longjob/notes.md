@@ -32,7 +32,8 @@ In the lab, each running pane kept the same element and made one `/watch` reques
 
 The Datastar panel opens its stream with a plain `@get('…/watch')`, keeping `openWhenHidden` at its
 default, `false` for `@get`. A hidden page closes the stream, and the page reopens it as soon as it
-is shown, without spending a retry. The progress bar example sets `openWhenHidden: true` because
+is shown, without spending a retry (read from source, as in the dashboard's notes:
+`fetch.ts:498-512`, `:537-549`). The progress bar example sets `openWhenHidden: true` because
 there the GET itself drives the progress: the server sends the bar while the request runs, so the
 stream must stay open for the progress to go on. Here the server owns the job, which runs whether
 anyone watches or not, and `/watch` opens with the current panel, so a page that was hidden loses
@@ -64,7 +65,8 @@ In the lab, Kill streams mid-job was followed by a new `/watch` 1004 ms later in
 panes, starting from the current step, and the job ran to the end.
 
 The htmx stream needs no settings. `hx-sse:connect` reconnects after a dropped stream with a delay
-of 500 ms ±30%; in the lab Kill streams was followed by a new `/watch` 638 ms later. It would also
+of 500 ms ±30% once it notices the drop; in the lab Kill streams was followed by a new `/watch`
+638 ms later. It would also
 reconnect after a clean end, but the finished panel removes the element first, and htmx closes a
 connection when its element leaves the page (`hx-sse.js` keeps reading only while the element is
 connected, and closes the stream when htmx cleans the element up). By default
@@ -88,46 +90,59 @@ streamed response that resumes another way, so htmx uses the same start-then-wat
 
 Observed in the lab in headless Brave over HTTP/2, with latency at 0 ms. Statements read from
 source rather than seen say so and cite the file and line. Within one run the three columns ran
-the same seeded job, so their timings match; jobs in different runs take different times.
+the same seeded job, so their timings match; jobs in different runs take different times. KB
+means 1,024 B.
 
 ### Where the state lived
 
 - **Server, every column:** one job per session in the column's own runner. The state panel showed
   `null` before the first job, then the job: id, steps, steps done, the step it fails at, status,
   log and start time. Three seconds into a run all three showed job-2 at step 7.
-- **Browser, ds-sdk and ds-raw:** one signal, `failAt`, bound to the select; the signals panel
-  showed `{"failAt": 0}` throughout. Datastar sends every signal with each request: `GET /watch`
-  carried `datastar={"failAt":0}` in its query, URL-encoded, and `POST /start` carried
-  `{"failAt":0}` as its body, 12 B.
+- **Browser, ds-sdk and ds-raw:** the URL and one signal, `failAt`, bound to the select, which has
+  no name and so shows no control value. The page seeds the signal from the session's job
+  (`data-signals="{failAt: 12}"` after a job set to fail at step 12, `0` before the first job), so
+  the choice outlives a reload: with step 12 chosen, the select and the signal still held 12 after
+  a reload while the job ran and after it had failed. The client panel showed `{"failAt": 0}`
+  throughout the runs below. Datastar sends every signal with each request: `GET /watch` carried
+  `datastar={"failAt":0}` in its query, URL-encoded, and `POST /start` carried `{"failAt":0}` as
+  its body, 12 B.
 - **Browser, htmx:** the URL, `/x/longjob/htmx/` or `/x/longjob/htmx/?mode=poll`, and the form's
-  `fail_at` whenever the start form was on the page; while a job ran the panel showed "no form
-  values". `POST /start` carried `fail_at=0`, 9 B, and `GET /watch` carried nothing.
+  `fail_at` whenever the start form was on the page; while a job ran the panel showed "no control
+  values". The finished panel's form marks the job's step ` selected`, so here too the choice
+  outlived a reload. `POST /start` carried `fail_at=0`, 9 B, and `GET /watch` carried nothing.
+- **Requests in flight:** with latency at 500 ms the htmx client panel showed htmx's request class
+  on the start form during `POST /start` (`requesting form.job-controls`) and on the panel's root
+  during each poll (`requesting section#job`), and on nothing while a stream was open. The
+  Datastar panes have no such line: Datastar's fetch marks no element, and reports a request only
+  through `datastar-fetch` events (read from source, `fetch.ts:214`, `:232`) and the
+  `data-indicator` signals, which these pages do not use.
 
 ### Requests and bytes for one run
 
 Reset, then Start in the three panes at once, until all three showed the finished job.
 
-- **Stream mode, gzip off, a job of 7.4 s:**
+- **Stream mode, gzip off, a job of 8.5 s:**
   - ds-sdk: `POST /start` 374 B (one event) and `GET /watch` 11,811 B (21 events): 2 requests,
     12,185 B.
   - ds-raw: 373 B and 11,790 B: 2 requests, 12,163 B.
   - htmx: `POST /start` 487 B (`text/html`) and `GET /watch` 14,335 B (21 events): 2 requests,
     14,822 B.
   - The page load before it was 1,054 B, 1,054 B and 1,158 B; with it the totals read
-    "3 req · 12.9 KB", "12.9 KB" and "15.6 KB".
-- **Stream mode, gzip on, a job of 7.5 s, bytes sent:** ds-sdk 246 B and 953 B, 1,199 B; ds-raw
-  245 B and 957 B, 1,202 B; htmx 275 B and 1,050 B, 1,325 B. The totals read
+    "3 req · 12.9 KB", "12.9 KB" and "15.6 KB". Each Datastar page holds the 57 B of lab plumbing
+    described in the dashboard's notes; without it, 997 B.
+- **Stream mode, gzip on, a job of 7.1 s, bytes sent:** ds-sdk 246 B and 951 B, 1,197 B; ds-raw
+  245 B and 957 B, 1,202 B; htmx 275 B and 1,049 B, 1,324 B. The totals read
   "3 req · 1.7 KB (12.9 KB raw)", "1.7 KB (12.9 KB raw)" and "1.8 KB (15.6 KB raw)".
 - **htmx poll mode** (the Datastar panes streamed alongside, with the numbers above):
   - gzip off, a job of 8.1 s: `POST /start` 495 B and 8 `GET /progress` of 600 B to 1,121 B, one a
     second: 9 requests, 6,384 B.
-  - gzip on, a job of 8.6 s: `POST /start` and 9 polls: 10 requests, 3,243 B sent (6,934 B before
+  - gzip on, a job of 8.3 s: `POST /start` and 9 polls: 10 requests, 3,252 B sent (6,988 B before
     compression). Each poll's answer is compressed on its own, 301 B to 405 B.
   - Switching to poll mode loads the page again (`GET /?mode=poll`), so the totals read
-    "12 req · 4.2 KB (9.0 KB raw)" and "11 req · 8.5 KB".
-  - The finished job showed at the next poll: in the 8.6 s run, 9,085 ms after Start, against
-    8,559 ms in the streaming panes; in the 8.1 s run a poll came just after the end, and the
-    finished job showed 3 ms after it did in the streaming panes.
+    "12 req · 4.2 KB (9.1 KB raw)" and "11 req · 8.5 KB".
+  - The finished job showed at the next poll: in the 8.3 s run, 9,120 ms after Start, against
+    8,277 ms in the ds-sdk pane; in the 8.1 s run a poll came just after the end, and the finished
+    job showed 3 ms after it did in the streaming panes.
 
 ### Bytes per event
 
@@ -154,8 +169,10 @@ htmx's attributes (`data-on:click="@post('…')"` against `hx-post="…"`), temp
 `ds-sdk` against `htmx`, 4 B in all), and the framing takes 40 B more per event (41 B in ds-sdk).
 
 The finished panel differed by 145 B: the switch (112 B), the same `?mode=stream` in the start
-form's URL (12 B), and ` selected` on the chosen option (9 B), which htmx's form carries in its
-HTML where Datastar's `data-bind` sets the select from the `failAt` signal. The other 12 B are the
+form's URL (12 B), and ` selected` on the job's step (9 B). Both columns keep the last job's step
+chosen: htmx's form carries it in each finished panel's HTML, while Datastar's `data-bind` sets
+the select from the `failAt` signal, which the page seeds once from the job (`data-signals`, the
+same bytes as a constant `{failAt: 0}`, 1 B more for a two-digit step). The other 12 B are the
 `<form>` with `hx-post`, `hx-target` and `hx-swap` against Datastar's `div` and the button's
 `data-on:click`, net of Datastar's 8 B of `&#39;` and its 2 B longer column name.
 
@@ -166,10 +183,41 @@ Read from source: Datastar also patches an answer of type `text/html` (`fetch.ts
 `POST /start` could answer with plain HTML, as htmx's does; both Datastar columns answer with a
 stream of one event.
 
+### Lighter markup, measured and not adopted
+
+Each column repeats something its library lets a developer write once or shorter. Both
+alternatives were built, checked in the browser and measured as above (stream mode, gzip off,
+then on); neither column's docs designate its alternative for this case, and repetition is not a
+failure, so both columns keep their markup.
+
+- **htmx: `hx-target` and `hx-swap` hoisted.** htmx 4's docs: "Attribute inheritance allows you to
+  “hoist” attributes up the DOM, in order to avoid code duplication"
+  ([docs](https://four.htmx.org/docs/), "Attribute Inheritance"); in htmx 4 inheritance is explicit,
+  with the `:inherited` modifier. With `hx-target:inherited="#job"` and
+  `hx-swap:inherited="outerMorph"` on `<main>`, outside the swapped panel, neither attribute on the
+  progress element, the Cancel button or the start form, and no `hx-swap` on the polling root, every
+  one of them resolved both: Start, Cancel, Start again, the stream's messages and the polls each
+  replaced the one `#job`, with no console errors. The running panel shrank by 76 B (the two 38 B
+  pairs) and the finished panel by 38 B: `POST /start` answered 411 B against 487 B, the events were
+  419 B to 1,093 B against 495 B to 1,131 B, and the stream 12,777 B against 14,335 B, 11% less. The
+  page grew by 20 B, to 1,178 B: 58 B on `<main>` less the form's 38 B. With gzip on the stream sent
+  1,014 B against 1,049 B. The htmx column would be 199 lines against 202.
+- **Datastar: backtick strings.** A Datastar 1.0.5 expression takes a template literal as a string,
+  as it does `'…'` and `"…"`: the compiler skips the text of all three when it rewrites `$` and `@`
+  (read from source, `internal/web/assets/static/vendor/datastar/datastar.js:6`). Written
+  ``@get(`…/watch`)``, the URL needs no `'`, which templ escapes as `&#39;` in an attribute, 4 B
+  more each. Start, the stream and Cancel worked as before in both Datastar columns, with no console
+  errors. The running panel shrank by 16 B and the finished panel by 8 B: `POST /start` answered
+  358 B against 374 B in ds-sdk, and the stream was 11,483 B against 11,811 B (ds-raw 11,462 B against
+  11,790 B). The page shrank by 8 B, to 1,046 B. With gzip on the stream sent 947 B against 951 B
+  (ds-raw 952 B against 957 B). Datastar's docs and examples write the URL in single quotes,
+  `@get('/endpoint')`.
+
 ### Line counts
 
 From the source panel, and the same in the two independent counts described in the dashboard's
-notes; no file here has a `/*` inside a string.
+notes; no file here has a `/*` inside a string. Every column also uses `internal/domain/jobs`,
+which the panel names without counting.
 
 - **ds-sdk:** 132 lines (`ds/views.templ` 60, `dssdk/handlers.go` 72), nothing shared in the
   repository; datastar-go's package holds 995 lines of code outside the panel.

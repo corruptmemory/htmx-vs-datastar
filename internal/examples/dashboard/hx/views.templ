@@ -11,8 +11,8 @@ import (
 )
 
 // Page is the dashboard: a card for each of cards. When it loads it opens
-// the event stream at base + "/stream", each of whose messages replaces the
-// cards it carries.
+// the event stream at base + "/stream", each of whose messages carries cards
+// that htmx swaps out of band, each into the card with its id.
 templ Page(base string, cards []metrics.Card) {
 	@lab.HTMXPage("Live dashboard", "hx-sse") {
 		<main class="dash">
@@ -25,27 +25,38 @@ templ Page(base string, cards []metrics.Card) {
 	}
 }
 
-// Partial is the stream message that updates one card: the card, aimed at
-// the element with its id, which it morphs into the new card.
-templ Partial(c metrics.Card) {
-	<hx-partial hx-target={ "#card-" + string(c.ID) } hx-swap="outerMorph">
-		@Card(c)
-	</hx-partial>
+// Update is the stream message that updates one card: the card, marked to be
+// swapped out of band, which htmx morphs into the element with its id.
+templ Update(c metrics.Card) {
+	@card(c, true)
 }
 
-// Partials is the stream message that updates every one of cards: a
-// [Partial] for each.
-templ Partials(cards []metrics.Card) {
+// Updates is the stream message that updates every one of cards: an
+// [Update] for each.
+templ Updates(cards []metrics.Card) {
 	for _, c := range cards {
-		@Partial(c)
+		@Update(c)
 	}
 }
 
-// Card is one metric card: its title, its value and unit, a sparkline of
-// its history when it keeps one, and the time of its latest reading. Its
-// root's id is "card-" and the card's ID, which [Partial] aims at.
+// Card is one metric card as the page renders it: its title, its value and
+// unit, a sparkline of its history when it keeps one, and the time of its
+// latest reading. Its root's id is "card-" and the card's ID, into which an
+// [Update] is swapped.
 templ Card(c metrics.Card) {
-	<article id={ "card-" + string(c.ID) } class="card">
+	@card(c, false)
+}
+
+// card is one metric card; with oob set it is marked to be swapped out of
+// band, morphing the element with its id.
+templ card(c metrics.Card, oob bool) {
+	<article
+		id={ "card-" + string(c.ID) }
+		class="card"
+		if oob {
+			hx-swap-oob="outerMorph"
+		}
+	>
 		<h2 class="card-title">{ c.Title }</h2>
 		<p class="card-value">
 			<span class="big-value">{ strconv.FormatFloat(c.Value, 'f', 1, 64) }</span>

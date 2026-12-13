@@ -33,7 +33,7 @@ func New(base string, feed *metrics.Feed) http.Handler {
 		// Read after subscribing: an update in between arrives twice, and
 		// morphing the same card again changes nothing.
 		var snapshot strings.Builder
-		if err := Partials(feed.Cards()).Render(r.Context(), &snapshot); err != nil {
+		if err := Updates(feed.Cards()).Render(r.Context(), &snapshot); err != nil {
 			return
 		}
 		if err := stream.Send(sse.Event{Data: snapshot.String()}); err != nil {
@@ -48,11 +48,11 @@ func New(base string, feed *metrics.Feed) http.Handler {
 					return
 				}
 				var html strings.Builder
-				if err := Partial(c).Render(r.Context(), &html); err != nil {
+				if err := Update(c).Render(r.Context(), &html); err != nil {
 					return
 				}
-				// An unnamed message is swapped; htmx takes the
-				// <hx-partial> out and morphs the card it aims at.
+				// An unnamed message is swapped: htmx takes the card out
+				// of band and morphs it into the card with its id.
 				if err := stream.Send(sse.Event{Data: html.String()}); err != nil {
 					return
 				}

@@ -34,6 +34,7 @@ func TestPageConnects(t *testing.T) {
 		}{
 			{"connect", `hx-sse:connect="` + base + `/stream"`, 1},
 			{"cards", `id="card-`, len(metrics.DefaultSpecs)},
+			{"no out-of-band swap on the page's cards", `hx-swap-oob`, 0},
 			{"sse extension", `/static/vendor/htmx/ext/hx-sse.min.js`, 1},
 		}
 		for _, tt := range tests {
@@ -44,7 +45,7 @@ func TestPageConnects(t *testing.T) {
 	})
 }
 
-func TestStreamSendsPartials(t *testing.T) {
+func TestStreamSendsCards(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		feed := metrics.NewFeed(clock.System{}, 1, metrics.DefaultSpecs)
 		defer feed.Close()
@@ -66,11 +67,18 @@ func TestStreamSendsPartials(t *testing.T) {
 			if e.Name != "" {
 				t.Errorf("event %d: name %q, want none", i, e.Name)
 			}
-			if !strings.HasPrefix(e.Data, `<hx-partial hx-target="#card-`) {
-				t.Errorf("event %d: data %q, want an hx-partial aimed at a card", i, e.Data)
+			if !strings.HasPrefix(e.Data, `<article id="card-`) {
+				t.Errorf("event %d: data %q, want a card", i, e.Data)
 			}
-			if !strings.Contains(e.Data, `hx-swap="outerMorph"`) {
-				t.Errorf("event %d: data %q, want hx-swap=\"outerMorph\"", i, e.Data)
+			cards := strings.Count(e.Data, `<article `)
+			if n := strings.Count(e.Data, `<article id="card-`); n != cards {
+				t.Errorf("event %d: %d of %d cards have an id", i, n, cards)
+			}
+			if n := strings.Count(e.Data, ` hx-swap-oob="outerMorph"`); n != cards {
+				t.Errorf("event %d: %d of %d cards are swapped out of band by outerMorph", i, n, cards)
+			}
+			if strings.Contains(e.Data, "hx-partial") || strings.Contains(e.Data, "hx-target") {
+				t.Errorf("event %d: data %q, want no partial and no target", i, e.Data)
 			}
 		}
 	})
