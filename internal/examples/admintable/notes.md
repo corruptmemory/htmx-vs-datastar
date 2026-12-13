@@ -32,7 +32,7 @@ the choices the pattern needed.
   after each table the server sends a script, `history.pushState({}, "", "<url>")`, as a
   `datastar-patch-elements` event that appends `<script data-effect="el.remove()">` to the body.
   It is the event the SDK's `ExecuteScript` sends (`dssdk/handlers.go:94`); ds-raw sends the same
-  bytes through `internal/dsraw`'s `ExecuteScript` (`dsraw/handlers.go:108`).
+  bytes through `internal/dsraw`'s `ExecuteScript` (`dsraw/handlers.go:106`).
 - Back: `data-on:popstate__window` on `<main>` asks for `…/rows?back=1&` and the URL's query. The
   server reads the query from those parameters, not from the signals, patches the table and every
   signal of the query, `q` included, and pushes nothing.
@@ -60,7 +60,22 @@ the choices the pattern needed.
   `edit` signals. The order is not needed: a table answer removes `selected` and `edit` while
   their inputs are still bound, and with the removal first, Save and Cancel left the same rows and
   signals, with no console errors, in a build not kept.
-- A failed save answers 200 with the edit row and its messages; the patch is the answer.
+- A failed save answers 200 `text/html`: the edit row with its messages, which Datastar morphs
+  into the row with its id, as it does a `datastar-patch-elements` event
+  ([actions reference](https://data-star.dev/reference/actions), "Response Handling"; read from
+  source, `datastar.js:9`). It replaces a stream of one event. datastar-go v1.2.2 writes event
+  streams only, so ds-sdk writes this answer with templ's handler, as ds-raw does. The patch is
+  the answer, as in htmx, whose failed save answers 422.
+- Every other answer stays an event stream. A plain answer carries one kind of patch, elements
+  (`text/html`), signals (`application/json`) or a script (`text/javascript`), and each of these
+  carries two:
+  - `GET /rows`: the query's signals, the section in mode `replace`, and the push script; with
+    `back=1`, the signals and the section.
+  - `GET /users/{id}/edit`: the row's edit signals, then the edit row.
+  - `GET /users/{id}` and a save that succeeds: the display row, then the removal of its edit
+    signals.
+  - `DELETE /users/{id}`, `POST /bulk/{action}` and any request about a user that is gone: the
+    signals that clear the selection, then the section.
 - `requestCancellation` stays `'auto'`: a new `@get('…/rows')` cancels one still in flight.
 
 **htmx.** Settings that replace a default, each because the default fails the pattern:
@@ -136,27 +151,30 @@ Bytes per answer, gzip off / gzip on, as the wire panel counts them (response bo
 
 | step | ds-sdk | ds-raw | htmx |
 |---|---|---|---|
-| type "an" (`GET /rows`) | 10,804 / 1,653 | 10,801 / 1,650 | 9,445 / 1,412 |
-| sort by email | 10,816 / 1,667 | 10,813 / 1,664 | 9,522 / 1,429 |
-| page 2 | 10,869 / 1,652 | 10,866 / 1,646 | 9,699 / 1,424 |
-| Back | 10,629 / 1,560 | 10,627 / 1,558 | 10,651 / 1,891 |
-| Back | 10,628 / 1,554 | 10,626 / 1,552 | 10,574 / 1,877 |
+| type "an" (`GET /rows`) | 10,804 / 1,654 | 10,801 / 1,651 | 9,445 / 1,412 |
+| sort by email | 10,816 / 1,668 | 10,813 / 1,665 | 9,522 / 1,429 |
+| page 2 | 10,869 / 1,650 | 10,866 / 1,645 | 9,699 / 1,421 |
+| Back | 10,629 / 1,561 | 10,627 / 1,559 | 10,651 / 1,891 |
+| Back | 10,628 / 1,555 | 10,626 / 1,553 | 10,574 / 1,877 |
 | Edit | 765 / 413 | 763 / 411 | 624 / 310 |
-| Save, bad email | 729 / 368 | 728 / 367 | 702 / 345 |
-| Save, fixed | 561 / 386 | 559 / 383 | 396 / 248 |
-| Delete | 10,646 / 1,543 | 10,644 / 1,541 | 9,472 / 1,410 |
-| Deactivate | 10,654 / 1,550 | 10,652 / 1,548 | 9,480 / 1,420 |
-| Next | 10,854 / 1,646 | 10,851 / 1,643 | 9,589 / 1,416 |
-| 11 requests | 87,955 / 13,992 | 87,930 / 13,963 | 80,154 / 13,182 |
+| Save, bad email | 680 / 330 | 680 / 331 | 702 / 345 |
+| Save, fixed | 561 / 388 | 559 / 386 | 396 / 249 |
+| Delete | 10,646 / 1,546 | 10,644 / 1,545 | 9,472 / 1,411 |
+| Deactivate | 10,654 / 1,554 | 10,652 / 1,553 | 9,480 / 1,423 |
+| Next | 10,854 / 1,642 | 10,851 / 1,639 | 9,589 / 1,414 |
+| 11 requests | 87,906 / 13,961 | 87,882 / 13,938 | 80,154 / 13,182 |
 
-- Datastar answered every request with `text/event-stream`, all status 200: a filter, sort or page
-  with 3 events (the signals, the section, the push script); Back with 2 (the signals, the
-  section); Edit with 2 (the signals, the row); the bad save with 1; the good save with 2 (the row,
-  the removal of its signals); Delete and Deactivate with 2 (the signals, the section).
+- Datastar answered every request with status 200: the bad save with `text/html`, the edit row,
+  and every other with `text/event-stream`. A filter, sort or page sent 3 events (the signals,
+  the section, the push script); Back 2 (the signals, the section); Edit 2 (the signals, the
+  row); the good save 2 (the row, the removal of its signals); Delete and Deactivate 2 (the
+  signals, the section).
 - htmx answered with `text/html`: the section, the row, or on Back the whole page,
   `GET /?q=an&sort=email` and `GET /?q=an`; the bad save was 422.
-- The page load before the sequence: ds-sdk and ds-raw 11,821 B (1,892 B with gzip), htmx 10,489 B
-  (1,829 B).
+- The bad save's answer is the edit row in both libraries: 680 B in Datastar against 702 B in
+  htmx, whose inputs carry `name` and the `value` sent, where Datastar's carry `data-bind`.
+- The page load before the sequence: ds-sdk and ds-raw 11,821 B (1,893 B with gzip), htmx 10,489 B
+  (1,833 B).
 
 Where a table answer's bytes go, page 1 of all 500 users in ds-raw and htmx: Datastar's stream was
 10,803 B against htmx's 9,362 B. Of the 1,441 B between them, 960 B is the rows (451 B a row
@@ -164,7 +182,7 @@ against 403 B), 126 B the rest of the section, and 355 B the event framing, the 
 `"selected":null`), the line `mode replace` and the push script. In a Datastar row, each `@get('…')` costs 8 B more for the two `'`, which templ writes as
 `&#39;`, and the confirm costs `&#34;` twice and `&amp;&amp;`; the paths name the column, and
 `ds-raw` is 2 characters longer than `htmx`, 48 times in Datastar's table. With gzip on, Datastar's
-table answers were 9% to 17% larger than htmx's (1,550 B against 1,420 B for Deactivate, 1,653 B
+table answers were 9% to 17% larger than htmx's (1,554 B against 1,423 B for Deactivate, 1,654 B
 against 1,412 B for the filter), and htmx's Back, a whole page, was the largest answer, 1,891 B.
 
 ### Lighter markup, measured: one adopted, the others not
@@ -189,8 +207,9 @@ against 1,412 B for the filter), and htmx's Back, a whole page, was the largest 
 - **Datastar, not adopted: the removal of the selection in an event of its own.** With
   `{"selected":null}` sent alone before the section and the query's signals after it, each table
   answer was 4 events. In ds-sdk the sequence came to 88,339 B, 14,619 B with gzip, against
-  87,955 B and 13,992 B with the removal in the query's signals: about 100 B more with gzip on each
-  table answer, for an event that opens the stream.
+  87,955 B and 13,992 B with the removal in the query's signals, on the same build, before the
+  failed save answered with HTML: about 100 B more with gzip on each table answer, for an event
+  that opens the stream.
 - **Datastar, measured and not adopted: one array for the selection.** Datastar's bulk-update
   example binds every row's checkbox to one array, `selections`. With each checkbox's `value` set
   to the user's id, as the `data-bind` reference shows for checkboxes bound to an array
@@ -202,7 +221,8 @@ against 1,412 B for the filter), and htmx's Back, a whole page, was the largest 
   requests in the sequence against 5,654. The answers grew by 140 B a table (about 5 B with gzip),
   since `data-bind:selections value="…"` is longer than `data-bind="selected.u…"`: 89,082 B and
   14,035 B with gzip for the sequence in ds-sdk against 87,955 B and 13,994 B, and 89,057 B and
-  14,012 B in ds-raw against 87,930 B and 13,966 B. It lost ticks with two rows open for editing.
+  14,012 B in ds-raw against 87,930 B and 13,966 B, on the same build, before the failed save
+  answered with HTML. It lost ticks with two rows open for editing.
   Datastar 1.0.5 gives each checkbox its index in the array when it binds, by counting the bound
   checkboxes before it in the document (read from source, the `bind` plugin in
   `internal/web/assets/static/vendor/datastar/datastar.js`), and an edit row has none. With rows 2
@@ -210,6 +230,15 @@ against 1,412 B for the filter), and htmx's Back, a whole page, was the largest 
   unticked row 3, and Deactivate after ticking both answered "Deactivated 1 user." Keys by user id
   keep the boxes apart, at the request cost above. The example's own form, a boolean per position,
   leaves the server to map positions to the rows it sent; not built.
+- **Datastar, measured and not adopted: an event stream for the failed save,** the way both
+  columns answered before: one `datastar-patch-elements` event holding the edit row. In the
+  sequence it was 729 B in ds-sdk and 728 B in ds-raw (368 B and 367 B with gzip) against 680 B
+  (330 B and 331 B) as HTML. Either way the row kept its element (a property set on it before the
+  save was still on it), focus stayed on Save, and the message showed beside Email, marked
+  invalid; the event's framing, 49 B in ds-sdk and 48 B in ds-raw, was all of the difference.
+  Not adopted: an answer of one body needs no stream, and Datastar's docs list `text/html` among
+  the answers an action handles (Configuration). The other answers each carry two kinds of patch
+  and stay streams.
 
 ### Typing while a request is in flight
 
@@ -261,10 +290,11 @@ without counting.
 
 - **ds-sdk:** 416 lines (`ds/views.templ` 245, `dssdk/handlers.go` 171), nothing shared in the
   repository.
-- **ds-raw:** 447 lines (`ds/views.templ` 245, `dsraw/handlers.go` 202) + 196 shared
+- **ds-raw:** 445 lines (`ds/views.templ` 245, `dsraw/handlers.go` 200) + 196 shared
   (`internal/dsraw` 85, `internal/sse` 111). It uses every function of `internal/dsraw`. Its
-  handler is 31 lines longer than ds-sdk's: it renders each element to a string before sending
-  it, and answers 500 when a stream cannot start.
+  handler is 29 lines longer than ds-sdk's: it renders each element to a string before sending
+  it, and answers 500 when a stream cannot start. The failed save is the same code in both
+  columns.
 - **htmx:** 350 lines (`hx/handlers.go` 130, `hx/views.templ` 220).
 - Datastar's views hold what the server does with the signals: their type, the selected IDs, and
   the signals to patch after a table, an edit and a save. htmx gets the same from form fields.
@@ -275,8 +305,9 @@ without counting.
   (read from source, datastar-go v1.2.2 `datastar/execute-script.go:298-305`), and no function that
   pushes. Replacing the entry would leave Back nothing to return to, so both Datastar columns push
   with a script of their own, sent through `ExecuteScript` in ds-sdk and through the same event in
-  ds-raw. `TestSDKAndRawEmitSameEvents` runs every route that streams in both columns and finds
-  the same events.
+  ds-raw. `TestSDKAndRawEmitSameEvents` runs every route in both columns and finds the same
+  status and Content-Type for every answer, the same body for the failed save's HTML, and the
+  same events for every stream.
 - A stream that cannot start panics inside the SDK and answers 500 in ds-raw, as in the dashboard
   and longjob examples; see the previous section for when that happens here.
 

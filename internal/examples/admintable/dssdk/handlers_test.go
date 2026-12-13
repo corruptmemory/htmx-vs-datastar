@@ -263,12 +263,13 @@ func TestEditSaveCancel(t *testing.T) {
 
 		// User 7's row is open for editing too; its signals are its own.
 		other := `"u7":{"name":"Other Name","email":"other@example.com","role":"admin"}`
-		events = stream(t, h, "PUT", "/users/5", `{"edit":{"u5":{"name":"","email":"x","role":"viewer"},`+other+`}}`)
-		if len(events) != 1 {
-			t.Fatalf("bad save: got %d events, want 1: %+v", len(events), events)
+		// A failed save answers the edit row as HTML, which Datastar morphs
+		// into the row with its id.
+		row = html.UnescapeString(htmlAnswer(t, serve(h, request(t.Context(), "PUT", "/users/5", `{"edit":{"u5":{"name":"","email":"x","role":"viewer"},`+other+`}}`))))
+		if !strings.HasPrefix(row, `<tr id="user-5"`) {
+			t.Errorf("bad save: %.80q, want the edit row", row)
 		}
-		row = html.UnescapeString(events[0].Data)
-		for _, s := range []string{`elements <tr id="user-5"`, "Enter a name.", "Enter an email address like name@example.com.", `data-bind="edit.u5.name"`} {
+		for _, s := range []string{"Enter a name.", "Enter an email address like name@example.com.", `data-bind="edit.u5.name"`} {
 			if !strings.Contains(row, s) {
 				t.Errorf("bad save: row lacks %s", s)
 			}
@@ -509,6 +510,19 @@ func mergePatch(dst, patch map[string]any) {
 			dst[k] = v
 		}
 	}
+}
+
+// htmlAnswer returns the body of rec, failing t unless it is a 200
+// text/html answer, which Datastar patches as elements, each by its id.
+func htmlAnswer(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	if rec.Code != http.StatusOK {
+		t.Errorf("status %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("Content-Type %q, want text/html", ct)
+	}
+	return rec.Body.String()
 }
 
 // stream serves a request in the test's session from h and returns the

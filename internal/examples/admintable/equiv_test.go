@@ -31,9 +31,9 @@ func q(path, signals string) string {
 	return path + sep + "datastar=" + url.QueryEscape(signals)
 }
 
-// steps covers every route that streams: a filter, Back, an edit that
-// fails and then saves, a cancel, a delete, a bulk action and a request
-// for a user already gone.
+// steps covers every route: a filter, Back, an edit that fails and then
+// saves, a cancel, a delete, a bulk action and a request for a user
+// already gone.
 var steps = []step{
 	{"rows", "GET", q("/rows", `{"q":"ada","role":"","sort":"email","desc":true,"page":1,"selected":{"u3":true}}`), ""},
 	{"back", "GET", q("/rows?back=1&q=ada&page=2", `{"q":"ada","page":1,"selected":{}}`), ""},
@@ -46,11 +46,18 @@ var steps = []step{
 	{"gone", "GET", "/users/5/edit", ""},
 }
 
-// served is what one column's handler sent: the page, then the body of
+// served is what one column's handler sent: the page, then the answer to
 // each step.
 type served struct {
 	page  string
-	steps [][]byte
+	steps []answer
+}
+
+// answer is the status, Content-Type and body of one response.
+type answer struct {
+	status      int
+	contentType string
+	body        []byte
 }
 
 // serve runs the steps in one session against a handler newHandler builds
@@ -75,12 +82,16 @@ func serve(t *testing.T, seed uint64, newHandler func(*users.Store) http.Handler
 			if rec.Code != http.StatusOK {
 				t.Errorf("%s: %s %s = %d %q", s.name, s.method, s.path, rec.Code, rec.Body.String())
 			}
-			out.steps = append(out.steps, rec.Body.Bytes())
+			out.steps = append(out.steps, answer{rec.Code, rec.Header().Get("Content-Type"), rec.Body.Bytes()})
 		}
 	})
 	return out
 }
 
+// TestSDKAndRawEmitSameEvents runs the steps against both Datastar
+// columns: every answer must have the same status and Content-Type, a
+// stream the same events and any other answer the same body, once the
+// column's name is set aside.
 func TestSDKAndRawEmitSameEvents(t *testing.T) {
 	const seed = 7
 	sdk := serve(t, seed, func(s *users.Store) http.Handler { return dssdk.New("/x/admintable/ds-sdk", s) })
@@ -90,8 +101,19 @@ func TestSDKAndRawEmitSameEvents(t *testing.T) {
 		t.Errorf("pages differ beyond the column name:\nds-sdk %s\nds-raw %s", sdk.page, raw.page)
 	}
 	for i, s := range steps {
-		se := ssetest.Parse(t, sdk.steps[i])
-		re := ssetest.Parse(t, raw.steps[i])
+		sa, ra := sdk.steps[i], raw.steps[i]
+		if sa.status != ra.status || sa.contentType != ra.contentType {
+			t.Errorf("%s: ds-sdk %d %q, ds-raw %d %q", s.name, sa.status, sa.contentType, ra.status, ra.contentType)
+			continue
+		}
+		if !strings.HasPrefix(sa.contentType, "text/event-stream") {
+			if got := strings.ReplaceAll(string(ra.body), "ds-raw", "ds-sdk"); got != string(sa.body) {
+				t.Errorf("%s: bodies differ beyond the column name:\nds-sdk %s\nds-raw %s", s.name, sa.body, ra.body)
+			}
+			continue
+		}
+		se := ssetest.Parse(t, sa.body)
+		re := ssetest.Parse(t, ra.body)
 		if len(se) == 0 {
 			t.Errorf("%s: ds-sdk sent no events", s.name)
 		}
@@ -102,11 +124,14 @@ func TestSDKAndRawEmitSameEvents(t *testing.T) {
 			t.Errorf("%s: events differ beyond the column name:\nds-sdk %+v\nds-raw %+v", s.name, se, re)
 		}
 	}
-	// The filter pushes its URL; Back does not.
-	if rows := ssetest.Parse(t, sdk.steps[0]); len(rows) != 3 || !strings.Contains(rows[2].Data, `history.pushState({}, "", "/x/admintable/ds-sdk/?desc=1&q=ada&sort=email")`) {
+	// A failed save answers HTML; the filter pushes its URL; Back does not.
+	if ct := sdk.steps[3].contentType; !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("put bad answered %q, want text/html", ct)
+	}
+	if rows := ssetest.Parse(t, sdk.steps[0].body); len(rows) != 3 || !strings.Contains(rows[2].Data, `history.pushState({}, "", "/x/admintable/ds-sdk/?desc=1&q=ada&sort=email")`) {
 		t.Errorf("rows sent %+v, want a pushState of the canonical URL last", rows)
 	}
-	if back := ssetest.Parse(t, sdk.steps[1]); len(back) != 2 || !strings.Contains(back[0].Data, `"page":2,"q":"ada"`) {
+	if back := ssetest.Parse(t, sdk.steps[1].body); len(back) != 2 || !strings.Contains(back[0].Data, `"page":2,"q":"ada"`) {
 		t.Errorf("back sent %+v, want the table and the address's query, q included, as signals", back)
 	}
 }

@@ -30,8 +30,8 @@ import (
 //   - GET /users/{id} patches the user's display row and removes its edit
 //     signals.
 //   - PUT /users/{id} saves the user's edit signals, patches the display
-//     row and removes them, or, when they are invalid, patches the edit row
-//     with the messages.
+//     row and removes them, or, when they are invalid, answers text/html,
+//     the edit row with the messages, which Datastar patches by its id.
 //   - DELETE /users/{id} deletes the user and patches the table with a
 //     message.
 //   - POST /bulk/activate and POST /bulk/deactivate set the selected users
@@ -138,7 +138,9 @@ func New(base string, store *users.Store) http.Handler {
 				fail(w, r, sig, err)
 				return
 			}
-			datastar.NewSSE(w, r).PatchElementTempl(ds.EditRow(base, u, ve))
+			// One text/html body, not a stream: Datastar morphs it into the
+			// row with its id.
+			templ.Handler(ds.EditRow(base, u, ve)).ServeHTTP(w, r)
 			return
 		}
 		if err != nil {
