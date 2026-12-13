@@ -1,0 +1,10 @@
+# Build output and air's scratch directory
+bin/
+tmp/
+
+# Local config; `app gen-config` writes a documented one
+config.toml
+
+# Per-user agent settings and worktrees
+.claude/settings.local.json
+.claude/worktrees/

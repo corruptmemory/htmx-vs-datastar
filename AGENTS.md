@@ -1,0 +1,48 @@
+# Instructions for AI assistants
+
+Read [README.md](README.md) first, then the design:
+[docs/superpowers/specs/2026-12-12-htmx-vs-datastar-lab-design.md](docs/superpowers/specs/2026-12-12-htmx-vs-datastar-lab-design.md).
+The design is the source of truth; check it before deciding an architectural question.
+
+## This repository is public
+
+- All data is synthetic, generated from a seed. Never bring code, names, data, screenshots or
+  details from any employer, client or other project into this repository, in code, comments,
+  docs or commit messages.
+- Describe a pattern by what it does ("a dashboard whose cards update from a stream"), never by
+  where it was seen.
+
+## Fair comparison
+
+- Each implementation is idiomatic for its library: follow the library's own docs and examples,
+  prefer official patterns and official extensions, and do not handicap either side.
+- When an implementation needs a workaround, keep it visible and record it in the example's
+  `notes.md`.
+- In examples 1–7, build the Datastar implementation first; it leads, htmx follows.
+- Datastar: the free core only, v1.0.5. No Pro attributes, actions or tools. Docs:
+  https://data-star.dev/.
+- htmx: 4.0.2. Its docs are at https://four.htmx.org/; htmx.org still documents 2.x, so do not
+  take attribute names or behaviour from there.
+- `ds-raw` handlers use the standard library and the shared `internal/sse` and `internal/dsraw`
+  helpers only; they never import datastar-go. `ds-sdk` handlers use datastar-go. Both serve the
+  same `ds` views.
+- The libraries' own official examples and TodoMVC's spec and CSS may be adapted: name the source in
+  the example's `notes.md` and list it with its license in `THIRD_PARTY_NOTICES.md`.
+- Lab plumbing (inspector hooks, pane identity, latency) stays out of the example packages. The
+  source the lab shows must be what a developer would write for that pattern.
+
+## Building and testing
+
+- Go conventions as in the `go-conventions` skill; the project starts from `go-web-scaffold`.
+- Use `./build.sh` for every build, test and code generation. Never run `go build`, `go test`,
+  `go generate` or `templ generate` directly.
+- `go.mod` pins `toolchain go1.27.5`; do not lower it.
+- Frontend libraries are vendored by `./build.sh --refresh-*` flags from pinned version constants.
+  No npm, no node, no CDN at run time.
+- Nothing calls an outside service at run time. The clock reaches domain code through an interface.
+- Tests are table-driven; timed and concurrent code is tested in `testing/synctest` bubbles.
+
+## Writing
+
+- Doc comments on every package and exported declaration: documentation, not history.
+- Markdown tables minimal: `| a | b |`, one space each side, no padding.
