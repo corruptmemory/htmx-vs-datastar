@@ -9,7 +9,7 @@ HTMX_VERSION="4.0.2"
 HTMX_BASE="https://cdn.jsdelivr.net/npm/htmx.org@${HTMX_VERSION}"
 HTMX_DIR="$VENDOR_DIR/htmx"
 # Extensions to vendor: each name is dist/ext/<name>.min.js upstream.
-HTMX_EXTS=(hx-sse)
+HTMX_EXTS=(hx-sse hx-live)
 DATASTAR_VERSION="1.0.5"
 DATASTAR_BASE="https://cdn.jsdelivr.net/gh/starfederation/datastar@v${DATASTAR_VERSION}"
 DATASTAR_DIR="$VENDOR_DIR/datastar"

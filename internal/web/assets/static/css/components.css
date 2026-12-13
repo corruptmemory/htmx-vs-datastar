@@ -244,3 +244,54 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.chart-page {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-2);
+}
+
+.chart-toggles,
+.chart-range {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+}
+
+.chart-toggles fieldset {
+  display: flex;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-1);
+}
+
+.chart-box {
+  position: relative;
+  height: 11rem;
+}
+
+/* Each channel's checkbox takes its line's color in sales-chart.js. */
+.chart-web input {
+  accent-color: #2563eb;
+}
+
+.chart-store input {
+  accent-color: #16a34a;
+}
+
+.chart-phone input {
+  accent-color: #d97706;
+}
+
+.chart-partner input {
+  accent-color: #9333ea;
+}
+
+.chart-page #range-error {
+  min-height: 1.5em;
+  color: var(--color-brand);
+}

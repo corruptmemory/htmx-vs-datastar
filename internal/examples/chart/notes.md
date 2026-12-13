@@ -1,0 +1,235 @@
+A line chart of made-up daily sales for four channels, Web, Store, Phone and Partner, drawn with
+Chart.js over a range of days, the last 60 at first. Two toggles change the view and never touch the
+server: the measure, units or dollars, and which channels are drawn. The page already holds both
+measures of every channel. A new date range does ask the server, which answers with the figures of
+that range, or, for a range it cannot show, with a message, while the chart keeps what it had. Each
+column draws from a book of its own, 180 days made from the seed, which never changes, so Reset has
+nothing to undo. Datastar keeps the toggles, the range and the figures in signals; its canvas
+redraws in a `data-effect` whenever a signal the drawing read changes, and a new range patches the
+figures' signal. htmx keeps the toggles and the range in form controls and the figures in a
+`<script type="application/json">`; its canvas redraws in an `hx-live` expression, which htmx's
+`hx-live` extension runs again after any input, change or swap in the page, and a new range swaps
+the script.
+
+Both columns draw with one shared script, `internal/web/assets/static/examples/chart/sales-chart.js`.
+Its `SalesChart.draw(canvas, series, measure, visible)` makes the chart on the first call and
+replaces the chart's data on each later one.
+
+## Configuration
+
+**Both columns.** The date inputs carry no `min` or `max`, so every range goes to the server, which
+checks it. A date that is not YYYY-MM-DD, a start after the end, or a day outside the book comes
+back as a message in `<p id="range-error" role="alert">`, and the chart keeps its figures; a good
+range empties the line. Chart.js and `sales-chart.js` load as deferred scripts before the library's
+own script tag.
+
+**`sales-chart.js` gives Chart.js copies of the arrays.** Chart.js marks each data array it draws with
+a `_chartjs` property and wraps the array's mutating methods. Handed Datastar's signals directly, the
+chart drew once, and the effect's second run, during the page load, failed with `TypeError: r[o] is
+not a function`, thrown in Datastar's signal proxy under Chart.js's `LineController._destroy`. A
+Datastar signal object answers a read of a key it lacks by creating a signal for that key (read from
+source, the proxy's `get` in the vendored `datastar.js`). Chart.js's check for `_chartjs` created
+one, Chart.js then defined `_chartjs` as a plain object on the proxy's target in its place, and the
+next read called that object. `draw` now passes `[...series.days]` and `[...c[measure]]`, so Chart.js
+never holds the caller's arrays. The change is in the shared script and both columns carry it; htmx
+parses fresh arrays from the JSON on every draw and would not need it. With it the console stayed
+clean and `#lab-signals` held no key beyond the figures'.
+
+**Datastar.** No setting replaces a default.
+
+- Signals: `measure` (`"units"` or `"dollars"`), `show` (`web`, `store`, `phone` and `partner`, all
+  `true`), `from` and `to` (YYYY-MM-DD), and `_series`, the figures. `<main>` declares them in
+  `data-signals`, from `ds/signals.go`.
+- The canvas: `data-effect="SalesChart.draw(el, $_series, $measure, $show)"`. The effect reads
+  `_series`, `measure` and, inside `draw`, each key of `show`, so it runs again when one of those
+  changes and not when `from` or `to` does.
+- The measure radios carry `data-bind:measure`; Datastar names a radio without a name after its
+  signal. Each channel checkbox carries `data-bind="show.<channel>"`. Neither sends a request.
+- The range form: `data-on:submit="@get('…/series')"`, with `data-bind:from` and `data-bind:to` on the
+  date inputs. Datastar prevents the form's own submit.
+- `_series` starts with an underscore, so `@get` leaves it out: requests carry "all existing signals,
+  except those beginning with an underscore"
+  ([actions](https://data-star.dev/reference/actions)). The figures travel only from the server;
+  `measure` and `show` travel with each request, and the server ignores them (Lighter alternatives).
+- `GET /series` answers a good range with a `datastar-patch-signals` event of `{"_series": …}`, then
+  a patch of an empty `#range-error`; a range error with one patch of `#range-error` and no signals.
+  Both are status 200.
+- `requestCancellation` stays `'auto'`: a new `@get` from the form cancels one still in flight.
+
+**htmx.** One extension and two settings that replace defaults.
+
+- The `hx-live` extension, vendored from htmx 4.0.2 (`HTMX_EXTS` in `build.sh`,
+  `./build.sh --refresh-htmx`). The canvas carries
+  `hx-live="SalesChart.draw(this, JSON.parse(q('#series').textContent), q('[name=measure]:checked').value, Object.fromEntries(q('[name=show]').map(c => [c.value, c.checked])))"`.
+  The extension's docs describe a bare `hx-live` attribute as "an escape hatch … for multi-step logic
+  and side effects" ([hx-live](https://four.htmx.org/extensions/hx-live)), and drawing a chart is a
+  side effect. hx-live runs every expression again after any change to the DOM, any `input` event
+  (debounced 100 ms) or `change` event from a control, and the end of each swap (read from source,
+  `dist/ext/hx-live.js:25-33`, `:836`), so the expression lists nothing it depends on.
+- The figures: `<script id="series" type="application/json">`, written by templ's
+  `templ.JSONScript`.
+- The range form: `hx-get="…/series" hx-target="#series" hx-swap="outerHTML"`. A GET from a form
+  sends the form's own fields, `from` and `to`; the toggles sit outside it and are not sent. A good
+  range answers 200 with the new script and `<p id="range-error" role="alert" hx-swap-oob="true">`,
+  which empties the line out of band.
+- `hx-status:422="target:#range-error swap:outerHTML"` on the form. htmx 4.0.2 swaps every response
+  except 204 and 304 (`config.noSwap`, `dist/htmx.js:203`), error statuses included, into the
+  element's own target, so without this attribute a 422 would replace `#series` with the error line.
+  `hx-status:422` points the 422 at `#range-error` (`dist/htmx.js:2272-2290`).
+- `hx-sync="this:replace"` on the form, in place of the default, `queue first`
+  (`dist/htmx.js:690`). At 500 ms of latency, with three ranges applied 150 ms apart, the default
+  sent the first, queued the second and dropped the third (`:110-113`). It then discarded the
+  second's answer: htmx resolves a request's target when the request is made (`:418`) and does not
+  swap into a target that has left the page (`:613`), and the first answer had replaced that
+  `#series`. The chart ended on the first range while the inputs showed the third. With `replace`
+  the first two were aborted, the server logging each with status 000 after about 150 ms, inside the
+  lab's latency wait, and the chart and the inputs ended on the third, as in both Datastar columns.
+
+No code was copied from either library's examples; the patterns followed are named above.
+
+## Findings
+
+Observed in the lab in headless Brave over HTTP/2, at 0 ms of latency unless stated. Statements read
+from source rather than seen say so and cite the file and line, in htmx 4.0.2's `dist/` files. KB
+means 1,024 B.
+
+### The sequence
+
+In each pane: switch to Dollars and hide Phone; apply 2026-11-01 to 2026-11-30; then apply
+2026-11-30 to 2026-11-01. In all three panes, with gzip on and off:
+
+- the toggles redrew the chart, Web's first point going from 126 units to 5,027 dollars and Phone's
+  line hidden, and the wire panel showed no request;
+- the 30-day range drew 2026-11-01 to 2026-11-30, still in dollars and without Phone (Web's first
+  point 6,935), with one request and an empty error line;
+- the reversed range showed "The start date is after the end date." with one request, and the chart
+  kept its 30 days, in dollars, without Phone;
+- an emptied start date, applied, showed "Enter dates as YYYY-MM-DD." and kept the chart.
+
+The console stayed empty in both Datastar panes. In the htmx pane each range error logged the
+browser's own "Failed to load resource: the server responded with a status of 422", and nothing
+else.
+
+### Where the state lived
+
+- **Server, every column:** the book. The state panel showed its 180 days, first and last day,
+  channels and totals, the same in all three, and never changed.
+- **Browser, ds-sdk and ds-raw:** the signals. After the toggles the client panel showed
+  `"measure": "dollars"`, `"show": {"partner": true, "phone": false, "store": true, "web": true}`,
+  `from`, `to`, and `_series` holding every figure of the range, both measures of all four channels.
+  Each `@get` carried `measure`, `show`, `from` and `to`: 210 characters of query.
+- **Browser, htmx:** the form controls and the `#series` script. The client panel showed `from`,
+  `to`, `measure = dollars`, `show = web`, `show = store` and `show = partner`: an unticked box sends
+  nothing, so a hidden channel is a missing `show`. The figures sit in the script element, which the
+  client panel does not list. Each GET carried `from` and `to`: 29 characters of query.
+
+### Requests and bytes for the sequence
+
+Bytes per answer, gzip off / gzip on, as the wire panel counts them (response bodies):
+
+| step | ds-sdk | ds-raw | htmx |
+|---|---|---|---|
+| page (`GET /`) | 5,629 / 2,090 | 5,629 / 2,090 | 5,084 / 2,116 |
+| Dollars, hide Phone | no request | no request | no request |
+| 30-day range | 1,700 / 808 | 1,698 / 806 | 1,665 / 755 |
+| reversed range | 123 / 158 | 122 / 157 | 74 / 99 |
+| 3 requests | 7,452 / 3,056 | 7,449 / 3,053 | 6,823 / 2,970 |
+
+- Datastar answered `/series` with `text/event-stream`, status 200: a good range with 2 events (the
+  signals, 1,575 B of data, and the empty line), a range error with 1.
+- htmx answered with `text/html`: the script and the out-of-band line with 200, the error line
+  alone with 422.
+- ds-sdk's streams are 1 B an event longer than ds-raw's: the SDK ends each event with one more
+  newline (seen with curl).
+
+### The first page
+
+Both columns embed the default range's figures, 60 days, in the first page.
+
+- Datastar holds them in `data-signals`: 3,779 B, the signals' 3,059 B of JSON with each of its 180
+  quotes written `&#34;` by templ, 720 B more.
+- htmx holds them in the `#series` script: 2,984 B, whose 2,931 B of JSON needs no escaping inside a
+  script element.
+- Around them, htmx's page carries more: its canvas tag is 204 B against Datastar's 117 B, its
+  controls carry names and values, and its date inputs their values.
+- With gzip the escaping costs nothing that shows: 2,090 B for Datastar against 2,116 B for htmx.
+- Static files, which the wire panel does not count: Chart.js 222,343 B and `sales-chart.js` in both;
+  `datastar.js` 35,673 B; `htmx.min.js` 37,477 B and `hx-live.min.js` 14,932 B.
+
+### Redraws per action
+
+Counted by wrapping `SalesChart.draw` in each pane, after each action settled:
+
+| action | ds-sdk, ds-raw | htmx |
+|---|---|---|
+| hide a channel | 1 | 2 |
+| change a date input | 0 | 2 |
+| set both dates and apply a good range | 1 | 4 |
+| empty the start date and apply | 0 | 4 |
+| 3 s idle | 0 | 0 |
+
+Datastar runs the effect only when a signal the drawing read changes. hx-live runs the expression
+after each `input` event and again after each `change`, and after the swap. Chart.js's own changes to
+the canvas did not set hx-live off again: no redraw while idle. hx-live logs a warning when its
+expressions take more than 16 ms (`dist/ext/hx-live.js:58-61`); none appeared.
+
+### Lighter alternatives, measured and not adopted
+
+- **htmx, plain JavaScript listeners in place of `hx-live`.** An inline script after the chart
+  defined `redraw()`, holding the same call, and ran it on `DOMContentLoaded`, on `change` from the
+  toggles' container and on `htmx:after:swap`; the canvas took `id="chart"`, and the page loaded no
+  extension. The sequence gave the same results. The page was 5,365 B, 2,234 B with gzip, against
+  5,061 B and 2,102 B for the `hx-live` page on the same build, before `hx-sync` was added: 304 B
+  more, 132 B with gzip, and no 14,932 B extension to fetch. It redrew once a toggle, never for a
+  date edit, and once for each range answer, good or bad. Not adopted: `hx-live` works, and reads as
+  idiomatic: one attribute holding the same call as Datastar's `data-effect`, and the official
+  extension for what neither HTML nor CSS can do, by its docs' mental model. The listeners name the events that redraw, so a new control that changes the view needs
+  a listener of its own; the `hx-live` expression names none.
+- **Datastar, `filterSignals` on `@get`.** With
+  `@get('…/series', {filterSignals: {include: /^(from|to)$/}})` the request left out `measure` and
+  `show`: 74 characters of query (`datastar={"from":"2026-11-01","to":"2026-11-30"}`, encoded) against
+  210. The page grew by 43 B, 36 B with gzip, and the answers were the same bytes. Not adopted: the
+  docs write `@get` plainly and send the toggles by default, and the brief names the signals
+  `measure` and `show`; naming them `_measure` and `_show` would keep them out the same way, without
+  the option. That was not built.
+- **Datastar's escaped signals.** The 720 B of `&#34;` come from writing JSON in an HTML attribute,
+  not from Datastar's protocol, and gzip takes them back. Not chased.
+
+### Line counts
+
+From the source panel. Every column also uses `internal/domain/sales`, which the panel names without
+counting.
+
+- **ds-sdk:** 115 lines (`ds/signals.go` 32, `ds/views.templ` 36, `dssdk/handlers.go` 47) + 29 shared
+  (`sales-chart.js`).
+- **ds-raw:** 127 lines (`ds/signals.go` 32, `ds/views.templ` 36, `dsraw/handlers.go` 59) + 225
+  shared (`internal/dsraw` 85, `internal/sse` 111, `sales-chart.js` 29). It uses `ReadSignals`,
+  `NewStream`, `PatchSignals`, `PatchElements` and `RenderString` of `internal/dsraw`.
+- **htmx:** 98 lines (`hx/handlers.go` 38, `hx/views.templ` 60) + 29 shared (`sales-chart.js`).
+- `ds/signals.go` is Datastar's signal model, the page's signals and the patch of the figures; htmx
+  gets the same from form fields and a script element.
+
+### The SDK against the standard library
+
+- `TestSDKAndRawEmitSameEvents` runs a good range and each kind of range error in both columns and
+  finds the same events; the pages differ only in the column's name.
+- ds-raw's handler is 12 lines longer: it renders the element to a string before sending it, and
+  answers 500 when a stream cannot start, where the SDK's `datastar.NewSSE` panics
+  (`TestStreamSetupFailure` in each column).
+- Both read the signals from the GET's `datastar` parameter and answer a malformed one with 400.
+
+### What was awkward
+
+- **Chart.js and Datastar's signals.** The error came from inside Datastar's bundle, under Chart.js's
+  stack, on the effect's second run, and finding its cause took reading both libraries. The fix is
+  two copies in the shared script (Configuration).
+- **htmx's default `hx-sync` lost ranges.** Applied quickly at 500 ms of latency, the chart stopped at
+  the first of three ranges while the inputs showed the last; `hx-sync="this:replace"` fixes it
+  (Configuration). Datastar's default cancellation needed nothing.
+- **Every Datastar request carries the toggles,** 210 characters of query against htmx's 29, though
+  the server reads only the dates.
+- **hx-live redraws more than the change needs:** 2 to 4 times an action against Datastar's 0 or 1,
+  each time parsing the figures again. At 60 days no slow-expression warning appeared.
+- **A range error answers 422 in htmx,** which the browser logs in the console; Datastar answers 200.
+- Workarounds kept: the array copies in `sales-chart.js`, which both columns carry, and htmx's
+  `hx-sync="this:replace"`.

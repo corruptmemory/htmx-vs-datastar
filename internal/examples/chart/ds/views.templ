@@ -1,0 +1,46 @@
+package ds
+
+import (
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/sales"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the chart page, starting from signals, the JSON of [Signals].
+// The canvas redraws whenever a signal it reads changes: the measure and
+// channel toggles change signals in the browser alone, and the range form
+// asks base + "/series" for new figures.
+templ Page(base string, signals string) {
+	@lab.DatastarPage("Chart with view toggles", "/static/vendor/chartjs/chart.umd.min.js", "/static/examples/chart/sales-chart.js") {
+		<main class="chart-page" data-signals={ signals }>
+			<div class="chart-toggles">
+				<fieldset>
+					<legend>Measure</legend>
+					<label><input type="radio" value="units" data-bind:measure/> Units</label>
+					<label><input type="radio" value="dollars" data-bind:measure/> Dollars</label>
+				</fieldset>
+				<fieldset>
+					<legend>Channels</legend>
+					for _, c := range sales.Channels {
+						<label class={ "chart-" + Key(c) }><input type="checkbox" data-bind={ "show." + Key(c) }/> { c }</label>
+					}
+				</fieldset>
+			</div>
+			<form class="chart-range" data-on:submit={ "@get('" + base + "/series')" }>
+				<label>From <input type="date" data-bind:from/></label>
+				<label>To <input type="date" data-bind:to/></label>
+				<button class="button">Apply</button>
+			</form>
+			@RangeError("")
+			<div class="chart-box">
+				<canvas role="img" aria-label="Daily sales by channel" data-effect="SalesChart.draw(el, $_series, $measure, $show)"></canvas>
+			</div>
+		</main>
+	}
+}
+
+// RangeError is the line that shows msg, why the range asked for has no
+// figures, or nothing when msg is empty. Its id is "range-error", which a
+// patch matches it by.
+templ RangeError(msg string) {
+	<p id="range-error" role="alert">{ msg }</p>
+}
