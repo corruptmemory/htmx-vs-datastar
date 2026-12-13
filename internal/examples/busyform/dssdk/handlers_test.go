@@ -51,7 +51,7 @@ func TestBusyMarkup(t *testing.T) {
 			`<input id="seats" inputmode="numeric" required data-bind:seats>`,
 			`<button class="button" data-attr:disabled="$_saving" data-text="$_saving ? 'Saving…' : 'Save'">Save</button>`,
 			`<p id="name-error" class="busy-error"></p>`,
-			`<p id="form-msg" role="status"></p>`,
+			`</button></form><p id="form-msg" role="status"></p><h2>`,
 			`<ul id="saved" class="busy-saved"><li>Mara Quill (mara@example.com), team, 12 seats</li></ul>`,
 		} {
 			if !strings.Contains(body, s) {
@@ -114,8 +114,8 @@ func TestSaveInvalid(t *testing.T) {
 				if took := time.Since(start); took < time.Second {
 					t.Errorf("answered after %v, want the save's delay of 1 s or more", took)
 				}
-				if len(events) != 1 || events[0].Name != "datastar-patch-elements" {
-					t.Fatalf("got %+v, want one patch of the form", events)
+				if len(events) != 2 || events[0].Name != "datastar-patch-elements" {
+					t.Fatalf("got %+v, want a patch of the form, then of the status line", events)
 				}
 				form := elements(t, events[0].Data)
 				if !strings.HasPrefix(events[0].Data, "mode replace\n") || !strings.HasPrefix(form, `<form id="customer-form"`) {
@@ -137,6 +137,14 @@ func TestSaveInvalid(t *testing.T) {
 				if n := strings.Count(form, focus); n != 1 {
 					t.Errorf("%s appears %d times, want once", focus, n)
 				}
+				if strings.Contains(form, "form-msg") {
+					t.Error("form holds #form-msg")
+				}
+				// The status line is morphed, so it stays the same element,
+				// and emptied, so no earlier message sits above the errors.
+				if e := events[1]; e.Name != "datastar-patch-elements" || e.Data != `elements <p id="form-msg" role="status"></p>` {
+					t.Errorf("event 1: %q %q, want #form-msg emptied in the default mode", e.Name, e.Data)
+				}
 				if n := len(desk.List(sess)); n != saved {
 					t.Errorf("%d customers saved, want %d", n, saved)
 				}
@@ -150,27 +158,28 @@ func TestSaveValid(t *testing.T) {
 		desk := customers.NewDesk(clock.System{}, 1)
 		defer desk.Close()
 		events := stream(t, New(base, desk), valid)
-		if len(events) != 3 {
-			t.Fatalf("got %d events, want 3: %+v", len(events), events)
+		if len(events) != 4 {
+			t.Fatalf("got %d events, want 4: %+v", len(events), events)
 		}
+		// Every patch of a good save morphs, in the default mode: the data
+		// starts with the elements, with no mode line.
 		form := elements(t, events[0].Data)
-		if e := events[0]; e.Name != "datastar-patch-elements" || !strings.HasPrefix(e.Data, "mode replace\n") || !strings.HasPrefix(form, `<form id="customer-form"`) {
-			t.Errorf("event 0: %q %.60q, want the form replaced", e.Name, e.Data)
+		if e := events[0]; e.Name != "datastar-patch-elements" || !strings.HasPrefix(e.Data, "elements ") || !strings.HasPrefix(form, `<form id="customer-form"`) {
+			t.Errorf("event 0: %q %.60q, want the form morphed", e.Name, e.Data)
 		}
-		if want := `<p id="form-msg" role="status">Saved Mara Quill (customer 1).</p>`; !strings.Contains(form, want) {
-			t.Errorf("form lacks %s", want)
-		}
-		for _, s := range []string{"aria-invalid", "data-init"} {
+		for _, s := range []string{"aria-invalid", "data-init", "form-msg"} {
 			if strings.Contains(form, s) {
 				t.Errorf("cleared form has %s", s)
 			}
 		}
-		want := `<ul id="saved" class="busy-saved"><li>Mara Quill (mara@example.com), team, 12 seats</li></ul>`
-		if e := events[1]; e.Name != "datastar-patch-elements" || elements(t, e.Data) != want {
-			t.Errorf("event 1: %q %q, want %s", e.Name, e.Data, want)
+		if e, want := events[1], `elements <p id="form-msg" role="status">Saved Mara Quill (customer 1).</p>`; e.Name != "datastar-patch-elements" || e.Data != want {
+			t.Errorf("event 1: %q %q, want %q", e.Name, e.Data, want)
 		}
-		if e := events[2]; e.Name != "datastar-patch-signals" || e.Data != `signals {"name":"","email":"","plan":"","seats":""}` {
-			t.Errorf("event 2: %q %q, want the four signals emptied", e.Name, e.Data)
+		if e, want := events[2], `elements <ul id="saved" class="busy-saved"><li>Mara Quill (mara@example.com), team, 12 seats</li></ul>`; e.Name != "datastar-patch-elements" || e.Data != want {
+			t.Errorf("event 2: %q %q, want %q", e.Name, e.Data, want)
+		}
+		if e := events[3]; e.Name != "datastar-patch-signals" || e.Data != `signals {"name":"","email":"","plan":"","seats":""}` {
+			t.Errorf("event 3: %q %q, want the four signals emptied", e.Name, e.Data)
 		}
 		if got := desk.List(sess); len(got) != 1 || got[0].ID != 1 || got[0].Name != "Mara Quill" {
 			t.Errorf("saved %+v, want Mara Quill as customer 1", got)

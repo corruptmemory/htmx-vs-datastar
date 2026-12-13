@@ -15,14 +15,16 @@ import (
 // New returns the form served at base, saving to desk, one list of
 // customers for each session.
 //
-//   - GET / renders the page: the empty form and the session's customers.
+//   - GET / renders the page: the empty form, the status line and the
+//     session's customers.
 //   - POST /save saves the form fields name, email, plan and seats, after
 //     the desk's delay of one to three seconds. A draft that fails
 //     validation is answered 422 with the form, holding the fields as sent
-//     and each field's message. A saved customer is answered with the
-//     cleared form and a message, and #saved out of band. A save that
-//     cannot finish, because the request ended first or the desk is
-//     closed, stores nothing and is answered 503.
+//     and each field's message, and #form-msg emptied out of band. A saved
+//     customer is answered with the cleared form, and a message in
+//     #form-msg and #saved out of band. A save that cannot finish, because
+//     the request ended first or the desk is closed, stores nothing and is
+//     answered 503.
 func New(base string, desk *customers.Desk) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +42,7 @@ func New(base string, desk *customers.Desk) http.Handler {
 		var ve *customers.ValidationError
 		switch {
 		case errors.As(err, &ve):
-			templ.Handler(Form(base, d, ve, ""), templ.WithStatus(http.StatusUnprocessableEntity)).ServeHTTP(w, r)
+			templ.Handler(Failed(base, d, ve), templ.WithStatus(http.StatusUnprocessableEntity)).ServeHTTP(w, r)
 		case err != nil:
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		default:

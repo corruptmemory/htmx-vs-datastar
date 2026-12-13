@@ -8,9 +8,10 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
 )
 
-// Page is the form page: an empty form, and saved, the session's
-// customers, newest first. Its style sheet swaps the button's text for
-// "Saving…" while the button carries htmx's request class.
+// Page is the form page: an empty form, an empty status line, and saved,
+// the session's customers, newest first. Its style sheet swaps the
+// button's text for "Saving…" while the button carries htmx's request
+// class.
 templ Page(base string, saved []customers.Customer) {
 	@lab.HTMXPage("Busy buttons and form errors", nil) {
 		<style>
@@ -18,7 +19,8 @@ templ Page(base string, saved []customers.Customer) {
 			.busy-form .htmx-request .busy { display: inline; }
 		</style>
 		<main class="busy-page">
-			@Form(base, customers.Draft{}, nil, "")
+			@Form(base, customers.Draft{}, nil)
+			@Status("", false)
 			<h2>Saved customers</h2>
 			@Saved(saved, false)
 		</main>
@@ -29,8 +31,8 @@ templ Page(base string, saved []customers.Customer) {
 // "/save" and is replaced by the answer. While the request is in flight its
 // button carries htmx's request class and is disabled. With ve, each field
 // shows its message beside it and is marked invalid, and the first invalid
-// field is marked autofocus. msg, when not empty, shows in the status line.
-templ Form(base string, d customers.Draft, ve *customers.ValidationError, msg string) {
+// field is marked autofocus.
+templ Form(base string, d customers.Draft, ve *customers.ValidationError) {
 	<form id="customer-form" class="busy-form" novalidate hx-post={ base + "/save" } hx-target="this" hx-swap="outerHTML" hx-indicator="find button" hx-disable="find button">
 		@field("name", "Name", ve) {
 			<input id="name" name="name" required value={ d.Name } { invalid(ve, "name")... }/>
@@ -50,15 +52,36 @@ templ Form(base string, d customers.Draft, ve *customers.ValidationError, msg st
 			<input id="seats" name="seats" inputmode="numeric" required value={ d.Seats } { invalid(ve, "seats")... }/>
 		}
 		<button class="button"><span class="idle">Save</span><span class="busy">Saving…</span></button>
-		<p id="form-msg" role="status">{ msg }</p>
 	</form>
 }
 
-// Success is the answer to a save of c: the cleared form with a message,
-// and saved, the session's customers, out of band.
+// Failed is the answer to a draft d that failed validation: the form
+// holding d and each field's message, and the status line emptied out of
+// band.
+templ Failed(base string, d customers.Draft, ve *customers.ValidationError) {
+	@Form(base, d, ve)
+	@Status("", true)
+}
+
+// Success is the answer to a save of c: the cleared form, and, out of
+// band, a message in the status line and saved, the session's customers.
 templ Success(base string, c customers.Customer, saved []customers.Customer) {
-	@Form(base, customers.Draft{}, nil, fmt.Sprintf("Saved %s (customer %d).", c.Name, c.ID))
+	@Form(base, customers.Draft{}, nil)
+	@Status(fmt.Sprintf("Saved %s (customer %d).", c.Name, c.ID), true)
 	@Saved(saved, true)
+}
+
+// Status is the status line, holding msg. With oob set only its content is
+// swapped, out of band, so it stays the element that assistive technology
+// watches for changes.
+templ Status(msg string, oob bool) {
+	<p
+		id="form-msg"
+		role="status"
+		if oob {
+			hx-swap-oob="innerHTML"
+		}
+	>{ msg }</p>
 }
 
 // field is the field called name, labelled label, around its control, with

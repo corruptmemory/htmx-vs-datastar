@@ -9,11 +9,13 @@ import (
 )
 
 // Page is the form page: an empty form whose fields bind the signals
-// declared on <main>, and saved, the session's customers, newest first.
+// declared on <main>, an empty status line, and saved, the session's
+// customers, newest first.
 templ Page(base string, saved []customers.Customer) {
 	@lab.DatastarPage("Busy buttons and form errors") {
 		<main class="busy-page" data-signals="{name: '', email: '', plan: '', seats: ''}">
-			@Form(base, nil, "")
+			@Form(base, nil)
+			@Status("")
 			<h2>Saved customers</h2>
 			@Saved(saved)
 		</main>
@@ -24,9 +26,9 @@ templ Page(base string, saved []customers.Customer) {
 // While the request is in flight the signal _saving is true, and the
 // button is disabled and reads "Saving…". With ve, each field shows its
 // message beside it and is marked invalid, and the first invalid field
-// takes focus once patched in. msg, when not empty, shows in the status
-// line. Its id is "customer-form", which a patch matches it by.
-templ Form(base string, ve *customers.ValidationError, msg string) {
+// takes focus once patched in. Its id is "customer-form", which a patch
+// matches it by.
+templ Form(base string, ve *customers.ValidationError) {
 	<form id="customer-form" class="busy-form" novalidate data-indicator:_saving data-on:submit={ "@post('" + base + "/save')" }>
 		@field("name", "Name", ve) {
 			<input id="name" required data-bind:name { invalid(ve, "name")... }/>
@@ -46,8 +48,14 @@ templ Form(base string, ve *customers.ValidationError, msg string) {
 			<input id="seats" inputmode="numeric" required data-bind:seats { invalid(ve, "seats")... }/>
 		}
 		<button class="button" data-attr:disabled="$_saving" data-text="$_saving ? 'Saving…' : 'Save'">Save</button>
-		<p id="form-msg" role="status">{ msg }</p>
 	</form>
+}
+
+// Status is the status line, holding msg. Its id is "form-msg", which a
+// patch matches it by; a patch in the default mode morphs it, so it stays
+// the element that assistive technology watches for changes.
+templ Status(msg string) {
+	<p id="form-msg" role="status">{ msg }</p>
 }
 
 // field is the field called name, labelled label, around its control, with

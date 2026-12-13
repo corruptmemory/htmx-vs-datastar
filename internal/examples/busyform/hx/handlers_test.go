@@ -48,7 +48,7 @@ func TestHXBusyMarkup(t *testing.T) {
 			`<button class="button"><span class="idle">Save</span><span class="busy">Saving…</span></button>`,
 			`.busy-form .htmx-request .busy`,
 			`<p id="name-error" class="busy-error"></p>`,
-			`<p id="form-msg" role="status"></p>`,
+			`</button></form><p id="form-msg" role="status"></p><h2>`,
 			`<ul id="saved" class="busy-saved"><li>Mara Quill (mara@example.com), team, 12 seats</li></ul>`,
 		} {
 			if !strings.Contains(body, s) {
@@ -111,9 +111,18 @@ func TestHXSaveInvalid422(t *testing.T) {
 				if took := time.Since(start); took < time.Second {
 					t.Errorf("answered after %v, want the save's delay of 1 s or more", took)
 				}
-				form := html.UnescapeString(rec.Body.String())
+				form, rest, _ := strings.Cut(html.UnescapeString(rec.Body.String()), "</form>")
 				if rec.Code != http.StatusUnprocessableEntity || !strings.HasPrefix(form, `<form id="customer-form"`) {
 					t.Fatalf("POST /save = %d %.60q, want 422 and the form", rec.Code, form)
+				}
+				// The status line's text is swapped out of band, so the
+				// element stays, and emptied, so no earlier message sits
+				// above the errors.
+				if want := `<p id="form-msg" role="status" hx-swap-oob="innerHTML"></p>`; rest != want {
+					t.Errorf("after the form %q, want %q", rest, want)
+				}
+				if strings.Contains(form, "form-msg") {
+					t.Error("form holds #form-msg")
 				}
 				for _, f := range fields {
 					tag, msg := fieldTag(form, f), tt.msgs[f]
@@ -157,7 +166,7 @@ func TestHXSaveValid(t *testing.T) {
 			t.Fatalf("POST /save = %d %.60q, want 200 and the form", rec.Code, body)
 		}
 		for _, s := range []string{
-			`<p id="form-msg" role="status">Saved Mara Quill (customer 1).</p>`,
+			`</button></form><p id="form-msg" role="status" hx-swap-oob="innerHTML">Saved Mara Quill (customer 1).</p>`,
 			`<input id="name" name="name" required value="">`,
 			`<input id="email" name="email" type="email" required value="">`,
 			`<option value="">Choose a plan</option> <option value="starter">starter</option><option value="team">team</option>`,
