@@ -1,0 +1,244 @@
+package lab
+
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/inspect"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/session"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
+)
+
+// stateInterval is the least time between two state events for one column.
+const stateInterval = 100 * time.Millisecond
+
+// stateData is the data of a state event.
+type stateData struct {
+	Column Column `json:"column"`
+	Server any    `json:"server"`
+}
+
+// serveStream serves GET /lab/stream/{slug}, the event stream that feeds a
+// comparison page's wire and state panels for the session.
+//
+// On connect it sends a "state" event for each column, in [Columns] order,
+// then a "wire" event for each wire entry the store keeps for the session
+// and example, oldest first; then, live, a wire event for each new entry
+// and a state event when a column's state changes. A wire event's data is
+// an [inspect.Entry] as JSON; a state event's is
+// {"column": "<column>", "server": <the column's Snapshot>}. A column's state
+// events are at least 100ms apart: a change that comes sooner waits for the
+// interval to pass, and its event carries the snapshot taken when it is
+// sent.
+//
+// The stream ends when the request ends, when the store drops it for
+// falling behind, or when the lab closes; the browser's EventSource then
+// reconnects and gets the replay again. On return it ends its watches and
+// its subscription.
+func (l *Lab) serveStream(w http.ResponseWriter, r *http.Request) {
+	ex, ok := l.exampleOf(w, r)
+	if !ok {
+		return
+	}
+	sess, ok := sessionOf(w, r)
+	if !ok {
+		return
+	}
+	// Subscribing before Recent, and watching before Snapshot, leaves no
+	// gap between what is replayed and what follows live.
+	entries, unsubscribe := l.store.Subscribe(sess, ex.Slug)
+	defer unsubscribe()
+	watch := watchColumns(r.Context(), ex, sess)
+	defer watch.release()
+	sw, err := sse.NewWriter(w, r)
+	if err != nil {
+		http.Error(w, "cannot stream: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	s := &labStream{lab: l, ex: ex, sess: sess, sw: sw, cols: make([]columnThrottle, len(Columns))}
+	s.run(r.Context(), entries, watch.changed)
+}
+
+// labStream is one open lab stream.
+type labStream struct {
+	lab  *Lab
+	ex   Example
+	sess session.ID
+	sw   *sse.Writer
+	cols []columnThrottle // by index in Columns
+}
+
+// columnThrottle is when one column's last state event went, and whether a
+// change waits for the interval to pass.
+type columnThrottle struct {
+	sent    time.Time
+	pending bool
+}
+
+// run sends the stream until ctx ends, entries closes, the lab closes or a
+// send fails.
+func (s *labStream) run(ctx context.Context, entries <-chan inspect.Entry, changed <-chan int) {
+	for i := range Columns {
+		if s.sendState(i) != nil {
+			return
+		}
+	}
+	var last uint64 // the Seq of the last entry replayed
+	for _, e := range s.lab.store.Recent(s.sess, s.ex.Slug) {
+		if s.sendWire(e) != nil {
+			return
+		}
+		last = e.Seq
+	}
+	due := s.lab.clk.NewTimer(stateInterval) // fires when a pending column falls due
+	due.Stop()
+	defer due.Stop()
+	for {
+		var err error
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.lab.quit:
+			return
+		case e, ok := <-entries:
+			if !ok {
+				return
+			}
+			if e.Seq > last { // not already replayed
+				err = s.sendWire(e)
+			}
+		case i := <-changed:
+			err = s.changed(i)
+			s.arm(due)
+		case <-due.C:
+			err = s.sendDue()
+			s.arm(due)
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// changed handles a change to column i's state: its state event goes now
+// when the column's last one is at least stateInterval old, and otherwise
+// waits until it is.
+func (s *labStream) changed(i int) error {
+	c := &s.cols[i]
+	if c.pending {
+		return nil
+	}
+	if s.lab.clk.Now().Sub(c.sent) >= stateInterval {
+		return s.sendState(i)
+	}
+	c.pending = true
+	return nil
+}
+
+// sendDue sends the state event of each pending column whose interval has
+// passed.
+func (s *labStream) sendDue() error {
+	now := s.lab.clk.Now()
+	for i, c := range s.cols {
+		if c.pending && now.Sub(c.sent) >= stateInterval {
+			if err := s.sendState(i); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// arm sets due to fire when the first pending column falls due, or stops it
+// when no column is pending.
+func (s *labStream) arm(due *time.Timer) {
+	var next time.Time
+	for _, c := range s.cols {
+		if at := c.sent.Add(stateInterval); c.pending && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	}
+	if next.IsZero() {
+		due.Stop()
+		return
+	}
+	due.Reset(next.Sub(s.lab.clk.Now()))
+}
+
+// sendState sends a state event with column i's snapshot, taken now.
+func (s *labStream) sendState(i int) error {
+	col := Columns[i]
+	data, err := json.Marshal(stateData{Column: col, Server: s.ex.Impls[col].State.Snapshot(s.sess)})
+	if err != nil {
+		log.Printf("lab: state of %s/%s: %v", s.ex.Slug, col, err)
+		return err
+	}
+	s.cols[i] = columnThrottle{sent: s.lab.clk.Now()}
+	return s.sw.Send(sse.Event{Name: "state", Data: string(data)})
+}
+
+// sendWire sends a wire event with e.
+func (s *labStream) sendWire(e inspect.Entry) error {
+	data, err := json.Marshal(e)
+	if err != nil {
+		log.Printf("lab: wire entry %d of %s: %v", e.Seq, s.ex.Slug, err)
+		return err
+	}
+	return s.sw.Send(sse.Event{Name: "wire", Data: string(data)})
+}
+
+// columnWatch merges the change notices of every column of an example, for
+// one session, into one channel.
+type columnWatch struct {
+	changed chan int // receives the index in Columns of a changed column
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
+	stops   []func()
+}
+
+// watchColumns watches the state of sess in every column of ex until ctx
+// ends or release is called.
+func watchColumns(ctx context.Context, ex Example, sess session.ID) *columnWatch {
+	ctx, cancel := context.WithCancel(ctx)
+	w := &columnWatch{changed: make(chan int), cancel: cancel}
+	for i, col := range Columns {
+		notices, stop := ex.Impls[col].State.Watch(sess)
+		w.stops = append(w.stops, stop)
+		w.wg.Go(func() { forwardChanges(ctx, i, notices, w.changed) })
+	}
+	return w
+}
+
+// release stops forwarding, waits for the goroutines that forward, and ends
+// each column's watch.
+func (w *columnWatch) release() {
+	w.cancel()
+	w.wg.Wait()
+	for _, stop := range w.stops {
+		stop()
+	}
+}
+
+// forwardChanges sends i to changed for each notice on notices, until ctx
+// ends or notices closes.
+func forwardChanges(ctx context.Context, i int, notices <-chan struct{}, changed chan<- int) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case _, ok := <-notices:
+			if !ok {
+				return
+			}
+			select {
+			case changed <- i:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
+}

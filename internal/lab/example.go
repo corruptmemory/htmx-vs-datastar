@@ -1,0 +1,101 @@
+package lab
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/session"
+)
+
+// Observable is the server state of one example column, as the lab's state
+// panel shows it. Every method is called from request goroutines and must be
+// safe for concurrent use.
+type Observable interface {
+	// Snapshot returns the state of sess, as a value encoding/json can
+	// encode.
+	Snapshot(sess session.ID) any
+	// Watch returns a channel that receives a value after the state of sess
+	// changes, and a function that ends the watch. Notices may be merged: one
+	// value can stand for several changes, so a receiver takes a new
+	// Snapshot rather than counting values. The channel may be closed once
+	// the state stops. The lab calls the function exactly once, possibly
+	// after the example's Close, where it must do nothing.
+	Watch(sess session.ID) (<-chan struct{}, func())
+	// Reset returns the state of sess to its start.
+	Reset(sess session.ID)
+}
+
+// Impl is one column of an example: the handler its pane is served by, the
+// state it keeps, and the source files the source panel shows.
+type Impl struct {
+	// Handler serves the column's pane. It sees request paths relative to
+	// the column: "/" for the page, "/stream" and so on.
+	Handler http.Handler
+	// State is the column's server state.
+	State Observable
+	// Sources are the column's source files: its own first, then shared
+	// ones.
+	Sources []Source
+}
+
+// Example is one example of the lab, implemented once per column.
+type Example struct {
+	// Slug names the example in its URLs, /x/{slug}: lowercase letters,
+	// digits and hyphens.
+	Slug string
+	// Number is the example's number in the lab index, such as "1" or "8a".
+	Number string
+	// Title is the example's name.
+	Title string
+	// Lede is one sentence on what the example shows.
+	Lede string
+	// Group is the section of the lab index the example belongs to.
+	Group Group
+	// Notes is the example's notes.md, in Markdown.
+	Notes string
+	// Impls holds one implementation for each of [Columns], and no others.
+	Impls map[Column]Impl
+	// Close, when not nil, stops whatever the example runs, such as its
+	// columns' state actors. [Lab.Close] calls it once.
+	Close func()
+}
+
+// validate reports the first thing wrong with ex: a slug that is not
+// lowercase letters, digits and hyphens, a column missing from Impls or not
+// one of [Columns], or a column without a handler or state.
+func (ex Example) validate() error {
+	if !validSlug(ex.Slug) {
+		return fmt.Errorf("lab: example slug %q is not lowercase letters, digits and hyphens", ex.Slug)
+	}
+	for _, col := range Columns {
+		impl, ok := ex.Impls[col]
+		switch {
+		case !ok:
+			return fmt.Errorf("lab: example %q has no %s column", ex.Slug, col)
+		case impl.Handler == nil:
+			return fmt.Errorf("lab: example %q, column %s: no handler", ex.Slug, col)
+		case impl.State == nil:
+			return fmt.Errorf("lab: example %q, column %s: no state", ex.Slug, col)
+		}
+	}
+	for col := range ex.Impls {
+		if !col.known() {
+			return fmt.Errorf("lab: example %q has an unknown column %q", ex.Slug, col)
+		}
+	}
+	return nil
+}
+
+// validSlug reports whether s is a non-empty run of lowercase letters,
+// digits and hyphens.
+func validSlug(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
