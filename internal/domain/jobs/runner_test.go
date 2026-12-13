@@ -211,24 +211,31 @@ func TestCopiesDoNotAlias(t *testing.T) {
 		defer r.Close()
 		ch, stop := r.Updates(sess)
 		defer stop()
-		started, _ := r.Start(sess, Spec{Steps: 3})
-		time.Sleep(time.Second)
+		r.Start(sess, Spec{Steps: 5})
+		time.Sleep(1500 * time.Millisecond) // a few steps, not all
 		synctest.Wait()
-		first := <-ch
-		started.Log = append(started.Log, "x")
+		var published Job
+		for len(ch) > 0 {
+			published = <-ch
+		}
+		if len(published.Log) == 0 || published.Finished() {
+			t.Fatalf("want a mid-job published copy with a log, got %+v", published)
+		}
+		want := slices.Clone(published.Log)
+		for i := range published.Log {
+			published.Log[i] = "mangled"
+		}
 		cur, _ := r.Current(sess)
+		snap := r.Snapshot(sess).(Job)
 		for i := range cur.Log {
 			cur.Log[i] = "mangled"
 		}
-		snap := r.Snapshot(sess).(Job)
-		for i := range first.Log {
-			first.Log[i] = "mangled"
+		for i := range snap.Log {
+			snap.Log[i] = "mangled"
 		}
 		again, _ := r.Current(sess)
-		for _, l := range append(again.Log, snap.Log...) {
-			if l == "mangled" || l == "x" {
-				t.Fatalf("a copy aliased the actor's log: %v", again.Log)
-			}
+		if !slices.Equal(again.Log, want) {
+			t.Fatalf("a copy aliased the actor's log: %v, want %v", again.Log, want)
 		}
 	})
 }
@@ -268,20 +275,44 @@ func TestSessionsAreIndependent(t *testing.T) {
 }
 
 func TestNoTimerWithoutRunningJob(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		r := NewRunner(clock.System{}, 1)
-		r.Start(sess, Spec{Steps: 2})
-		settle()
-		// With no pending work the bubble must be idle: Close would hang
-		// otherwise, and a free-running timer would spin fake time.
-		start := time.Now()
-		time.Sleep(time.Hour)
-		synctest.Wait()
-		if time.Since(start) != time.Hour {
-			t.Fatal("fake time did not advance")
+	armed := func(r *Runner) bool {
+		var on bool
+		if !r.do(func(st *runnerState) { on = st.timer != nil }) {
+			t.Fatal("runner closed")
 		}
-		r.Close()
-	})
+		return on
+	}
+	tests := []struct {
+		name string
+		end  func(r *Runner)
+	}{
+		{"natural finish", func(r *Runner) { settle() }},
+		{"cancel mid-step", func(r *Runner) {
+			time.Sleep(time.Second)
+			synctest.Wait()
+			r.Cancel(sess)
+		}},
+		{"reset while running", func(r *Runner) { r.Reset(sess) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := NewRunner(clock.System{}, 1)
+				defer r.Close()
+				if armed(r) {
+					t.Fatal("timer armed before any job")
+				}
+				r.Start(sess, Spec{Steps: 20})
+				if !armed(r) {
+					t.Fatal("timer not armed while a job runs")
+				}
+				tt.end(r)
+				if armed(r) {
+					t.Error("timer still armed with no running job")
+				}
+			})
+		})
+	}
 }
 
 func TestReset(t *testing.T) {
