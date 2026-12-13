@@ -4,6 +4,7 @@ package examples
 
 import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/admintable"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/dashboard"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/longjob"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
@@ -22,5 +23,6 @@ func All(d Deps) []lab.Example {
 	return []lab.Example{
 		dashboard.New(d.Clock, d.Seed),
 		longjob.New(d.Clock, d.Seed),
+		admintable.New(d.Clock, d.Seed),
 	}
 }

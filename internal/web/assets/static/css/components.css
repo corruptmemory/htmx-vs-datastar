@@ -152,3 +152,95 @@
   align-items: center;
   flex-wrap: wrap;
 }
+
+.users-page,
+.users {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.users-page {
+  padding: var(--space-2);
+}
+
+.users-filters,
+.users-pager,
+.users-bulk {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.users-filters label {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.users #table-msg {
+  min-height: 1.5em;
+}
+
+.users-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.users-table th,
+.users-table td {
+  padding: var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+}
+
+.users-table th :is(a, button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.users-table th[aria-sort="ascending"] :is(a, button)::after {
+  content: " ▲";
+}
+
+.users-table th[aria-sort="descending"] :is(a, button)::after {
+  content: " ▼";
+}
+
+.users-editing input,
+.users-editing select {
+  width: 100%;
+}
+
+.users-error {
+  display: block;
+  color: var(--color-brand);
+  font-size: 0.8rem;
+}
+
+.users-pager a.button {
+  text-decoration: none;
+}
+
+.users-pager a[aria-disabled],
+.users-pager button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.users-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

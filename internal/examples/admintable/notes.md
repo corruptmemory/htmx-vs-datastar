@@ -1,0 +1,238 @@
+A table of 500 made-up users that the page filters by a search and a role, sorts by any column,
+pages 20 at a time, edits a row in place, deletes a row after a confirm, and activates or
+deactivates the users ticked in the table. The query lives in the URL, so Back and Forward step
+through the tables shown and a reload or a pasted link opens the same one. Each column keeps its own
+store, one list per session, which Reset restores. Datastar keeps the query, the ticks and the
+fields of each row being edited in signals, and each change asks the server for the table, which it
+patches by morph. htmx keeps them in form fields and asks for the table with the fields in the URL,
+and swaps the section. Back in Datastar asks the server for the table of the URL it lands on; in
+htmx it asks for the whole page at that URL.
+
+## Configuration
+
+**Both columns.** The server reads the query from the URL (`q`, `role`, `sort`, `desc`, `page`)
+and answers with the canonical form: a page beyond the end shows the last page, an unknown sort or
+role is dropped, and a search over 100 characters is cut to 100. The filter bar sits outside the
+section that each answer replaces, as in htmx's active search example: htmx's swap would otherwise
+replace the input while the user types (What was awkward). Nothing in the bar comes back from the
+server after a filter, so what was typed stays as typed. The confirm before a delete is the
+browser's own dialog in both.
+
+**Datastar.** No setting replaces a default; these are the choices the pattern needed.
+
+- Signals: the query, `selected`, and `edit`. Each row's checkbox binds `selected.u<id>`, and each
+  row open for editing binds its fields to `edit.u<id>.name`, `.email` and `.role`. Keys by user
+  id keep the rows apart: two rows open at once each hold their own fields, and Save sends the
+  fields of its own row. The search and role inputs bind `q` and `role`; a change sets `$page = 1`
+  and calls `@get('…/rows')`, the search after `__debounce.300ms`.
+- The URL: Datastar's free core has no attribute that writes the URL; `data-query-string` and
+  `data-replace-url` are Pro ([attributes](https://data-star.dev/reference/attributes), Pro). So
+  after each table the server sends a script, `history.pushState({}, "", "<url>")`, as a
+  `datastar-patch-elements` event that appends `<script data-effect="el.remove()">` to the body.
+  It is the event the SDK's `ExecuteScript` sends (`dssdk/handlers.go:94`); ds-raw sends the same
+  bytes through `internal/dsraw`'s `ExecuteScript` (`dsraw/handlers.go:108`).
+- Back: `data-on:popstate__window` on `<main>` asks for `…/rows?back=1&` and the URL's query. The
+  server reads the query from those parameters, not from the signals, patches the table and every
+  signal of the query, `q` included, and pushes nothing.
+- A filter, sort or page answer patches the query's signals except `q`, so it neither overwrites
+  what the user typed after the request left nor trims a trailing space.
+- Every patch of the table clears the selection: each ticked key on the new page is set `false`
+  and each key not on it is removed (`null`), so `selected` never holds more than the rows shown.
+  It also removes the `edit` signals, since the new table has no edit row.
+- Edit patches the row's `edit` signals, then the edit row, so its inputs bind to signals that
+  already hold the user's fields. Save and Cancel patch the display row, then remove that row's
+  `edit` signals; the row goes first, so no input is bound to a signal when it goes.
+- A failed save answers 200 with the edit row and its messages; the patch is the answer.
+- `requestCancellation` stays `'auto'`: a new `@get('…/rows')` cancels one still in flight.
+
+**htmx.** Settings that replace a default, each because the default fails the pattern:
+
+- `hx-target:inherited="#users" hx-swap:inherited="outerHTML"` on `<main>`. The default swaps
+  `innerHTML` of the requesting element. `outerHTML` replaces the whole section, which also clears
+  the checkboxes, as in htmx's bulk-update example.
+- The filter form: `hx-trigger="submit, input changed delay:300ms target:#q, change target:#role"`
+  in place of a form's default `submit`; `hx-vals="page:1"`, so a new filter starts at page 1; and
+  `hx-sync="this:replace"`. The default, `queue first`, lets the request in flight finish, queues
+  the next and drops every later one (read from source, `htmx.js:95-118`), so the table could stop
+  at an earlier search than the input shows. `replace` aborts the one in flight.
+- The table's sort, direction and page sit in hidden inputs in `<div id="query" hidden>` inside
+  the section. The form sends them with `hx-include="#query"`; the rows' Edit, Delete and Cancel
+  inherit `hx-include:inherited="#filters, #query"` from `<tbody>`, as htmx's delete-row example
+  hoists its row attributes; Activate and Deactivate add `[name=id]`. A GET from an element outside
+  a form sends no fields by default (`htmx.js:1842`).
+- Save carries the query in its URL (`hx-put="…/users/55?q=an"`), with `hx-include="closest tr"`
+  for the row's own fields. The edit row's role field is named `role`, as the filter's is, so
+  including the filter form would send two `role` values.
+- A failed save answers 422 with the edit row; htmx 4 swaps every status but 204 and 304
+  (`htmx.js:203`), so no setting is needed.
+- The URL: `GET /rows` answers with `HX-Push-Url` (`hx/handlers.go:79`). On Back, htmx asks for the
+  URL itself with `HX-History-Restore-Request: true` and swaps the body (`htmx.js:1633-1672`), so
+  `GET /` answers the whole page.
+- A request about a user that no longer exists answers the table with "That user no longer
+  exists." and `HX-Retarget: #users` (`hx/handlers.go:56`), since Edit and Cancel target the row.
+
+No code was copied from either library's examples; the patterns followed are named above.
+
+## Findings
+
+Observed in the lab in headless Brave over HTTP/2, with latency at 0 ms unless stated. Statements
+read from source rather than seen say so and cite the file and line. KB means 1,024 B.
+
+### Where the state lived
+
+- **Server, every column:** the session's list of users. The state panel showed its count, the
+  active users, the count per role and the latest changes; after the sequence below, in all three:
+  499 users, 464 active, and `"deactivated 3 users"`, `"deleted user 131"`, `"updated user 55"`.
+- **Browser, ds-sdk and ds-raw:** the URL and the signals. The client panel showed `q`, `role`,
+  `sort`, `desc`, `page`, `selected` with a key for each of the 20 rows shown (`"u102": false`, …),
+  and, while a row was open for editing, `edit` with that row's fields. Datastar sends every signal
+  with each request: the `GET` and `DELETE` requests of the sequence carried them as `datastar=` in
+  the URL, 558 to 580 characters encoded, and a `PUT` and a bulk `POST` on page 1 carried 415 B and
+  320 B of JSON.
+- **Browser, htmx:** the URL and the form fields. The client panel showed `q` and `role`; the
+  hidden inputs hold only what differs from the default. The sequence's URLs carried 4 to 22
+  characters of query (`q=an&role=&page=1`), the `PUT` 63 B of form fields and the bulk `POST`
+  29 B (`q=&role=&id=361&id=106&id=144`).
+
+### Requests and bytes for the sequence
+
+Reset, then in each pane in turn: type "an" in the search, sort by email, go to page 2, Back twice
+(`history.back()` in the pane), Edit the first row (user 55), save the email "bad", save a valid
+email, Delete the second row (user 131) and accept the confirm, tick 3 rows and Deactivate, then
+Next. In all three panes, with gzip on and off, the URL and the table stepped back both times
+(`/?page=2&q=an&sort=email`, then `/?q=an&sort=email`, then `/?q=an`, each with its table); the bad
+email showed "Enter an email address like name@example.com." beside the field, marked invalid;
+the fixed email showed in the display row; the confirm read "Delete Ada Rowan?"; Deactivate
+answered "Deactivated 3 users." with no box ticked; and Next showed page 2 of 4 with no box ticked
+and, in Datastar, no key of `selected` true.
+
+Bytes per answer, gzip off / gzip on, as the wire panel counts them (response bodies):
+
+| step | ds-sdk | ds-raw | htmx |
+|---|---|---|---|
+| type "an" (`GET /rows`) | 11,007 / 1,665 | 11,004 / 1,663 | 9,445 / 1,412 |
+| sort by email | 10,781 / 1,681 | 10,778 / 1,679 | 9,522 / 1,429 |
+| page 2 | 11,086 / 1,666 | 11,083 / 1,662 | 9,699 / 1,422 |
+| Back | 10,841 / 1,569 | 10,839 / 1,567 | 10,651 / 1,891 |
+| Back | 10,593 / 1,528 | 10,591 / 1,526 | 10,574 / 1,877 |
+| Edit | 765 / 413 | 763 / 411 | 624 / 310 |
+| Save, bad email | 729 / 368 | 728 / 367 | 702 / 345 |
+| Save, fixed | 561 / 386 | 559 / 383 | 396 / 248 |
+| Delete | 10,636 / 1,542 | 10,634 / 1,540 | 9,472 / 1,410 |
+| Deactivate | 10,671 / 1,508 | 10,669 / 1,506 | 9,480 / 1,420 |
+| Next | 11,071 / 1,660 | 11,068 / 1,658 | 9,589 / 1,415 |
+| 11 requests | 88,741 / 13,986 | 88,716 / 13,962 | 80,154 / 13,179 |
+
+- Datastar answered every request with `text/event-stream`, all status 200: a filter, sort or page
+  with 3 events (the section, the signals, the push script); Back with 2 (the section, the
+  signals); Edit with 2 (the signals, the row); the bad save with 1; the good save with 2 (the row,
+  the removal of its signals); Delete and Deactivate with 2 (the section, the signals).
+- htmx answered with `text/html`: the section, the row, or on Back the whole page,
+  `GET /?q=an&sort=email` and `GET /?q=an`; the bad save was 422.
+- The page load before the sequence: ds-sdk and ds-raw 11,821 B (1,892 B with gzip), htmx 10,489 B
+  (1,829 B).
+
+Where a table answer's bytes go, page 1 of all 500 users in ds-raw and htmx: Datastar's stream was
+10,770 B against htmx's 9,364 B. Of the 1,406 B between them, 960 B is the rows (451 B a row
+against 403 B), 126 B the rest of the section, and 320 B the event framing, the signals and the push
+script. In a Datastar row, each `@get('…')` costs 8 B more for the two `'`, which templ writes as
+`&#39;`, and the confirm costs `&#34;` twice and `&amp;&amp;`; the paths name the column, and
+`ds-raw` is 2 characters longer than `htmx`, 48 times in Datastar's table. With gzip on, Datastar's
+table answers were 6% to 18% larger than htmx's (1,508 B against 1,420 B for Deactivate, 1,665 B
+against 1,412 B for the filter), and htmx's Back, a whole page, was the largest answer, 1,891 B.
+
+### Lighter markup, measured: one adopted, one not
+
+- **htmx, adopted: `hx-include` hoisted to `<tbody>`.** With `hx-include="#filters, #query"` on
+  each row's Edit and Delete, the section was 1,160 B larger: the same sequence came to 89,554 B,
+  13,207 B with gzip, against 80,154 B and 13,179 B. htmx's delete-row example hoists its row
+  attributes onto the `<tbody>` with `:inherited`, so the column does the same; Save keeps its own
+  `hx-include="closest tr"`.
+- **Datastar, not adopted: backtick strings.** A Datastar expression takes a template literal as a
+  string (as the longjob notes describe). With every URL and the sort field in backticks,
+  `` @get(`…/rows`) ``, both Datastar columns ran the sequence with the same results and no console
+  errors; each table answer was 416 B smaller and each row answer 16 B, 85,253 B for the sequence
+  in ds-sdk against 88,629 B on the same build, before the edit signals were keyed by user. With
+  gzip on the saving was 2 to 10 B an answer, 13,861 B against 13,945 B. Datastar's docs and
+  examples write `@get('/endpoint')`, so the column keeps the quotes.
+- **Datastar, considered and not built: one array for the selection.** Datastar's bulk-update
+  example binds every row's checkbox to one array, `selections`. Datastar 1.0.5 gives each bound
+  element its index in the array once, when it binds (read from source, the `bind` plugin in
+  `internal/web/assets/static/vendor/datastar/datastar.js`). A delete moves the rows below up while
+  the morph keeps their elements and indexes, and the new last row takes an index a kept row still
+  holds. Keys by user id avoid that, at the cost of a key per row in every request.
+
+### Typing while a request is in flight
+
+Each pane typed "anna" once for each gap between keys, 0, 40, 310, 340, 400, 520 and 700 ms, at each
+latency, 0, 50, 200 and 500 ms: 28 runs a pane.
+
+- **Before the filter bar moved out of the section,** htmx lost keys: at 50 ms of latency with 310
+  or 340 ms between keys, at 200 ms with 310 to 400 ms, and at 500 ms with 520 or 700 ms, the input
+  and the table ended at "an" after 2 requests. The section's swap replaced the input with the value
+  its request had sent, dropping the key typed since, and htmx does not send a request whose element
+  has left the page (`htmx.js:474`), so the dropped key's own request never went. With the bar
+  outside the section every run ended at "anna" in all three columns.
+- **Datastar's cancellation and the SDK.** The brief expected stack traces from ds-sdk when a new
+  `@get` cancels one in flight (`requestCancellation: 'auto'`, read from source, `fetch.ts:56-62`):
+  `datastar.NewSSE` panics when its first flush fails, and chi's `Recoverer` logs the panic with a
+  stack trace (the dashboard's notes). In this run no request was cancelled once its handler had
+  started, so none was seen. At 500 ms of latency, with 310, 340 or 400 ms between keys, each
+  Datastar column had 9 requests cancelled, all while the lab's latency held them: the server
+  logged each with status 000, 0 B, after 318 to 415 ms, and the handler never ran. At 0, 50 and
+  200 ms nothing overlapped: the 300 ms debounce spaces the requests, and a table took 0.47 to
+  1.31 ms to answer in ds-sdk, from the server log. The log held no panic in either column. A
+  cancel that lands between the start of the handler and its first flush would still panic in
+  ds-sdk and answer 500 in ds-raw, as each column's `TestStreamSetupFailure` pins.
+
+### Two rows open for editing
+
+Before the edit signals were keyed by user, both Datastar edit rows bound one `edit` signal: with
+rows 102 and 361 open, row 102 showed user 361's email and role, and its Save would have sent
+them. Keyed by user, each row held its own fields in all three columns: with both open, each
+saved its own new email, and the `edit` signal was gone from Datastar's client panel after the
+second save. htmx's rows are independent forms, as its edit-row pattern needs.
+
+### Line counts
+
+From the source panel. Every column also uses `internal/domain/users`, which the panel names
+without counting.
+
+- **ds-sdk:** 429 lines (`ds/views.templ` 258, `dssdk/handlers.go` 171), nothing shared in the
+  repository.
+- **ds-raw:** 456 lines (`ds/views.templ` 258, `dsraw/handlers.go` 198) + 196 shared
+  (`internal/dsraw` 85, `internal/sse` 111). It uses every function of `internal/dsraw`. Its
+  handler is 27 lines longer than ds-sdk's: it renders each element to a string before sending
+  it, and answers 500 when a stream cannot start.
+- **htmx:** 351 lines (`hx/handlers.go` 131, `hx/views.templ` 220).
+- Datastar's views hold what the server does with the signals: their type, the selected IDs, and
+  the signals to patch after a table, an edit and a save. htmx gets the same from form fields.
+
+### The SDK against the standard library
+
+- The SDK has `ReplaceURL` and `ReplaceURLQuerystring`, which send `window.history.replaceState`
+  (read from source, datastar-go v1.2.2 `datastar/execute-script.go:298-305`), and no function that
+  pushes. Replacing the entry would leave Back nothing to return to, so both Datastar columns push
+  with a script of their own, sent through `ExecuteScript` in ds-sdk and through the same event in
+  ds-raw. `TestSDKAndRawEmitSameEvents` runs every route that streams in both columns and finds
+  the same events.
+- A stream that cannot start panics inside the SDK and answers 500 in ds-raw, as in the dashboard
+  and longjob examples; see the previous section for when that happens here.
+
+### What was awkward
+
+- **Datastar's free core cannot write the URL,** so the server pushes it with a script, and Back
+  needs a `popstate` listener and a second route mode (`back=1`), in which the server reads the
+  query from the URL and patches the signals, `q` included.
+- **Every Datastar request carries every signal.** A `selected` key per row shown and a block of
+  fields per row being edited go with each request, 558 to 580 characters in each `GET` of the
+  sequence against htmx's 4 to 22.
+- **htmx's swap replaces the input it holds.** With the filter bar inside the section, typing while
+  a request was in flight lost keys (above). Moving the bar out of the section needed the table's
+  own query in hidden inputs inside it, which every request then includes.
+- **htmx's field names collide.** The edit row's `role` field and the filter's `role` cannot be
+  sent together, so Save carries the query in its URL.
+- **A failed save answers 422 in htmx,** which the browser logs in the console as "Failed to load
+  resource: the server responded with a status of 422"; htmx swaps it and nothing else reaches the
+  console. Datastar answers 200, which the browser does not log.
+- No column keeps a workaround.

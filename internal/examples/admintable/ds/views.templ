@@ -1,0 +1,338 @@
+package ds
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/users"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// The table's messages that are not about one user.
+const (
+	// Gone answers a request about a user that no longer exists.
+	Gone = "That user no longer exists."
+	// NoneSelected answers a bulk action with no user selected.
+	NoneSelected = "Select at least one user."
+)
+
+// Signals are the page's signals, which every request carries: the table's
+// query, the selection, whose keys are "u" and a user's ID and whose values
+// are the row checkboxes, and the fields of each row being edited, under
+// the same keys.
+type Signals struct {
+	Q        string          `json:"q"`
+	Role     users.Role      `json:"role"`
+	Sort     users.Field     `json:"sort"`
+	Desc     bool            `json:"desc"`
+	Page     int             `json:"page"`
+	Selected map[string]bool `json:"selected"`
+	Edit     map[string]Edit `json:"edit,omitempty"`
+}
+
+// Edit holds the fields of a row being edited.
+type Edit struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	Role  string `json:"role"`
+}
+
+// Query returns the table query the signals hold.
+func (s Signals) Query() users.Query {
+	return users.Query{Q: s.Q, Role: s.Role, Sort: s.Sort, Desc: s.Desc, Page: s.Page}
+}
+
+// SelectedIDs returns the IDs of the selected users, in order.
+func (s Signals) SelectedIDs() []int {
+	var ids []int
+	for k, on := range s.Selected {
+		if id, err := strconv.Atoi(strings.TrimPrefix(k, "u")); on && err == nil {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// EditOf returns the edit signals of the user with the given ID.
+func (s Signals) EditOf(id int) Edit { return s.Edit["u"+strconv.Itoa(id)] }
+
+// Editing returns the signals that hold u's fields for its edit row.
+func Editing(u users.User) map[string]any {
+	return map[string]any{"edit": map[string]Edit{key(u): {Name: u.Name, Email: u.Email, Role: string(u.Role)}}}
+}
+
+// Edited returns the signals that remove the edit signals of u, whose row
+// is no longer being edited.
+func Edited(u users.User) map[string]any {
+	return map[string]any{"edit": map[string]any{key(u): nil}}
+}
+
+// Shown returns the signals to patch once the section shows p, replacing
+// sig: p's query, with q only when withQ is set, since otherwise the input
+// already holds q as typed, and the selection cleared. A selected user that
+// p shows is unchecked; every other user of the selection is removed
+// (null), so the selection keeps no keys for rows no longer shown. The
+// section shows no edit row, so any edit signals are removed too.
+func Shown(p users.Page, withQ bool, sig Signals) map[string]any {
+	out := map[string]any{"role": p.Query.Role, "sort": p.Query.Sort, "desc": p.Query.Desc, "page": p.Page}
+	if withQ {
+		out["q"] = p.Query.Q
+	}
+	if len(sig.Edit) > 0 {
+		out["edit"] = nil
+	}
+	cleared := map[string]any{}
+	for k, on := range sig.Selected {
+		shown := slices.ContainsFunc(p.Users, func(u users.User) bool { return k == key(u) })
+		switch {
+		case !shown:
+			cleared[k] = nil
+		case on:
+			cleared[k] = false
+		}
+	}
+	if len(cleared) > 0 {
+		out["selected"] = cleared
+	}
+	return out
+}
+
+// URL returns the address of the page that shows q, served at base.
+func URL(base string, q users.Query) string {
+	if v := q.Values().Encode(); v != "" {
+		return base + "/?" + v
+	}
+	return base + "/"
+}
+
+// BulkMessage reports that n users were activated, or deactivated when
+// active is false.
+func BulkMessage(active bool, n int) string {
+	verb, noun := "Deactivated", "users"
+	if active {
+		verb = "Activated"
+	}
+	if n == 1 {
+		noun = "user"
+	}
+	return fmt.Sprintf("%s %d %s.", verb, n, noun)
+}
+
+// Page is the admin table at p. Its signals start from p's query, and Back
+// or Forward asks for the table of the address it lands on.
+templ Page(base string, p users.Page) {
+	@lab.DatastarPage("Admin table") {
+		<main
+			class="users-page"
+			data-signals={ pageSignals(p) }
+			data-on:popstate__window={ "@get('" + base + "/rows?back=1&' + location.search.slice(1))" }
+		>
+			@filters(base)
+			@Section(base, p, "")
+		</main>
+	}
+}
+
+// filters is the filter bar. A change of search or role sets the signals
+// and asks base + "/rows" for the table at page 1. It stays outside the
+// section that the answers patch.
+templ filters(base string) {
+	<div class="users-filters">
+		<label>
+			Search
+			<input id="q" type="search" maxlength="100" data-bind:q data-on:input__debounce.300ms={ "$page = 1; " + rows(base) }/>
+		</label>
+		<label>
+			Role
+			<select id="role" data-bind:role data-on:change={ "$page = 1; " + rows(base) }>
+				<option value="">any</option>
+				for _, r := range users.Roles {
+					<option value={ string(r) }>{ string(r) }</option>
+				}
+			</select>
+		</label>
+	</div>
+}
+
+// Section is the table at p with its pager and bulk buttons, and msg, when
+// not empty, in its status line. Every change of sort or page sets the
+// signals and asks base + "/rows" for the table again. Its id is "users",
+// which a patch matches it by.
+templ Section(base string, p users.Page, msg string) {
+	<section id="users" class="users">
+		<p id="table-msg" role="status">{ msg }</p>
+		<table class="users-table">
+			<thead>
+				<tr>
+					<th><span class="users-hidden">Select</span></th>
+					@sortHeader(base, p.Query, users.SortName, "Name")
+					@sortHeader(base, p.Query, users.SortEmail, "Email")
+					@sortHeader(base, p.Query, users.SortRole, "Role")
+					@sortHeader(base, p.Query, users.SortCreated, "Created")
+					<th>Status</th>
+					<th><span class="users-hidden">Actions</span></th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, u := range p.Users {
+					@Row(base, u)
+				}
+				if len(p.Users) == 0 {
+					<tr><td colspan="7">No users match.</td></tr>
+				}
+			</tbody>
+		</table>
+		<nav class="users-pager">
+			<button class="button" disabled?={ p.Page == 1 } data-on:click={ fmt.Sprintf("$page = %d; %s", p.Page-1, rows(base)) }>Previous</button>
+			<span>Page { strconv.Itoa(p.Page) } of { strconv.Itoa(p.Pages) }</span>
+			<button class="button" disabled?={ p.Page == p.Pages } data-on:click={ fmt.Sprintf("$page = %d; %s", p.Page+1, rows(base)) }>Next</button>
+		</nav>
+		<div class="users-bulk">
+			<button class="button" data-on:click={ "@post('" + base + "/bulk/activate')" }>Activate</button>
+			<button class="button" data-on:click={ "@post('" + base + "/bulk/deactivate')" }>Deactivate</button>
+		</div>
+	</section>
+}
+
+// sortHeader is the header of column f, labelled label. Clicking it sorts
+// by f, ascending, or flips the direction when q already sorts by f.
+templ sortHeader(base string, q users.Query, f users.Field, label string) {
+	<th aria-sort={ ariaSort(q, f) }>
+		<button data-on:click={ fmt.Sprintf("$sort = '%s'; $desc = %t; $page = 1; %s", f, q.Sort == f && !q.Desc, rows(base)) }>{ label }</button>
+	</th>
+}
+
+// Row shows u, with its checkbox bound to the selection and its Edit and
+// Delete buttons. Its id is "user-" and u's ID.
+templ Row(base string, u users.User) {
+	<tr id={ rowID(u) }>
+		<td><input type="checkbox" data-bind={ "selected." + key(u) } aria-label={ "Select " + u.Name }/></td>
+		<td>{ u.Name }</td>
+		<td>{ u.Email }</td>
+		<td>{ string(u.Role) }</td>
+		@fixedCells(u)
+		<td>
+			<button data-on:click={ "@get('" + userURL(base, u) + "/edit')" }>Edit</button>
+			<button data-on:click={ "confirm(" + jsString("Delete "+u.Name+"?") + ") && @delete('" + userURL(base, u) + "')" }>Delete</button>
+		</td>
+	</tr>
+}
+
+// EditRow shows u for editing: inputs bound to u's edit signals, each
+// field's message from ve beside it, and Save and Cancel buttons. ve is nil
+// before a save has failed.
+templ EditRow(base string, u users.User, ve *users.ValidationError) {
+	<tr id={ rowID(u) } class="users-editing">
+		<td></td>
+		<td>
+			<input
+				data-bind={ "edit." + key(u) + ".name" }
+				aria-label="Name"
+				if errFor(ve, "name") != "" {
+					aria-invalid="true"
+				}
+			/>
+			@fieldError(errFor(ve, "name"))
+		</td>
+		<td>
+			<input
+				type="email"
+				data-bind={ "edit." + key(u) + ".email" }
+				aria-label="Email"
+				if errFor(ve, "email") != "" {
+					aria-invalid="true"
+				}
+			/>
+			@fieldError(errFor(ve, "email"))
+		</td>
+		<td>
+			<select
+				data-bind={ "edit." + key(u) + ".role" }
+				aria-label="Role"
+				if errFor(ve, "role") != "" {
+					aria-invalid="true"
+				}
+			>
+				for _, r := range users.Roles {
+					<option value={ string(r) }>{ string(r) }</option>
+				}
+			</select>
+			@fieldError(errFor(ve, "role"))
+		</td>
+		@fixedCells(u)
+		<td>
+			<button data-on:click={ "@put('" + userURL(base, u) + "')" }>Save</button>
+			<button data-on:click={ "@get('" + userURL(base, u) + "')" }>Cancel</button>
+		</td>
+	</tr>
+}
+
+// fixedCells are the cells of u that no edit changes: when it was created
+// and whether it is active.
+templ fixedCells(u users.User) {
+	<td>{ u.Created.UTC().Format("2006-01-02") }</td>
+	<td>
+		if u.Active {
+			Active
+		} else {
+			Inactive
+		}
+	</td>
+}
+
+// fieldError shows msg, when not empty, beside its field.
+templ fieldError(msg string) {
+	if msg != "" {
+		<span class="users-error">{ msg }</span>
+	}
+}
+
+// pageSignals returns the page's signals at p as JSON: p's query and an
+// empty selection.
+func pageSignals(p users.Page) string {
+	q := p.Query
+	b, _ := json.Marshal(Signals{Q: q.Q, Role: q.Role, Sort: q.Sort, Desc: q.Desc, Page: p.Page, Selected: map[string]bool{}})
+	return string(b)
+}
+
+// rows is the expression that asks for the table.
+func rows(base string) string { return "@get('" + base + "/rows')" }
+
+// ariaSort returns the aria-sort value of column f under q.
+func ariaSort(q users.Query, f users.Field) string {
+	switch {
+	case q.Sort != f:
+		return "none"
+	case q.Desc:
+		return "descending"
+	default:
+		return "ascending"
+	}
+}
+
+// key returns u's key in the selection and the edit signals.
+func key(u users.User) string { return "u" + strconv.Itoa(u.ID) }
+
+// rowID returns the id of u's row.
+func rowID(u users.User) string { return "user-" + strconv.Itoa(u.ID) }
+
+// userURL returns the address of u under base.
+func userURL(base string, u users.User) string { return base + "/users/" + strconv.Itoa(u.ID) }
+
+// errFor returns ve's message for field, or "" when ve is nil.
+func errFor(ve *users.ValidationError, field string) string {
+	if ve == nil {
+		return ""
+	}
+	return ve.For(field)
+}
+
+// jsString returns s as a JavaScript string literal.
+func jsString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}

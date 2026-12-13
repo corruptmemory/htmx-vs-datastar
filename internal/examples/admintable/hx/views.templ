@@ -1,0 +1,278 @@
+package hx
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/users"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// The table's messages that are not about one user.
+const (
+	// Gone answers a request about a user that no longer exists.
+	Gone = "That user no longer exists."
+	// NoneSelected answers a bulk action with no user selected.
+	NoneSelected = "Select at least one user."
+)
+
+// URL returns the address of the page that shows q, served at base.
+func URL(base string, q users.Query) string {
+	return withQuery(base+"/", q)
+}
+
+// BulkMessage reports that n users were activated, or deactivated when
+// active is false.
+func BulkMessage(active bool, n int) string {
+	verb, noun := "Deactivated", "users"
+	if active {
+		verb = "Activated"
+	}
+	if n == 1 {
+		noun = "user"
+	}
+	return fmt.Sprintf("%s %d %s.", verb, n, noun)
+}
+
+// Page is the admin table at p, with typed in the search input. Every
+// request from inside the page replaces the section unless it names
+// another target.
+templ Page(base string, p users.Page, typed string) {
+	@lab.HTMXPage("Admin table") {
+		<main class="users-page" hx-target:inherited="#users" hx-swap:inherited="outerHTML">
+			@filters(base, p.Query, typed)
+			@Section(base, p, "")
+		</main>
+	}
+}
+
+// filters is the filter form, with typed in the search input. It sends the
+// search, the role and the section's query to base + "/rows" at page 1.
+// It stays outside the section it replaces, so a swap leaves alone what
+// the user goes on typing.
+templ filters(base string, q users.Query, typed string) {
+	<form
+		id="filters"
+		class="users-filters"
+		hx-get={ base + "/rows" }
+		hx-trigger="submit, input changed delay:300ms target:#q, change target:#role"
+		hx-include="#query"
+		hx-vals="page:1"
+		hx-sync="this:replace"
+	>
+		<label>
+			Search
+			<input id="q" type="search" name="q" maxlength="100" value={ typed }/>
+		</label>
+		<label>
+			Role
+			<select id="role" name="role">
+				<option value="">any</option>
+				for _, r := range users.Roles {
+					<option value={ string(r) } selected?={ q.Role == r }>{ string(r) }</option>
+				}
+			</select>
+		</label>
+	</form>
+}
+
+// Section is the table at p with its pager and bulk buttons, and msg, when
+// not empty, in its status line. It holds p's sort, direction and page in
+// hidden inputs, which the filter form and the row and bulk actions send
+// with the filter's fields.
+templ Section(base string, p users.Page, msg string) {
+	<section id="users" class="users">
+		<div id="query" hidden>
+			{{ v := p.Query.Values() }}
+			for _, name := range []string{"sort", "desc", "page"} {
+				if v.Has(name) {
+					<input type="hidden" name={ name } value={ v.Get(name) }/>
+				}
+			}
+		</div>
+		<p id="table-msg" role="status">{ msg }</p>
+		<table class="users-table">
+			<thead>
+				<tr>
+					<th><span class="users-hidden">Select</span></th>
+					@sortHeader(base, p.Query, users.SortName, "Name")
+					@sortHeader(base, p.Query, users.SortEmail, "Email")
+					@sortHeader(base, p.Query, users.SortRole, "Role")
+					@sortHeader(base, p.Query, users.SortCreated, "Created")
+					<th>Status</th>
+					<th><span class="users-hidden">Actions</span></th>
+				</tr>
+			</thead>
+			<tbody hx-include:inherited="#filters, #query">
+				for _, u := range p.Users {
+					@Row(base, u)
+				}
+				if len(p.Users) == 0 {
+					<tr><td colspan="7">No users match.</td></tr>
+				}
+			</tbody>
+		</table>
+		<nav class="users-pager">
+			@pageLink(base, p, p.Page-1, "Previous")
+			<span>Page { strconv.Itoa(p.Page) } of { strconv.Itoa(p.Pages) }</span>
+			@pageLink(base, p, p.Page+1, "Next")
+		</nav>
+		<div class="users-bulk">
+			<button class="button" hx-post={ base + "/bulk/activate" } hx-include="#filters, #query, [name=id]">Activate</button>
+			<button class="button" hx-post={ base + "/bulk/deactivate" } hx-include="#filters, #query, [name=id]">Deactivate</button>
+		</div>
+	</section>
+}
+
+// sortHeader is the header of column f, labelled label, linking to the
+// table sorted by f, ascending, or in the other direction when q already
+// sorts by f.
+templ sortHeader(base string, q users.Query, f users.Field, label string) {
+	<th aria-sort={ ariaSort(q, f) }>
+		@link(base, users.Query{Q: q.Q, Role: q.Role, Sort: f, Desc: q.Sort == f && !q.Desc}, label, "")
+	</th>
+}
+
+// pageLink links to page n of p's query, labelled label, or shows label
+// alone when p has no page n.
+templ pageLink(base string, p users.Page, n int, label string) {
+	if n < 1 || n > p.Pages {
+		<a class="button" aria-disabled="true">{ label }</a>
+	} else {
+		@link(base, users.Query{Q: p.Query.Q, Role: p.Query.Role, Sort: p.Query.Sort, Desc: p.Query.Desc, Page: n}, label, "button")
+	}
+}
+
+// link is a link to the page at q, which htmx follows by asking base +
+// "/rows" for the table, labelled label, with class when not empty.
+templ link(base string, q users.Query, label, class string) {
+	<a
+		href={ templ.SafeURL(URL(base, q)) }
+		hx-get={ withQuery(base+"/rows", q) }
+		if class != "" {
+			class={ class }
+		}
+	>{ label }</a>
+}
+
+// Row shows u, with its checkbox and its Edit and Delete buttons. Its id is
+// "user-" and u's ID.
+templ Row(base string, u users.User) {
+	<tr id={ rowID(u) }>
+		<td><input type="checkbox" name="id" value={ strconv.Itoa(u.ID) } aria-label={ "Select " + u.Name }/></td>
+		<td>{ u.Name }</td>
+		<td>{ u.Email }</td>
+		<td>{ string(u.Role) }</td>
+		@fixedCells(u)
+		<td>
+			<button hx-get={ userURL(base, u) + "/edit" } hx-target="closest tr">Edit</button>
+			<button hx-delete={ userURL(base, u) } hx-confirm={ "Delete " + u.Name + "?" }>Delete</button>
+		</td>
+	</tr>
+}
+
+// EditRow shows u for editing: inputs holding e, each field's message from
+// ve beside it, and Save and Cancel buttons. ve is nil before a save has
+// failed. Save sends q, the table's query, in its address, since the row's
+// role field has the name of the filter's.
+templ EditRow(base string, u users.User, e users.Edit, ve *users.ValidationError, q users.Query) {
+	<tr id={ rowID(u) } class="users-editing">
+		<td></td>
+		<td>
+			<input
+				name="name"
+				value={ e.Name }
+				aria-label="Name"
+				if errFor(ve, "name") != "" {
+					aria-invalid="true"
+				}
+			/>
+			@fieldError(errFor(ve, "name"))
+		</td>
+		<td>
+			<input
+				type="email"
+				name="email"
+				value={ e.Email }
+				aria-label="Email"
+				if errFor(ve, "email") != "" {
+					aria-invalid="true"
+				}
+			/>
+			@fieldError(errFor(ve, "email"))
+		</td>
+		<td>
+			<select
+				name="role"
+				aria-label="Role"
+				if errFor(ve, "role") != "" {
+					aria-invalid="true"
+				}
+			>
+				for _, r := range users.Roles {
+					<option value={ string(r) } selected?={ e.Role == string(r) }>{ string(r) }</option>
+				}
+			</select>
+			@fieldError(errFor(ve, "role"))
+		</td>
+		@fixedCells(u)
+		<td>
+			<button hx-put={ withQuery(userURL(base, u), q) } hx-include="closest tr" hx-target="closest tr">Save</button>
+			<button hx-get={ userURL(base, u) } hx-target="closest tr">Cancel</button>
+		</td>
+	</tr>
+}
+
+// fixedCells are the cells of u that no edit changes: when it was created
+// and whether it is active.
+templ fixedCells(u users.User) {
+	<td>{ u.Created.UTC().Format("2006-01-02") }</td>
+	<td>
+		if u.Active {
+			Active
+		} else {
+			Inactive
+		}
+	</td>
+}
+
+// fieldError shows msg, when not empty, beside its field.
+templ fieldError(msg string) {
+	if msg != "" {
+		<span class="users-error">{ msg }</span>
+	}
+}
+
+// withQuery returns path with q's parameters, when it has any.
+func withQuery(path string, q users.Query) string {
+	if v := q.Values().Encode(); v != "" {
+		return path + "?" + v
+	}
+	return path
+}
+
+// ariaSort returns the aria-sort value of column f under q.
+func ariaSort(q users.Query, f users.Field) string {
+	switch {
+	case q.Sort != f:
+		return "none"
+	case q.Desc:
+		return "descending"
+	default:
+		return "ascending"
+	}
+}
+
+// rowID returns the id of u's row.
+func rowID(u users.User) string { return "user-" + strconv.Itoa(u.ID) }
+
+// userURL returns the address of u under base.
+func userURL(base string, u users.User) string { return base + "/users/" + strconv.Itoa(u.ID) }
+
+// errFor returns ve's message for field, or "" when ve is nil.
+func errFor(ve *users.ValidationError, field string) string {
+	if ve == nil {
+		return ""
+	}
+	return ve.For(field)
+}
