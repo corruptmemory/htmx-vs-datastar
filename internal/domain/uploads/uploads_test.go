@@ -54,6 +54,7 @@ func TestParseFileErrors(t *testing.T) {
 		{"NUL in a row", head + "1,Ann\x00,ann@example.com,Norway,team,2024-01-02\n", "Line 2 is not valid CSV."},
 		{"invalid UTF-8", head + "1,Ann,ann@example.com,Norway,team,2024-01-02\n2,\xff\xfe,b@example.com,Norway,team,2024-01-02\n", "Line 3 is not valid CSV."},
 		{"bare quote", head + "1,An\"n,ann@example.com,Norway,team,2024-01-02\n", "Line 2 is not valid CSV."},
+		{"unclosed quote", head + "1,\"Ann,ann@example.com,Norway,team,2024-01-02\n2,Bo,bo@example.com,Peru,team,2024-01-02\n3,Cy,cy@example.com,Peru,team,2024-01-02\n", "Line 2 is not valid CSV."},
 		{"too few fields", head + "1,Ann,ann@example.com\n", "Line 2 is not valid CSV."},
 		{"too many fields", head + "1,Ann,ann@example.com,Norway,team,2024-01-02,x\n", "Line 2 is not valid CSV."},
 		{"20,001 rows", tooMany, "The file has more than 20,000 rows."},
@@ -64,6 +65,10 @@ func TestParseFileErrors(t *testing.T) {
 			var fe *FileError
 			if !errors.As(err, &fe) || fe.Message != tt.want || err.Error() != tt.want {
 				t.Fatalf("err = %v, want %q", err, tt.want)
+			}
+			fe.Message = "changed by the caller"
+			if _, again := Parse(strings.NewReader(tt.in)); again == nil || again.Error() != tt.want {
+				t.Errorf("a second Parse gave %v after the first error was edited", again)
 			}
 			if res.Rows != 0 || len(res.Errors) != 0 {
 				t.Errorf("result = %+v with a file error", res)
@@ -128,7 +133,9 @@ func TestRowErrors(t *testing.T) {
 		"6,Flo Ray,flo@example.com,Peru,starter,2024-02-30\n" +
 		"7,,bad,Peru,nope,never\n" +
 		"8,Gus Orr,gus@example,Peru,team,2024-01-02\n" +
-		"9,Hal Poe,hal@example.com,Peru,Team,2024-01-02\n"
+		"9,Hal Poe,hal@example.com,Peru,Team,2024-01-02\n" +
+		"10,Ida Roe,ida@example.com,Peru,gold,2024-13-45\n" +
+		"11,,jo@example.com,Peru,team,tomorrow\n"
 	res, err := Parse(strings.NewReader(in))
 	if err != nil {
 		t.Fatal(err)
@@ -142,8 +149,10 @@ func TestRowErrors(t *testing.T) {
 		{7, "Row 7: the email is not valid."},
 		{8, "Row 8: the email is not valid."},
 		{9, "Row 9: the plan must be starter, team or business."},
+		{10, "Row 10: the plan must be starter, team or business."},
+		{11, "Row 11: the sign-up date must be YYYY-MM-DD."},
 	}
-	if res.Rows != 9 || fmt.Sprint(res.Errors) != fmt.Sprint(want) {
+	if res.Rows != 11 || fmt.Sprint(res.Errors) != fmt.Sprint(want) {
 		t.Errorf("Parse = %d rows, %v\nwant %v", res.Rows, res.Errors, want)
 	}
 }

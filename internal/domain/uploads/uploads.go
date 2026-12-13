@@ -63,12 +63,14 @@ type FileError struct{ Message string }
 // Error returns the message.
 func (e *FileError) Error() string { return e.Message }
 
-var (
-	errEmpty   = &FileError{"The file is empty."}
-	errHeader  = &FileError{"The first line must be the header " + strings.Join(Header, ",") + "."}
-	errNoRows  = &FileError{"The file has no rows after the header."}
-	errTooMany = &FileError{"The file has more than 20,000 rows."}
-)
+// Each file error is built fresh, so a caller editing a returned message
+// changes nothing else.
+func errEmpty() *FileError { return &FileError{"The file is empty."} }
+func errHeader() *FileError {
+	return &FileError{"The first line must be the header " + strings.Join(Header, ",") + "."}
+}
+func errNoRows() *FileError  { return &FileError{"The file has no rows after the header."} }
+func errTooMany() *FileError { return &FileError{"The file has more than 20,000 rows."} }
 
 // errNotValid returns the error for a record on line that is not valid CSV.
 func errNotValid(line int) *FileError {
@@ -93,12 +95,12 @@ func Parse(r io.Reader) (Result, error) {
 	head, err := readRecord(rd)
 	switch {
 	case errors.Is(err, io.EOF):
-		return Result{}, errEmpty
+		return Result{}, errEmpty()
 	case err != nil:
 		return Result{}, err
 	}
 	if !slices.Equal(head, Header) {
-		return Result{}, errHeader
+		return Result{}, errHeader()
 	}
 	rd.FieldsPerRecord = len(Header)
 
@@ -112,7 +114,7 @@ func Parse(r io.Reader) (Result, error) {
 			return Result{}, err
 		}
 		if res.Rows == MaxRows {
-			return Result{}, errTooMany
+			return Result{}, errTooMany()
 		}
 		res.Rows++
 		if msg := checkRow(rec); msg != "" {
@@ -120,7 +122,7 @@ func Parse(r io.Reader) (Result, error) {
 		}
 	}
 	if res.Rows == 0 {
-		return Result{}, errNoRows
+		return Result{}, errNoRows()
 	}
 	return res, nil
 }
@@ -133,7 +135,7 @@ func readRecord(rd *csv.Reader) ([]string, error) {
 	var pe *csv.ParseError
 	switch {
 	case errors.As(err, &pe):
-		return nil, errNotValid(pe.Line)
+		return nil, errNotValid(pe.StartLine)
 	case err != nil:
 		if errors.Is(err, io.EOF) {
 			return nil, io.EOF
