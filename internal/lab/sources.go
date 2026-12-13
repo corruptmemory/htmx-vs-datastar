@@ -121,12 +121,14 @@ type comment struct{ open, close string }
 // code and a comment counts, and a line wholly inside a block comment does
 // not.
 //
-// Comment markers are found by their characters alone, without parsing
-// string literals, so a // or /* inside a string is taken for a comment.
-// That inaccuracy is accepted: a line with code before the marker still
-// counts, which is the usual case, but a line of a multi-line string that
-// starts with the marker, or a line a false /* seems to open a comment over,
-// is not counted.
+// A comment marker inside a string that opens and closes on one line is not
+// a comment. Strings are quoted spans found line by line: "…", '…' and `…`,
+// except '…' in templ, where an apostrophe is far more often text than a
+// quote. A quote not closed on its line runs to the line's end, so a marker
+// on a later line of a multi-line string, such as a Go raw string or a
+// JavaScript template literal, is taken for a comment. That inaccuracy is
+// accepted: a line of such a string that starts with the marker, or a line a
+// false /* seems to open a comment over, is not counted.
 func CountLines(kind SourceKind, text string) int {
 	n, _ := scan(kind, text)
 	return n
@@ -134,8 +136,8 @@ func CountLines(kind SourceKind, text string) int {
 
 // EndsInComment reports whether text, a file of kind, ends inside a block
 // comment as [CountLines] reads it. A file that compiles cannot, so a true
-// answer means CountLines took a comment opener inside a string for a
-// comment and left the lines after it uncounted.
+// answer means CountLines took a comment opener inside a multi-line string
+// for a comment and left the lines after it uncounted.
 func EndsInComment(kind SourceKind, text string) bool {
 	_, closer := scan(kind, text)
 	return closer != ""
@@ -145,12 +147,14 @@ func EndsInComment(kind SourceKind, text string) bool {
 // the block comment still open at its end ("" for none).
 func scan(kind SourceKind, text string) (n int, closer string) {
 	comments := []comment{{"//", ""}, {"/*", "*/"}}
+	quotes := "\"'`"
 	if kind == SourceTempl {
 		comments = append(comments, comment{"<!--", "-->"})
+		quotes = "\"`"
 	}
 	for line := range strings.SplitSeq(text, "\n") {
 		var code bool
-		code, closer = scanLine(line, closer, comments)
+		code, closer = scanLine(line, closer, comments, quotes)
 		if code {
 			n++
 		}
@@ -159,9 +163,10 @@ func scan(kind SourceKind, text string) (n int, closer string) {
 }
 
 // scanLine reports whether line holds code, given closer, the closer of the
-// block comment open where the line starts ("" for none). It also returns
-// the closer of the block comment still open where the line ends.
-func scanLine(line, closer string, comments []comment) (code bool, open string) {
+// block comment open where the line starts ("" for none), and quotes, the
+// characters that open a string outside a comment. It also returns the
+// closer of the block comment still open where the line ends.
+func scanLine(line, closer string, comments []comment, quotes string) (code bool, open string) {
 	rest := line
 	for {
 		if closer != "" {
@@ -172,7 +177,7 @@ func scanLine(line, closer string, comments []comment) (code bool, open string) 
 			rest = rest[i+len(closer):]
 			closer = ""
 		}
-		at, c := firstComment(rest, comments)
+		at, c := firstComment(rest, comments, quotes)
 		if at < 0 {
 			return code || strings.TrimSpace(rest) != "", ""
 		}
@@ -186,13 +191,42 @@ func scanLine(line, closer string, comments []comment) (code bool, open string) 
 }
 
 // firstComment returns where the earliest comment opener in s starts, and
-// its comment, or -1 when s has none.
-func firstComment(s string, comments []comment) (int, comment) {
-	at, first := -1, comment{}
-	for _, c := range comments {
-		if i := strings.Index(s, c.open); i >= 0 && (at < 0 || i < at) {
-			at, first = i, c
+// its comment, or -1 when s has none. It reads s from the left and skips
+// each quoted span: at a character of quotes it jumps past the same
+// character that closes the span, so an opener inside a string does not
+// count. A backslash escapes the next character inside "…" and '…', but not
+// inside `…`, which is a raw string in Go. A quote with no closer runs to the
+// end of s.
+func firstComment(s string, comments []comment, quotes string) (int, comment) {
+	for i := 0; i < len(s); i++ {
+		if q := s[i]; strings.IndexByte(quotes, q) >= 0 {
+			end := closingQuote(s[i+1:], q)
+			if end < 0 {
+				return -1, comment{}
+			}
+			i += 1 + end // the closing quote; the loop steps past it
+			continue
+		}
+		for _, c := range comments {
+			if strings.HasPrefix(s[i:], c.open) {
+				return i, c
+			}
 		}
 	}
-	return at, first
+	return -1, comment{}
+}
+
+// closingQuote returns the index in s of the quote q that closes a span
+// opened just before s, or -1 when s has none. A backslash escapes the next
+// character, except in a span quoted with `.
+func closingQuote(s string, q byte) int {
+	for i := 0; i < len(s); i++ {
+		switch {
+		case s[i] == q:
+			return i
+		case s[i] == '\\' && q != '`':
+			i++
+		}
+	}
+	return -1
 }

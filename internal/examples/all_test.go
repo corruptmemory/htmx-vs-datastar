@@ -23,8 +23,8 @@ func TestAllMakesALab(t *testing.T) {
 
 // TestSourcesEndOutsideComments guards the source panel's line counts. A
 // file that compiles never ends inside a block comment, so one that seems to
-// has a comment opener inside a string, which lab.CountLines takes for a
-// comment, leaving every line after it uncounted.
+// has a comment opener inside a multi-line string, which lab.CountLines takes
+// for a comment, leaving every line after it uncounted.
 func TestSourcesEndOutsideComments(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		examples := All(Deps{Clock: clock.System{}, Seed: 1})

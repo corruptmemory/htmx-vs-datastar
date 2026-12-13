@@ -40,13 +40,12 @@ that stays open. Each replaces a default that fails this pattern (Datastar 1.0.5
 reopens it as soon as it is shown, without spending a retry. Read from source: on hide the
 visibility handler aborts the request, and on show it calls the same rebuild that a retry's timer
 calls, while only the retry path counts a retry (`fetch.ts:498-512`, `:537-549`). Each stream
-begins with every card's
-current state, so nothing is lost while hidden: on show every card is current as soon as the stream
-reopens. The reference calls `openWhenHidden: true` "useful for dashboards" at a cost in battery
-and connections, and Datastar's [progress bar](https://data-star.dev/examples/progress_bar)
-example sets it so that a running job's progress keeps arriving; this dashboard needs nothing from
-the stream while no one is looking. htmx closes and reopens the same way by default
-(`sse.pauseOnBackground`).
+begins with every card's current state, so nothing is lost while hidden: on show every card is
+current as soon as the stream reopens. The reference calls `openWhenHidden: true` "useful for
+dashboards" at a cost in battery and connections, and Datastar's
+[progress bar](https://data-star.dev/examples/progress_bar) example sets it so that a running
+job's progress keeps arriving; this dashboard needs nothing from the stream while no one is
+looking. htmx closes and reopens the same way by default (`sse.pauseOnBackground`).
 
 The htmx page needs no settings for this pattern. `hx-sse:connect` reconnects without limit,
 after a clean end as well as a drop, waiting 500 ms ±30% once it notices the drop and doubling
@@ -76,8 +75,9 @@ source rather than seen say so and cite the file and line. KB means 1,024 B.
 
 ### Requests and bytes in 10 seconds
 
-The panes were reloaded with Reset and left streaming for 10 s, then closed, so that each stream
-ended and its bytes were counted. Each column made 2 requests: `GET /` and one `GET /stream`.
+The panes were reloaded with Reset and left streaming for 10 s, then closed: the streams never end
+on their own, so each column was measured over the same 10 s. Each column made 2 requests:
+`GET /` and one `GET /stream`.
 
 - **gzip off, 59 events in each stream:**
   - ds-sdk: page 2,735 B; stream 23,652 B.
@@ -175,10 +175,11 @@ instead, measured the same way and not adopted:
 ### Line counts
 
 From the source panel, and the same in two independent counts of lines that hold more than space
-and comments, one that skips string literals and one with grep. No file in these columns has a `/*`
-inside a string, which the panel's counter would misread, and a test fails if any file in any
-column ends inside what the counter takes for a comment (`internal/examples/all_test.go`). Every
-column also uses `internal/domain/metrics`, which the panel names without counting.
+and comments, one that skips string literals and one with grep. No file in these columns has a
+`/*` inside a multi-line string, which the panel's counter would misread, and a test fails if any
+file in any column ends inside what the counter takes for a comment
+(`internal/examples/all_test.go`). Every column also uses `internal/domain/metrics`, which the
+panel names without counting.
 
 - **ds-sdk:** 91 lines (`ds/views.templ` 55, `dssdk/handlers.go` 36), nothing shared in the
   repository. It relies on datastar-go, whose package holds 995 lines of code outside the panel.

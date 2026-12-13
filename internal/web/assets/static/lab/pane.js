@@ -6,8 +6,8 @@
 //   - url: the page's path and query;
 //   - controls: [[name, value], ...], the values the page's named controls
 //     hold: each form's as its submission would send them, then those of
-//     named controls outside any form, leaving out unchecked checkboxes and
-//     radio buttons and disabled controls;
+//     named controls outside any form, leaving out buttons, unchecked
+//     checkboxes and radio buttons, and disabled controls;
 //   - disabled: the controls the page has disabled, each described;
 //
 // and, by library:
@@ -42,6 +42,10 @@
     }
   }
 
+  // buttonTypes are the input types that make a button. FormData leaves a
+  // form's buttons out, so controls leaves out those outside forms too.
+  const buttonTypes = new Set(["submit", "button", "reset", "image"]);
+
   // controls returns the values of the page's named controls: each form's,
   // then those of named controls outside any form.
   function controls() {
@@ -52,7 +56,8 @@
       }
     }
     for (const c of document.querySelectorAll("input[name], select[name], textarea[name]")) {
-      if (c.form || c.disabled || ((c.type === "checkbox" || c.type === "radio") && !c.checked)) {
+      if (c.form || c.disabled || buttonTypes.has(c.type) ||
+          ((c.type === "checkbox" || c.type === "radio") && !c.checked)) {
         continue;
       }
       if (c.type === "file") {

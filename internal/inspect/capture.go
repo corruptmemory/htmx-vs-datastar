@@ -3,6 +3,7 @@ package inspect
 import (
 	"compress/gzip"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -41,6 +42,13 @@ type Options struct {
 // entry is recorded even when the handler panics; the panic then continues
 // with the same value, so [http.ErrAbortHandler] still reaches the server.
 //
+// Statuses follow the rules of the server's own writer: the header is fixed
+// when the handler gives the status, a second status is superfluous, and a
+// status given before the handler panicked is sent before the panic
+// continues, unless the panic is [http.ErrAbortHandler]. A middleware that
+// recovers the panic and then gives a status of its own, such as a 500, finds
+// it superfluous, as it would without Capture.
+//
 // The request body is recorded as the handler reads it, and only what it
 // reads. The writer the handler gets supports [http.Flusher] and
 // [http.NewResponseController]: a flush flushes the compressor and then the
@@ -77,7 +85,7 @@ func Capture(st *Store, o Options) func(http.Handler) http.Handler {
 			}
 			defer func() {
 				p := recover()
-				cw.finish(p != nil)
+				cw.finish(p)
 				if p != nil {
 					panic(p)
 				}
@@ -186,8 +194,10 @@ type captureWriter struct {
 	rc   *http.ResponseController // flushes the server's writer
 	gz   *gzip.Writer             // writes to wire; nil unless compressing
 
-	wroteHeader  bool // the status is decided
-	held         bool // the status waits for the first Write to sniff a type
+	wroteHeader  bool        // the status is decided
+	held         bool        // the status waits for the first Write to sniff a type
+	heldHeader   http.Header // the header as it stood when the held status was given
+	superfluous  []int       // statuses given while one was held, for the server to log
 	status       int
 	respType     string
 	respEncoding string
@@ -207,22 +217,22 @@ func (cw *captureWriter) Header() http.Header { return cw.wire.w.Header() }
 // a body, given while the handler has set no Content-Type and no
 // Content-Encoding, is held until the first Write, which sniffs the type from
 // its bytes as the server would; a flush, or the handler's return, sends a
-// held status untyped. Any other status is sent at once. Here the response
-// becomes an event stream or not, and compressed or not; a stream's exchange
-// entry is recorded. Informational (1xx) codes pass straight through.
+// held status untyped. Any other status is sent at once. As on the server's
+// own writer, the header is fixed here: a held status is sent with the header
+// as it stood at this call, so a header set later is not sent. When the
+// status is sent, the response becomes an event stream or not, and
+// compressed or not, and a stream's exchange entry is recorded.
+//
+// A status given after the first is superfluous and goes to the server's
+// writer, which logs it. One given while the first is held goes there just
+// after the first is sent, so the first Write still sniffs the type.
+// Informational (1xx) codes given before the status pass straight through.
 func (cw *captureWriter) WriteHeader(code int) {
 	switch {
-	case code >= 100 && code < 200:
-		cw.wire.w.WriteHeader(code)
-		return
 	case cw.held:
-		// A second status: send the first, and let the server log this one
-		// as superfluous.
-		cw.sendHeader(true)
-		cw.wire.w.WriteHeader(code)
+		cw.superfluous = append(cw.superfluous, code)
 		return
-	case cw.wroteHeader:
-		// A superfluous second status goes to the server, which logs it.
+	case cw.wroteHeader, code >= 100 && code < 200:
 		cw.wire.w.WriteHeader(code)
 		return
 	}
@@ -232,16 +242,36 @@ func (cw *captureWriter) WriteHeader(code int) {
 	if _, typed := h["Content-Type"]; !typed && h.Get("Content-Encoding") == "" &&
 		code != http.StatusNoContent && code != http.StatusNotModified {
 		cw.held = true
+		cw.heldHeader = h.Clone()
 		return
 	}
 	cw.sendHeader(true)
+}
+
+// release sends the held status with the header as it stood when the status
+// was given, and typ as its Content-Type unless typ is "", compressing it as
+// [captureWriter.sendHeader] does when compress is set. It then passes each
+// status given while this one was held to the server's writer, which logs it
+// as superfluous.
+func (cw *captureWriter) release(typ string, compress bool) {
+	h := cw.Header()
+	clear(h)
+	maps.Copy(h, cw.heldHeader)
+	if typ != "" {
+		h.Set("Content-Type", typ)
+	}
+	cw.held, cw.heldHeader = false, nil
+	cw.sendHeader(compress)
+	for _, code := range cw.superfluous {
+		cw.wire.w.WriteHeader(code)
+	}
+	cw.superfluous = nil
 }
 
 // sendHeader sends the status WriteHeader recorded, compressing the response
 // when compress is set and [captureWriter.compresses] allows it, and records
 // a stream's exchange entry.
 func (cw *captureWriter) sendHeader(compress bool) {
-	cw.held = false
 	h := cw.Header()
 	if compress && cw.compresses(cw.status) {
 		h.Set("Content-Encoding", "gzip")
@@ -278,8 +308,7 @@ func (cw *captureWriter) Write(p []byte) (int, error) {
 		if len(p) == 0 {
 			return 0, nil
 		}
-		cw.Header().Set("Content-Type", http.DetectContentType(p))
-		cw.sendHeader(true)
+		cw.release(http.DetectContentType(p), true)
 	}
 	var n int
 	var err error
@@ -305,7 +334,7 @@ func (cw *captureWriter) FlushError() error {
 		cw.WriteHeader(http.StatusOK)
 	}
 	if cw.held {
-		cw.sendHeader(true)
+		cw.release("", true)
 	}
 	var err error
 	if cw.gz != nil {
@@ -325,16 +354,21 @@ func (cw *captureWriter) Flush() { _ = cw.FlushError() }
 // Unwrap returns the server's writer, for [http.ResponseController].
 func (cw *captureWriter) Unwrap() http.ResponseWriter { return cw.wire.w }
 
-// finish ends the response when the handler returns and records the final
-// entry. A status still held is sent uncompressed, since nothing was written.
-// After a panic it leaves the compressor open, and a held status unsent: the
-// response is being aborted.
-func (cw *captureWriter) finish(panicked bool) {
+// finish ends the response when the handler returns, or panics with p, and
+// records the final entry. A status still held is sent untyped and
+// uncompressed, since nothing was written, and then any status given after
+// it. After a panic with [http.ErrAbortHandler] the held status stays unsent:
+// the response is being aborted. After any other panic it is sent, headers
+// only, before the panic continues, since the server would send it once a
+// middleware recovers the panic; a status that middleware sets is then
+// superfluous. After any panic the compressor is left open.
+func (cw *captureWriter) finish(p any) {
+	panicked := p != nil
 	switch {
-	case cw.held && panicked:
+	case cw.held && p == http.ErrAbortHandler:
 		cw.status = 0 // never sent
 	case cw.held:
-		cw.sendHeader(false)
+		cw.release("", false)
 	case !cw.wroteHeader && !panicked:
 		// The server sends 200 for a handler that wrote nothing.
 		cw.status = http.StatusOK

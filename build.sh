@@ -209,7 +209,7 @@ function run_certs() {
 # check_smoke is the smoke test's preflight: the programs, browser and certificate it needs.
 # A certificate that --certs is about to make is not checked.
 function check_smoke() {
-  check_available playwright-cli mkcert curl
+  check_available playwright-cli mkcert curl jq
   if [[ ! -x "$SMOKE_BROWSER" ]]; then
     echo "ERROR: browser missing: $SMOKE_BROWSER"
     exit 1
@@ -294,9 +294,8 @@ function run_smoke() {
   slugs="$(curl -fsS --max-time 10 --cacert "$ca" "$base/" | grep -o 'href="/x/[a-z0-9-]*"' | sed -e 's|^href="/x/||' -e 's|"$||')" ||
     smoke_fail "the index links to no comparison page"
 
-  cat >"$SMOKE_DIR/cli.config.json" <<EOF
-{"browser": {"launchOptions": {"executablePath": "$SMOKE_BROWSER", "headless": true}}}
-EOF
+  jq -n --arg b "$SMOKE_BROWSER" '{browser: {launchOptions: {executablePath: $b, headless: true}}}' \
+    >"$SMOKE_DIR/cli.config.json"
   SMOKE_SESSION="lab-smoke-$$"
   pw open --config="$SMOKE_DIR/cli.config.json" >/dev/null ||
     smoke_fail "playwright-cli could not open $SMOKE_BROWSER"

@@ -40,6 +40,13 @@ func TestCountLines(t *testing.T) {
 		{"js code", SourceJS, "const a = 1; // c\nlet b = 2;", 2},
 		{"js html comment is code", SourceJS, "<!-- c -->", 1},
 		{"crlf line ends", SourceGo, "// c\r\nx := 1\r\n\r\n", 1},
+		{"go block opener in a string", SourceGo, "s := \"/*\"\nt := 1\n", 2},
+		{"js block opener in a string", SourceJS, "const g = 'a/*b';\nlet n = 1;\n", 2},
+		{"go escaped quote stays in the string", SourceGo, "u := \"a\\\"//b\"\n", 1},
+		{"go rune holding a double quote", SourceGo, "c := '\"' /* a\nb\n*/\nd := 2\n", 2},
+		{"go raw string", SourceGo, "r := `//x`\n", 1},
+		{"templ apostrophe is text", SourceTempl, "<p>Don't</p> <!-- a\nb -->\n<p>x</p>\n", 2},
+		{"go unclosed quote ends at the line's end", SourceGo, "s := \"open\n/* a\nb */\nt := 1\n", 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -89,10 +96,13 @@ func TestEndsInComment(t *testing.T) {
 	}{
 		{"go no comment", SourceGo, "package p\n", false},
 		{"go closed block", SourceGo, "/* a\nb */\npackage p\n", false},
-		{"go opener in a string", SourceGo, "r.Get(\"/static/*\", h)\nfunc F() {}\n", true},
+		{"go opener in a string", SourceGo, "x := \"/*\"\n", false},
+		{"go route glob in a string", SourceGo, "r.Get(\"/static/*\", h)\nfunc F() {}\n", false},
+		{"go opener in a multi-line raw string", SourceGo, "s := `a\n/* b\n`\nfunc F() {}\n", true},
 		{"go opener in a line comment", SourceGo, "// see /static/*\nfunc F() {}\n", false},
 		{"templ open html comment", SourceTempl, "<!-- a\n<p>hi</p>\n", true},
-		{"js glob in a string", SourceJS, "const g = \"src/*.js\";\n", true},
+		{"js glob in a string", SourceJS, "const g = \"src/*.js\";\n", false},
+		{"js opener in a multi-line template literal", SourceJS, "const t = `a\n/* b`;\n", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

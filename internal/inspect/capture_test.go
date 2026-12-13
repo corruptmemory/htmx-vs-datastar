@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/corruptmemory/htmx-vs-datastar/internal/session"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
+	"github.com/go-chi/chi/v5/middleware"
 )
 
 const testSess session.ID = "s1"
@@ -202,7 +204,7 @@ func TestCaptureUntypedStatus(t *testing.T) {
 				w.WriteHeader(http.StatusInternalServerError)
 				io.WriteString(w, page)
 			}
-		}, 422, "", "", page},
+		}, 422, html, "", page},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -250,6 +252,115 @@ func statusThenWrite(body string) func(*testing.T, *httptest.ResponseRecorder) h
 			w.WriteHeader(422)
 			io.WriteString(w, body)
 		}
+	}
+}
+
+// clientView is what a client sees of a response: its status, its header
+// without the fields that compression and the clock change, its body,
+// gunzipped, and whether the server logged a superfluous WriteHeader call.
+type clientView struct {
+	status      int
+	header      http.Header
+	body        string
+	superfluous bool
+}
+
+// clientSees serves h inside chi's Recoverer on a test server, sends it one
+// GET that accepts gzip, and returns what the client sees and the response's
+// Content-Encoding.
+func clientSees(t *testing.T, h http.Handler) (v clientView, encoding string) {
+	t.Helper()
+	var serverLog bytes.Buffer
+	srv := httptest.NewUnstartedServer(middleware.Recoverer(h))
+	srv.Config.ErrorLog = log.New(&serverLog, "", 0)
+	srv.Start()
+	defer srv.Close()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Close() // waits for the handler, so its log is complete
+	v = clientView{status: resp.StatusCode, header: resp.Header.Clone(), body: string(b)}
+	encoding = resp.Header.Get("Content-Encoding")
+	if encoding == "gzip" {
+		var complete bool
+		if v.body, complete = gunzip(t, b); !complete {
+			t.Error("gzip stream not closed")
+		}
+	}
+	for _, name := range []string{"Content-Encoding", "Content-Length", "Date", "Vary"} {
+		v.header.Del(name)
+	}
+	v.superfluous = strings.Contains(serverLog.String(), "superfluous response.WriteHeader")
+	return v, encoding
+}
+
+// sameAsBare serves h twice, bare and behind Capture with gzip on, both as
+// [clientSees] does, and fails the test unless the client sees the same both
+// times. It returns what the client saw behind Capture, and the response's
+// Content-Encoding there.
+func sameAsBare(t *testing.T, h http.HandlerFunc) (clientView, string) {
+	t.Helper()
+	st := NewStore(100)
+	defer st.Close()
+	bare, _ := clientSees(t, h)
+	captured, encoding := clientSees(t, Capture(st, Options{Pane: testPane, BodyLimit: 1024, Gzip: gzipOn})(h))
+	if !reflect.DeepEqual(captured, bare) {
+		t.Errorf("behind Capture the client sees\n%+v\nwithout it\n%+v", captured, bare)
+	}
+	return captured, encoding
+}
+
+// TestHeldStatusSnapshotsHeader covers a header set after WriteHeader, which
+// net/http does not send.
+func TestHeldStatusSnapshotsHeader(t *testing.T) {
+	v, enc := sameAsBare(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		w.Header().Set("X-After", "1")
+		io.WriteString(w, "hi")
+	})
+	if v.status != http.StatusCreated || v.header.Get("X-After") != "" || v.body != "hi" || enc != "gzip" {
+		t.Errorf("status %d, X-After %q, body %q, encoding %q; want 201, none, hi, gzip",
+			v.status, v.header.Get("X-After"), v.body, enc)
+	}
+}
+
+// TestHeldStatusIgnoresSecondStatus covers a second status while the first
+// is held: net/http logs it as superfluous and still sniffs the type from the
+// first Write.
+func TestHeldStatusIgnoresSecondStatus(t *testing.T) {
+	v, enc := sameAsBare(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		w.WriteHeader(http.StatusInternalServerError)
+		io.WriteString(w, "<p>x</p>")
+	})
+	const html = "text/html; charset=utf-8"
+	if v.status != http.StatusAccepted || v.header.Get("Content-Type") != html || !v.superfluous || enc != "gzip" {
+		t.Errorf("status %d, Content-Type %q, superfluous logged %v, encoding %q; want 202, %q, true, gzip",
+			v.status, v.header.Get("Content-Type"), v.superfluous, enc, html)
+	}
+}
+
+// TestPanicAfterUntypedStatus covers a panic after a status that is held for
+// a type: net/http has recorded the status, so the 500 that Recoverer sends
+// is superfluous. Capture sends the held status headers only, uncompressed.
+func TestPanicAfterUntypedStatus(t *testing.T) {
+	v, enc := sameAsBare(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		panic("boom")
+	})
+	if v.status != http.StatusOK || !v.superfluous || enc != "" {
+		t.Errorf("status %d, superfluous logged %v, encoding %q; want 200, true, none", v.status, v.superfluous, enc)
 	}
 }
 

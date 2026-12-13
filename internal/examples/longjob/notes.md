@@ -6,11 +6,10 @@ that opens the job's event stream. Each message replaces the panel until the job
 server ends the stream, and the finished panel has no such element. With its default `retry`,
 Datastar does not reopen a stream the server has ended; htmx would, but the finished panel removes
 the element, and htmx closes a connection whose element leaves the page. Datastar opens the stream
-with
-`data-init="@get(…)"` and morphs each `datastar-patch-elements` event into the panel; htmx opens it
-with `hx-sse:connect` and morphs each message into the panel (`hx-swap="outerMorph"`), or, in its
-poll mode, asks for the panel every second while the job runs. Kill streams drops the streams
-mid-job, which shows how each library resumes one.
+with `data-init="@get(…)"` and morphs each `datastar-patch-elements` event into the panel; htmx
+opens it with `hx-sse:connect` and morphs each message into the panel (`hx-swap="outerMorph"`),
+or, in its poll mode, asks for the panel every second while the job runs. Kill streams drops the
+streams mid-job, which shows how each library resumes one.
 
 ## Configuration
 
@@ -66,13 +65,12 @@ panes, starting from the current step, and the job ran to the end.
 
 The htmx stream needs no settings. `hx-sse:connect` reconnects after a dropped stream with a delay
 of 500 ms ±30% once it notices the drop; in the lab Kill streams was followed by a new `/watch`
-638 ms later. It would also
-reconnect after a clean end, but the finished panel removes the element first, and htmx closes a
-connection when its element leaves the page (`hx-sse.js` keeps reading only while the element is
-connected, and closes the stream when htmx cleans the element up). By default
-(`sse.pauseOnBackground`) a hidden page closes the stream and reopens it when shown; in the lab it
-reopened 387 ms after the pane was shown, and its first message brought the pane to the current
-step.
+638 ms later. It would also reconnect after a clean end, but the finished panel removes the
+element first, and htmx closes a connection when its element leaves the page (`hx-sse.js` keeps
+reading only while the element is connected, and closes the stream when htmx cleans the element
+up). By default (`sse.pauseOnBackground`) a hidden page closes the stream and reopens it when
+shown; in the lab it reopened 387 ms after the pane was shown, and its first message brought the
+pane to the current step.
 
 The htmx poll mode puts `hx-get`, `hx-trigger="every 1s"` and `hx-swap="outerMorph"` on the root of
 a running panel. The finished panel's root has none of them, and when a morph removes an `hx-*`
