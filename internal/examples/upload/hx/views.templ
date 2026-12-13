@@ -51,11 +51,21 @@ templ Page(base string, job jobs.Job, has bool) {
 	}
 }
 
-// Uploaded is the answer to a good upload: the panel of job, and
-// #upload-msg emptied out of band.
-templ Uploaded(base string, job jobs.Job) {
+// Accepted is the answer to an accepted file: the [Panel] of its running
+// job, and #upload-msg emptied out of band.
+templ Accepted(base string, job jobs.Job) {
 	@Panel(base, job, true)
 	@message(true)
+}
+
+// Update is a message of the watch: the [Panel] of job, or of no job when
+// has is false. Once the job has finished it also empties #upload-msg out
+// of band, so that a refusal shown while the job ran ends with it.
+templ Update(base string, job jobs.Job, has bool) {
+	@Panel(base, job, has)
+	if has && job.Finished() {
+		@message(true)
+	}
 }
 
 // Problem is the answer to a bad upload: msg alone, which the form's

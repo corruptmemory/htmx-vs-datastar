@@ -6,9 +6,10 @@ not valid CSV, over 20,000 rows or over 5 MiB) is refused with a message and sta
 file that passes starts a job on the long job's runner (example 5), whose 20 steps each take a
 slice of the rows and add that slice's row errors as they complete. The answer to the upload is
 the panel of the running job, and that panel holds the element that opens the job's event stream,
-as in the long job. Datastar posts the form with `@post(…, {contentType: 'form'})` and morphs
-`datastar-patch-elements` events; htmx posts it with `hx-post` and `hx-encoding`, and follows the
-job with `hx-sse:connect`.
+as in the long job. Datastar posts the form with `@post(…, {contentType: 'form'})`, morphs the
+HTML of the answer into the page by id, and follows the job with `datastar-patch-elements`
+events; htmx posts it with `hx-post` and `hx-encoding`, and follows the job with
+`hx-sse:connect`.
 
 ## Configuration
 
@@ -35,8 +36,26 @@ The file is never stored: the handler parses it and keeps only the job's row err
 `GET /sample.csv?rows=N` answers `text/csv; charset=utf-8` with `Content-Disposition: attachment;
 filename="customers-N.csv"` for N of 200, 2,000 or 20,000, and 400 for anything else.
 
+**The end of a job, the same in every column.** The last message of `GET /watch`, the panel of the
+finished job, also empties `#upload-msg`, so that "A job is already running." does not stay
+beside "succeeded". It does so at the end of every job, whether or not a refusal is showing:
+sending the clear only after a refusal would take state the server does not otherwise keep, a
+record per session of its last answer, shared between `POST /upload` and `GET /watch` in each
+column. The clear costs 36 B in Datastar and 60 B in htmx once a job (counted), in streams of
+26,393 B to 30,107 B here. It also empties a file problem shown while the job ran.
+
 **Datastar.**
 
+- **`POST /upload` answers `text/html`.** Datastar patches a 200 `text/html` answer as elements,
+  each morphed into the element with its id, as it does a `datastar-patch-elements` event
+  ([actions reference](https://data-star.dev/reference/actions), "Response Handling"; read from
+  source, `datastar.js:9`:
+  `if(ce?.includes("text/html"))return await k("datastar-patch-elements",…)`). A refused file is
+  answered with `#upload-msg` holding its message; an accepted one with the panel of the running
+  job and `#upload-msg` emptied. Each answer is one body, so it needs no stream. datastar-go v1.2.2
+  writes event streams only, so ds-sdk writes this answer with templ's handler, as ds-raw does,
+  and the two columns' `/upload` code is the same. `GET /watch` stays an event stream. The
+  event-stream answer was built and measured too (Lighter markup).
 - `{contentType: 'form'}` on the form's `@post`. The default, `'json'`, sends the signals, not the
   form. In form mode Datastar builds `new FormData(form)` and sends it as `multipart/form-data`
   only when the form's `enctype` attribute says so; otherwise it sends the form URL-encoded, which
@@ -110,24 +129,24 @@ All three panes showed the same, in the same order:
 | 6 MiB | The file is over 5 MiB. | No file processed yet. |
 | 2,000 rows | empty | customers-2000.csv running, 1 row error after the first step |
 | 200 rows while it ran | A job is already running. | the 2,000-row job going on |
-| 2,000 rows, at the end | A job is already running. | succeeded, 60 row errors, 20 listed, "and 40 more" |
+| 2,000 rows, at the end | empty | succeeded, 60 row errors, 20 listed, "and 40 more" |
 | 20,000 rows | empty | customers-20000.csv running |
 | 20,000 rows, at the end | empty | succeeded, 735 row errors, 20 listed, "and 715 more" |
 
 - The downloads were `customers-2000.csv` and `customers-20000.csv`, 126,596 B and 1,305,482 B.
 - The first row error in both jobs was "Row 85: the sign-up date must be YYYY-MM-DD."
 - Each job's `/watch` stream ended once the job had finished, and no request followed.
-- `#upload-msg` keeps the last message until the next answer: "A job is already running." stayed
-  through the end of the 2,000-row job, and the next good upload emptied it.
+- "A job is already running." stayed until the 2,000-row job had finished, and the job's last
+  message emptied it.
 - The browser logged "Failed to load resource: the server responded with a status of 422" four
   times, once for each refused upload in the htmx pane. Datastar answers a refused file with 200
-  and an event, so its panes logged nothing.
+  and HTML, so its panes logged nothing.
 
 ### `#upload-msg` keeps its node
 
 A property set on `#upload-msg` before the sequence was still on it after every answer, in every
-pane: the four refusals, the two good uploads that emptied it, and the job's patches of the panel
-beside it. Datastar morphs the element by its id; htmx swaps the 422's text into it, and the good
+pane: the four refusals, the two good uploads that emptied it, the job's patches of the panel
+beside it, and the job's last message that emptied it. Datastar morphs the element by its id; htmx swaps the 422's text into it, and the good
 upload's out-of-band copy with `hx-swap-oob="innerHTML"` replaces only its content. Not checked
 with a screen reader.
 
@@ -177,35 +196,37 @@ each pane showed the message.
 ### Requests and bytes for the sequence
 
 Bytes are raw / sent with gzip. The page is from a fresh session; every other answer is from the
-sequence above.
+sequence above. Run again with gzip off, every answer was sent at its raw size.
 
 | request | ds-sdk | ds-raw | htmx |
 |---|--:|--:|--:|
 | page | 1,808 / 847 | 1,808 / 847 | 1,794 / 820 |
-| image refused | 109 / 144 | 108 / 143 | 24 / 49 |
-| no file | 109 / 144 | 108 / 143 | 24 / 49 |
-| 6 MiB refused | 108 / 143 | 107 / 142 | 23 / 48 |
-| 2,000 rows accepted | 543 / 391 | 541 / 387 | 469 / 292 |
-| its `/watch` | 27,153 / 1,239 | 27,590 / 1,270 | 26,750 / 1,203 |
-| busy | 110 / 145 | 109 / 144 | 25 / 50 |
-| 20,000 rows accepted | 544 / 392 | 542 / 388 | 470 / 293 |
-| its `/watch` | 28,559 / 1,247 | 30,051 / 1,287 | 29,251 / 1,246 |
+| image refused | 60 / 85 | 60 / 85 | 24 / 49 |
+| no file | 60 / 85 | 60 / 85 | 24 / 49 |
+| 6 MiB refused | 59 / 84 | 59 / 84 | 23 / 48 |
+| 2,000 rows accepted | 445 / 274 | 445 / 273 | 469 / 292 |
+| its `/watch` | 27,647 / 1,303 | 27,626 / 1,299 | 26,810 / 1,251 |
+| busy | 61 / 86 | 61 / 86 | 25 / 50 |
+| 20,000 rows accepted | 446 / 276 | 446 / 275 | 470 / 293 |
+| its `/watch` | 30,107 / 1,320 | 30,087 / 1,317 | 29,311 / 1,293 |
 
 - **The uploads were the same in every column:** 1,978 B for the image, 188 B with no file,
   126,786 B for 2,000 rows, 12,469 B for 200 rows and 1,305,673 B for 20,000 rows, each the file
   and a multipart envelope of about 190 B. Neither library compresses a request body. The headers
   differ, which the wire panel does not count: Datastar adds `Datastar-Request: true`, htmx
   `HX-Request`, `HX-Request-Type`, `HX-Source`, `HX-Target` and `HX-Current-URL`.
-- **A refused file:** Datastar answers with one event holding the whole `#upload-msg` element,
-  108 B to 110 B; htmx with the message alone and status 422, 23 B to 25 B. With gzip on, answers
-  this small grow by 25 B to 35 B.
-- **An accepted file:** the panel is the same 409 B in both libraries. Datastar's other 134 B are
-  two events, the panel and the emptied `#upload-msg`, each with its event line and `elements`
-  prefix; htmx's other 60 B are the emptied `#upload-msg` with `hx-swap-oob="innerHTML"`. The
-  lighter form of each is measured below.
+- **A refused file:** Datastar answers with the whole `#upload-msg` element, 59 B to 61 B; htmx
+  with the message alone and status 422, 23 B to 25 B. The 36 B between them are the element's
+  tags. htmx names the target on the page instead, in the form's 50 B `hx-status:422` attribute;
+  Datastar could name it in response headers (Lighter markup). With gzip on, answers this small
+  grow by 25 B.
+- **An accepted file:** the panel is the same 409 B in both libraries. Datastar's other 36 B are
+  the emptied `#upload-msg`; htmx's other 60 B are the same element with
+  `hx-swap-oob="innerHTML"`, which sends it out of band. The Datastar answer is 24 B smaller, 17 B
+  to 19 B with gzip; with htmx's `<hx-partial>` (Lighter markup) the gap would be 5 B.
 - **The `/watch` streams** sent 19 to 21 events, the count depending on how far the job had got
-  when the stream opened, so their totals differ by run, not by library. The long job's notes
-  compare bytes per event.
+  when the stream opened, so their totals differ by run, not by library. The last event also
+  empties `#upload-msg` (Configuration). The long job's notes compare bytes per event.
 - **The sample downloads,** the same in each column: 126,596 B (25,527 B with gzip) and
   1,305,482 B (247,296 B).
 
@@ -214,17 +235,28 @@ sequence above.
 Each was built in a scratch copy, run in the browser and measured as above, unless it says
 "counted".
 
-- **Datastar: one event for an accepted file.** A `datastar-patch-elements` event patches every
-  top-level element in it by its id ([SSE events](https://data-star.dev/reference/sse_events)).
-  Sent as one event with `templ.Join(ds.Panel(…), ds.Message(""))`, the answer was 494 / 311 B
-  against 543 / 391 B, and `#upload-msg` was emptied and kept its node. Not adopted: the column
-  sends one patch for each part of the page, each only if the one before succeeded, as the earlier
-  examples do.
+- **Datastar: an event stream for the upload's answer,** the way the earlier examples answer, built
+  and run first. A refused file was one `datastar-patch-elements` event, 108 B to 110 B (143 B to
+  145 B with gzip), against 59 B to 61 B (84 B to 86 B) as HTML. An accepted file was two events,
+  the panel and then the emptied `#upload-msg`, 541 B to 544 B (387 B to 392 B), or 494 / 311 B
+  as one event holding both ([SSE events](https://data-star.dev/reference/sse_events): an event
+  patches every top-level element in it by its id), against 445 B to 446 B (273 B to 276 B) as
+  HTML. The elements, the morph by id and the node kept were the same; the event framing was all
+  of the difference. Not adopted: an answer of one body needs no stream, and Datastar's docs list
+  `text/html` among the answers an action handles (Configuration).
+- **Datastar: an HTML answer that names its target in headers,** as the docs' own example does. With
+  `datastar-selector: #upload-msg` and `datastar-mode: inner`, a refused file's body would be the
+  message alone, 23 B to 25 B as in htmx, and the target would travel in two response headers,
+  46 B of names and values before HTTP/2 compresses headers, which the wire panel does not count
+  (counted, not run). Not adopted: answered as elements matched by id, Datastar's default, both
+  paths answer the same way and need no headers; the accepted file's two elements could not share
+  one selector.
 - **htmx: `<hx-partial id="upload-msg"></hx-partial>`** in place of the out-of-band
   `<p … hx-swap-oob="innerHTML">`. htmx 4's partial swaps the inner HTML of the element with its id
   ([hx-partial](https://four.htmx.org/reference/tags/hx-partial/)). The answer was 450 / 276 B
-  against 469 / 292 B, and `#upload-msg` was emptied and kept its node. Not adopted: the column
-  uses `hx-swap-oob`, as the earlier examples do for an element out of band.
+  against 469 / 292 B, and `#upload-msg` was emptied and kept its node; the job's last `/watch`
+  message would be 19 B smaller too (counted). Not adopted: the column uses `hx-swap-oob`, as the
+  earlier examples do for an element out of band.
 - **htmx: no `hx-encoding`.** With the attribute removed from the form in the live pane, the
   200-row upload still went as `multipart/form-data` (12,469 B) and the job ran to "succeeded",
   because htmx falls back to the form's `enctype`. The page would be 34 B smaller, 8 B with gzip.
@@ -267,33 +299,45 @@ its `/watch` stream follow the long job's shape in every column.
 From the source panel. Every column also uses `internal/domain/jobs` and
 `internal/domain/uploads`, which the panel names without counting.
 
-- **ds-sdk:** 192 lines (`ds/views.templ` 80, `dssdk/handlers.go` 112), nothing shared in the
+- **ds-sdk:** 195 lines (`ds/views.templ` 90, `dssdk/handlers.go` 105), nothing shared in the
   repository.
-- **ds-raw:** 207 lines (`ds/views.templ` 80, `dsraw/handlers.go` 127) + 196 shared
+- **ds-raw:** 206 lines (`ds/views.templ` 90, `dsraw/handlers.go` 116) + 196 shared
   (`internal/dsraw` 85, `internal/sse` 111).
-- **htmx:** 221 lines (`hx/handlers.go` 117, `hx/views.templ` 104) + 111 shared (`internal/sse`).
+- **htmx:** 227 lines (`hx/handlers.go` 117, `hx/views.templ` 110) + 111 shared (`internal/sse`).
 
 Each column reads the file and turns errors into messages in its own two small functions, `read`
 and `problem`, the same in all three.
 
 ### The SDK against the standard library
 
-- The ds-raw handler is 15 lines longer than ds-sdk's: it renders each element to a string before
-  sending it, and answers 500 when a stream cannot start, where the SDK's `NewSSE` panics (each
-  column's `TestStreamSetupFailure`).
+- `POST /upload` is the same code in both columns. datastar-go v1.2.2 writes event streams only,
+  so the SDK column writes its HTML answer with templ's handler, as ds-raw does.
+- The ds-raw handler is 11 lines longer than ds-sdk's, all in `/watch`: it renders each patch to a
+  string before sending it, and answers 500 when the stream cannot start, where the SDK's
+  `NewSSE` panics (each column's `TestStreamSetupFailure`).
 - The SDK ends each event with one more blank line, 1 B an event. `TestSDKAndRawEmitSameEvents`
   runs the page, every refused file, an accepted one, a busy one, the running page, `/watch`, a
-  sample and Cancel in both columns, and finds the same events.
+  sample and Cancel in both columns. It finds the same status and Content-Type for every answer,
+  the same body for every answer but `/watch`, and the same events for `/watch`.
 
 ### What was awkward
 
 - **Neither library can show upload progress.** Both send with `fetch`, so each pane can name the
   file and its size and show an indeterminate bar, nothing more (What each pane could show).
 - **The uploading line moves the page in Datastar and holds its place in htmx.** `data-show` hides
-  with `display: none` (`datastar.js:9`), so the panel moves down a line when an upload starts and
-  back when it ends. htmx's indicator CSS hides with `opacity:0; visibility: hidden`, so the line
-  keeps its room and the htmx panel sits a line lower at rest. Each column keeps its library's
-  default.
+  an element with `display: none` (`datastar.js:9`), so the Datastar panel moves down a line when
+  an upload starts and back when it ends. htmx's built-in indicator CSS (`includeIndicatorCSS`, on
+  by default) hides an `.htmx-indicator` with `opacity:0; visibility: hidden`, so the line keeps
+  its room and the htmx panel sits a line lower at rest. Neither library forces this; one line
+  aligns either pane with the other, and both were tried in the live panes:
+  - htmx: the rule `.upload-sending.htmx-indicator:not(.htmx-request){display:none}` let the panel
+    rest where Datastar's does, 127 px down the pane against 161 px, and the line still showed
+    during an upload;
+  - Datastar: `data-style:visibility="$_uploading ? 'visible' : 'hidden'"` in place of `data-show`
+    let the panel rest where htmx's does, at 161 px.
+
+  Each column keeps the way its library's docs show a line while a request runs: `data-show` in
+  Datastar, the `htmx-indicator` class in htmx.
 - **Datastar's form mode depends on an HTML attribute.** With `enctype` removed from the form in
   the ds-sdk pane, the upload went URL-encoded as `file=%5Bobject+File%5D`, 22 B, and the server
   answered 400. The page showed nothing; only the browser's console logged the 400.

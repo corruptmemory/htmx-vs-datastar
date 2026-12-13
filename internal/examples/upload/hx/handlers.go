@@ -34,7 +34,8 @@ import (
 //   - POST /cancel cancels the running job and answers 204; GET /watch
 //     shows the result.
 //   - GET /watch sends the panel, then sends it again on every change of a
-//     running job, and ends once the job has finished.
+//     running job, and ends once the job has finished. The message of the
+//     finished job also empties #upload-msg out of band.
 func New(base string, runner *jobs.Runner, seed uint64) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +68,7 @@ func New(base string, runner *jobs.Runner, seed uint64) http.Handler {
 		case err != nil:
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		default:
-			templ.Handler(Uploaded(base, job)).ServeHTTP(w, r)
+			templ.Handler(Accepted(base, job)).ServeHTTP(w, r)
 		}
 	})
 	mux.HandleFunc("POST /cancel", func(w http.ResponseWriter, r *http.Request) {
@@ -91,11 +92,12 @@ func New(base string, runner *jobs.Runner, seed uint64) http.Handler {
 		}
 		send := func(job jobs.Job, has bool) error {
 			var html strings.Builder
-			if err := Panel(base, job, has).Render(r.Context(), &html); err != nil {
+			if err := Update(base, job, has).Render(r.Context(), &html); err != nil {
 				return err
 			}
 			// An unnamed message is swapped into the connecting element's
-			// hx-target, #job, with its hx-swap, outerMorph.
+			// hx-target, #job, with its hx-swap, outerMorph; an element
+			// marked hx-swap-oob goes to its own id.
 			return stream.Send(sse.Event{Data: html.String()})
 		}
 		if err := send(job, has); err != nil {

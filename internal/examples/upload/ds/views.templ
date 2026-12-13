@@ -48,6 +48,23 @@ templ Message(msg string) {
 	<p id="upload-msg" role="alert">{ msg }</p>
 }
 
+// Accepted is the answer to an accepted file: the [Panel] of its running
+// job, and the [Message] line emptied. Datastar patches each by its id.
+templ Accepted(base string, job jobs.Job) {
+	@Panel(base, job, true)
+	@Message("")
+}
+
+// Update is a patch of the [Panel] of job, or of no job when has is false.
+// Once the job has finished it also empties the [Message] line, so that a
+// refusal shown while the job ran ends with it.
+templ Update(base string, job jobs.Job, has bool) {
+	@Panel(base, job, has)
+	if has && job.Finished() {
+		@Message("")
+	}
+}
+
 // Panel shows the session's job, which processes an uploaded file. With no
 // job it says so. While the job runs it shows the file's name, the job's
 // progress and a Cancel button; its progress element opens the event stream

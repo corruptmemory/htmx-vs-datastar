@@ -25,16 +25,19 @@ import (
 //   - GET /sample.csv?rows=N answers a CSV of N made-up customers, N one of
 //     [uploads.SampleSizes], as a download; any other N is answered 400.
 //   - POST /upload reads the multipart form's file, at most
-//     [uploads.MaxBytes] of body, and checks it. A file that cannot be
-//     processed, no file, or a job already running patches #upload-msg
-//     with a message saying so, and starts nothing. Otherwise it starts a
-//     job that reports the file's bad rows, patches the panel of the running
-//     job, whose progress element opens GET /watch, and empties
-//     #upload-msg. A body that is not a multipart form is answered 400.
+//     [uploads.MaxBytes] of body, and checks it. It answers text/html, which
+//     Datastar patches as elements, each by its id. A file that cannot be
+//     processed, no file, or a job already running is answered with
+//     #upload-msg holding a message saying so, and starts nothing.
+//     Otherwise it starts a job that reports the file's bad rows, and
+//     answers with the panel of the running job, whose progress element
+//     opens GET /watch, and #upload-msg emptied. A body that is not a
+//     multipart form is answered 400.
 //   - POST /cancel cancels the running job and answers 204; GET /watch
 //     shows the result.
 //   - GET /watch patches the panel, then patches it again on every change
-//     of a running job, and ends once the job has finished.
+//     of a running job, and ends once the job has finished. The patch of
+//     the finished job also empties #upload-msg.
 func New(base string, runner *jobs.Runner, seed uint64) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -58,23 +61,17 @@ func New(base string, runner *jobs.Runner, seed uint64) http.Handler {
 		if err == nil {
 			job, err = runner.Start(session.From(r.Context()), res.Spec(name))
 		}
-		msg := problem(err)
-		switch {
+		// The answer is one text/html body, not a stream: Datastar morphs
+		// each of its elements into the element with the same id.
+		switch msg := problem(err); {
+		case msg != "":
+			templ.Handler(ds.Message(msg)).ServeHTTP(w, r)
 		case errors.Is(err, jobs.ErrClosed):
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
-			return
-		case err != nil && msg == "":
+		case err != nil:
 			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		sse := datastar.NewSSE(w, r)
-		// Each patches the element with its root's id, morphing it.
-		if msg != "" {
-			sse.PatchElementTempl(ds.Message(msg))
-			return
-		}
-		if sse.PatchElementTempl(ds.Panel(base, job, true)) == nil {
-			sse.PatchElementTempl(ds.Message(""))
+		default:
+			templ.Handler(ds.Accepted(base, job)).ServeHTTP(w, r)
 		}
 	})
 	mux.HandleFunc("POST /cancel", func(w http.ResponseWriter, r *http.Request) {
@@ -92,7 +89,7 @@ func New(base string, runner *jobs.Runner, seed uint64) http.Handler {
 		defer stop()
 		job, has := runner.Current(sess)
 		sse := datastar.NewSSE(w, r)
-		if err := sse.PatchElementTempl(ds.Panel(base, job, has)); err != nil {
+		if err := sse.PatchElementTempl(ds.Update(base, job, has)); err != nil {
 			return
 		}
 		for has && !job.Finished() {
@@ -104,7 +101,7 @@ func New(base string, runner *jobs.Runner, seed uint64) http.Handler {
 					return
 				}
 				job = j
-				if err := sse.PatchElementTempl(ds.Panel(base, job, true)); err != nil {
+				if err := sse.PatchElementTempl(ds.Update(base, job, true)); err != nil {
 					return
 				}
 			}

@@ -26,8 +26,10 @@ const (
 	seed = 7
 	// watchInit is the attribute of a running panel that opens its stream.
 	watchInit = `data-init="@get('` + base + `/watch')"`
-	// emptyMessage is the patch that empties the problem line.
-	emptyMessage = `elements <p id="upload-msg" role="alert"></p>`
+	// emptyMessage is the problem line, empty.
+	emptyMessage = `<p id="upload-msg" role="alert"></p>`
+	// htmlType is the Content-Type of an answer Datastar patches as elements.
+	htmlType = "text/html; charset=utf-8"
 )
 
 func TestPageRenders(t *testing.T) {
@@ -150,21 +152,18 @@ func TestUploadRunsJob(t *testing.T) {
 				}
 
 				rec := serve(h, uploadtest.Request(t.Context(), sess, uploadtest.File(name, file)))
-				events := ssetest.Parse(t, rec.Body.Bytes())
-				if len(events) != 2 {
-					t.Fatalf("upload sent %d events, want 2: %+v", len(events), events)
+				if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != htmlType {
+					t.Fatalf("POST /upload = %d %q, want 200 %s", rec.Code, rec.Header().Get("Content-Type"), htmlType)
 				}
-				panel := html.UnescapeString(events[0].Data)
-				if events[0].Name != "datastar-patch-elements" || !strings.HasPrefix(panel, `elements <section id="job"`) {
-					t.Errorf("first event %q %q, want a patch of the panel", events[0].Name, events[0].Data)
+				// The panel, then the problem line emptied, each patched by its id.
+				answer := html.UnescapeString(rec.Body.String())
+				if !strings.HasPrefix(answer, `<section id="job" class="job-panel">`) || !strings.HasSuffix(answer, "</section>"+emptyMessage) {
+					t.Errorf("answer %q, want the panel and the empty problem line", answer)
 				}
 				for _, s := range []string{"<strong>" + name + "</strong> running", watchInit} {
-					if !strings.Contains(panel, s) {
-						t.Errorf("panel patch lacks %q", s)
+					if !strings.Contains(answer, s) {
+						t.Errorf("answer lacks %q", s)
 					}
-				}
-				if events[1].Name != "datastar-patch-elements" || events[1].Data != emptyMessage {
-					t.Errorf("second event %q %q, want %s", events[1].Name, events[1].Data, emptyMessage)
 				}
 
 				// The watch ends by itself once the job has finished.
@@ -178,6 +177,10 @@ func TestUploadRunsJob(t *testing.T) {
 				}
 				if strings.Contains(last, "/watch") {
 					t.Error("last watch event still opens the stream")
+				}
+				// A refusal shown while the job ran ends with it.
+				if !strings.HasSuffix(last, "</section>"+emptyMessage) {
+					t.Errorf("last watch event %q does not empty the problem line", last)
 				}
 				if got, want := strings.Count(last, "<li>"), min(n, 20); got != want {
 					t.Errorf("%d errors listed, want %d", got, want)
@@ -204,10 +207,11 @@ func TestUploadProblems(t *testing.T) {
 				if rec.Code != http.StatusOK {
 					t.Fatalf("POST /upload = %d %q, want 200", rec.Code, rec.Body.String())
 				}
-				events := ssetest.Parse(t, rec.Body.Bytes())
-				want := `elements <p id="upload-msg" role="alert">` + html.EscapeString(p.Message) + `</p>`
-				if len(events) != 1 || events[0].Name != "datastar-patch-elements" || events[0].Data != want {
-					t.Errorf("events %+v, want one patch: %s", events, want)
+				if ct := rec.Header().Get("Content-Type"); ct != htmlType {
+					t.Errorf("Content-Type %q, want %s", ct, htmlType)
+				}
+				if want := `<p id="upload-msg" role="alert">` + html.EscapeString(p.Message) + `</p>`; rec.Body.String() != want {
+					t.Errorf("answer %q, want %q", rec.Body.String(), want)
 				}
 				if job, ok := runner.Current(sess); ok {
 					t.Errorf("a job started: %+v", job)
@@ -217,6 +221,8 @@ func TestUploadProblems(t *testing.T) {
 	}
 }
 
+// TestUploadWhileBusy refuses a second file while a job runs, and the
+// job's last patch empties the refusal.
 func TestUploadWhileBusy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		runner := jobs.NewRunner(clock.System{}, 1)
@@ -224,13 +230,22 @@ func TestUploadWhileBusy(t *testing.T) {
 		h := New(base, runner, seed)
 		serve(h, uploadtest.Request(t.Context(), sess, uploadtest.File("a.csv", uploads.Generate(seed, 200))))
 		rec := serve(h, uploadtest.Request(t.Context(), sess, uploadtest.File("b.csv", uploads.Generate(seed, 200))))
-		events := ssetest.Parse(t, rec.Body.Bytes())
-		want := `elements <p id="upload-msg" role="alert">A job is already running.</p>`
-		if len(events) != 1 || events[0].Data != want {
-			t.Errorf("events %+v, want one patch: %s", events, want)
+		if want := `<p id="upload-msg" role="alert">A job is already running.</p>`; rec.Code != http.StatusOK || rec.Body.String() != want {
+			t.Errorf("POST /upload while busy = %d %q, want 200 %q", rec.Code, rec.Body.String(), want)
 		}
 		if job, _ := runner.Current(sess); job.ID != "job-1" || job.Name != "a.csv" {
 			t.Errorf("current job %s on %q, want job-1 on a.csv", job.ID, job.Name)
+		}
+
+		watch := ssetest.Parse(t, serve(h, request(t.Context(), "GET", "/watch", "")).Body.Bytes())
+		for i, e := range watch {
+			last := i == len(watch)-1
+			if got := strings.HasSuffix(e.Data, "</section>"+emptyMessage); got != last {
+				t.Errorf("watch event %d of %d empties the problem line: %v, want %v", i+1, len(watch), got, last)
+			}
+		}
+		if last := watch[len(watch)-1].Data; !strings.Contains(last, "<strong>a.csv</strong> succeeded") {
+			t.Errorf("last watch event %q, want the finished job", last)
 		}
 	})
 }
@@ -282,38 +297,25 @@ func TestCancel(t *testing.T) {
 	})
 }
 
-// TestStreamSetupFailure pins the SDK's answer to a response that cannot
+// TestStreamSetupFailure pins the SDK's answer to a watch that cannot
 // stream: datastar.NewSSE panics. In this app chi's Recoverer, which
 // cmd/app installs on every route, recovers the panic and answers 500.
 func TestStreamSetupFailure(t *testing.T) {
-	tests := []struct {
-		name string
-		req  func(context.Context) *http.Request
-	}{
-		{"upload", func(ctx context.Context) *http.Request {
-			return uploadtest.Request(ctx, sess, uploadtest.File("a.csv", uploads.Generate(seed, 200)))
-		}},
-		{"watch", func(ctx context.Context) *http.Request { return request(ctx, "GET", "/watch", "") }},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				runner := jobs.NewRunner(clock.System{}, 1)
-				defer runner.Close()
-				func() {
-					defer func() {
-						if recover() == nil {
-							t.Errorf("%s on a writer that cannot flush did not panic", tt.name)
-						}
-					}()
-					New(base, runner, seed).ServeHTTP(ssetest.NoFlush{ResponseWriter: httptest.NewRecorder()}, tt.req(t.Context()))
-				}()
-				if n := runner.Subscribers(sess); n != 0 {
-					t.Errorf("after the failed setup: %d subscribers, want 0", n)
+	synctest.Test(t, func(t *testing.T) {
+		runner := jobs.NewRunner(clock.System{}, 1)
+		defer runner.Close()
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("GET /watch on a writer that cannot flush did not panic")
 				}
-			})
-		})
-	}
+			}()
+			New(base, runner, seed).ServeHTTP(ssetest.NoFlush{ResponseWriter: httptest.NewRecorder()}, request(t.Context(), "GET", "/watch", ""))
+		}()
+		if n := runner.Subscribers(sess); n != 0 {
+			t.Errorf("after the failed setup: %d subscribers, want 0", n)
+		}
+	})
 }
 
 // request returns a request for path in the test's session, carrying body

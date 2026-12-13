@@ -26,6 +26,8 @@ const (
 	seed = 7
 	// connect is the attribute of a running panel that opens its stream.
 	connect = `hx-sse:connect="` + base + `/watch"`
+	// clearMessage empties the problem line out of band.
+	clearMessage = `<p id="upload-msg" role="alert" hx-swap-oob="innerHTML"></p>`
 )
 
 func TestHXPageRenders(t *testing.T) {
@@ -98,7 +100,9 @@ func TestHXSample(t *testing.T) {
 	}{
 		{"?rows=2000", http.StatusOK, 2000},
 		{"?rows=7", http.StatusBadRequest, 0},
+		{"?rows=abc", http.StatusBadRequest, 0},
 		{"?rows=", http.StatusBadRequest, 0},
+		{"", http.StatusBadRequest, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.query, func(t *testing.T) {
@@ -149,7 +153,7 @@ func TestHXUpload(t *testing.T) {
 		for _, s := range []string{
 			"<strong>customers-2000.csv</strong> running",
 			`<div id="job-progress" class="job-progress" ` + connect + ` hx-target="#job" hx-swap="outerMorph">`,
-			`<p id="upload-msg" role="alert" hx-swap-oob="innerHTML"></p>`,
+			clearMessage,
 		} {
 			if !strings.Contains(body, s) {
 				t.Errorf("answer lacks %q", s)
@@ -170,6 +174,10 @@ func TestHXUpload(t *testing.T) {
 		}
 		if got := strings.Count(last.Data, "<li>"); got != 20 {
 			t.Errorf("%d errors listed, want 20", got)
+		}
+		// A refusal shown while the job ran ends with it.
+		if !strings.HasSuffix(last.Data, "</section>"+clearMessage) {
+			t.Errorf("last watch event %q does not empty the problem line", last.Data)
 		}
 	})
 }
@@ -195,6 +203,8 @@ func TestHXUploadProblems(t *testing.T) {
 	}
 }
 
+// TestHXUploadWhileBusy refuses a second file while a job runs, and the
+// job's last message empties the refusal.
 func TestHXUploadWhileBusy(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		runner := jobs.NewRunner(clock.System{}, 1)
@@ -207,6 +217,17 @@ func TestHXUploadWhileBusy(t *testing.T) {
 		}
 		if job, _ := runner.Current(sess); job.ID != "job-1" || job.Name != "a.csv" {
 			t.Errorf("current job %s on %q, want job-1 on a.csv", job.ID, job.Name)
+		}
+
+		watch := ssetest.Parse(t, serve(h, request(t.Context(), "GET", "/watch", "")).Body.Bytes())
+		for i, e := range watch {
+			last := i == len(watch)-1
+			if got := strings.HasSuffix(e.Data, "</section>"+clearMessage); got != last {
+				t.Errorf("watch message %d of %d empties the problem line: %v, want %v", i+1, len(watch), got, last)
+			}
+		}
+		if last := watch[len(watch)-1].Data; !strings.Contains(last, "<strong>a.csv</strong> succeeded") {
+			t.Errorf("last watch message %q, want the finished job", last)
 		}
 	})
 }
