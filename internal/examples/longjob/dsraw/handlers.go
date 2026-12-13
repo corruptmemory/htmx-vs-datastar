@@ -19,9 +19,10 @@ import (
 //
 //   - GET / renders the page.
 //   - POST /start starts a job that fails at the step in the failAt signal,
-//     0 for none, and patches the panel of the running job, whose progress
-//     element opens GET /watch. If a job is already running, it patches
-//     that job's panel with a message saying so.
+//     0 for none, and answers text/html, which Datastar patches by its id:
+//     the panel of the running job, whose progress element opens GET
+//     /watch. If a job is already running, it answers that job's panel with
+//     a message saying so.
 //   - POST /cancel cancels the running job and answers 204; GET /watch
 //     shows the result.
 //   - GET /watch patches the panel, then patches it again on every change
@@ -52,17 +53,9 @@ func New(base string, runner *jobs.Runner) http.Handler {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		stream, err := dsraw.NewStream(w, r)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		html, err := dsraw.RenderString(r.Context(), ds.Panel(base, job, true, msg))
-		if err != nil {
-			return
-		}
-		// Patches the element with the panel's id, morphing it.
-		stream.PatchElements(html, dsraw.Patch{})
+		// The answer is one text/html body, not a stream: Datastar morphs it
+		// into the element with the panel's id.
+		templ.Handler(ds.Panel(base, job, true, msg)).ServeHTTP(w, r)
 	})
 	mux.HandleFunc("POST /cancel", func(w http.ResponseWriter, r *http.Request) {
 		// Without a job there is nothing to cancel, and the answer is the same.

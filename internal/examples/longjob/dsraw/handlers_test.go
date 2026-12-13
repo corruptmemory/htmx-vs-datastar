@@ -92,19 +92,13 @@ func TestStartGivesRunningPanel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		runner := jobs.NewRunner(clock.System{}, 1)
 		defer runner.Close()
-		events := ssetest.Parse(t, serve(New(base, runner), request(t.Context(), "POST", "/start", `{"failAt":0}`)).Body.Bytes())
-		if len(events) != 1 {
-			t.Fatalf("got %d events, want 1: %+v", len(events), events)
+		rec := serve(New(base, runner), request(t.Context(), "POST", "/start", `{"failAt":0}`))
+		body := htmlAnswer(t, rec)
+		if !strings.HasPrefix(body, `<section id="job"`) {
+			t.Errorf("body %q, want the panel", body)
 		}
-		e := events[0]
-		if e.Name != "datastar-patch-elements" {
-			t.Errorf("event name %q, want datastar-patch-elements", e.Name)
-		}
-		if !strings.HasPrefix(e.Data, `elements <section id="job"`) {
-			t.Errorf("data %q, want an elements line with the panel", e.Data)
-		}
-		if !strings.Contains(html.UnescapeString(e.Data), watchInit) {
-			t.Errorf("data %q lacks %s", e.Data, watchInit)
+		if !strings.Contains(html.UnescapeString(body), watchInit) {
+			t.Errorf("body %q lacks %s", body, watchInit)
 		}
 		if job, ok := runner.Current(sess); !ok || job.Finished() {
 			t.Errorf("after start: job %+v, %v; want a running job", job, ok)
@@ -174,12 +168,9 @@ func TestStartWhileRunning(t *testing.T) {
 		defer runner.Close()
 		h := New(base, runner)
 		serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`))
-		events := ssetest.Parse(t, serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`)).Body.Bytes())
-		if len(events) != 1 {
-			t.Fatalf("got %d events, want 1: %+v", len(events), events)
-		}
-		if !strings.Contains(events[0].Data, "A job is already running.") {
-			t.Errorf("data %q lacks the busy message", events[0].Data)
+		body := htmlAnswer(t, serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`)))
+		if !strings.HasPrefix(body, `<section id="job"`) || !strings.Contains(body, "A job is already running.") {
+			t.Errorf("body %q, want the panel with the busy message", body)
 		}
 		if job, _ := runner.Current(sess); job.ID != "job-1" {
 			t.Errorf("current job %q, want job-1", job.ID)
@@ -271,31 +262,34 @@ func TestStreamReleasesOnDisconnect(t *testing.T) {
 }
 
 func TestStreamSetupFailure(t *testing.T) {
-	tests := []struct {
-		method, path, body string
-	}{
-		{"POST", "/start", `{"failAt":0}`},
-		{"GET", "/watch", ""},
+	synctest.Test(t, func(t *testing.T) {
+		runner := jobs.NewRunner(clock.System{}, 1)
+		defer runner.Close()
+		rec := httptest.NewRecorder()
+		New(base, runner).ServeHTTP(ssetest.NoFlush{ResponseWriter: rec}, request(t.Context(), "GET", "/watch", ""))
+		if rec.Code != http.StatusInternalServerError {
+			t.Errorf("GET /watch on a writer that cannot flush = %d, want 500", rec.Code)
+		}
+		if ct := rec.Header().Get("Content-Type"); strings.HasPrefix(ct, "text/event-stream") {
+			t.Errorf("Content-Type %q: the failure answers as a stream", ct)
+		}
+		if n := runner.Subscribers(sess); n != 0 {
+			t.Errorf("after the failed setup: %d subscribers, want 0", n)
+		}
+	})
+}
+
+// htmlAnswer returns the body of rec, failing t unless it is a 200
+// text/html answer, which Datastar patches as elements, each by its id.
+func htmlAnswer(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	if rec.Code != http.StatusOK {
+		t.Errorf("status %d, want 200", rec.Code)
 	}
-	for _, tt := range tests {
-		t.Run(tt.path, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				runner := jobs.NewRunner(clock.System{}, 1)
-				defer runner.Close()
-				rec := httptest.NewRecorder()
-				New(base, runner).ServeHTTP(ssetest.NoFlush{ResponseWriter: rec}, request(t.Context(), tt.method, tt.path, tt.body))
-				if rec.Code != http.StatusInternalServerError {
-					t.Errorf("%s %s on a writer that cannot flush = %d, want 500", tt.method, tt.path, rec.Code)
-				}
-				if ct := rec.Header().Get("Content-Type"); strings.HasPrefix(ct, "text/event-stream") {
-					t.Errorf("Content-Type %q: the failure answers as a stream", ct)
-				}
-				if n := runner.Subscribers(sess); n != 0 {
-					t.Errorf("after the failed setup: %d subscribers, want 0", n)
-				}
-			})
-		})
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("Content-Type %q, want text/html", ct)
 	}
+	return rec.Body.String()
 }
 
 // request returns a request for path in the test's session, carrying body

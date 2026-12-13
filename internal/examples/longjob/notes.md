@@ -45,6 +45,20 @@ nothing. In the lab:
 
 htmx closes and reopens the same way by default.
 
+**Answers in Datastar.** `POST /start` answers 200 `text/html`, the running panel, or the running
+job's panel with "A job is already running." It replaces a stream of one
+`datastar-patch-elements` event. Datastar patches a `text/html` answer as elements, each morphed
+into the element with its id, as it does that event
+([actions reference](https://data-star.dev/reference/actions), "Response Handling"; read from
+source, `internal/web/assets/static/vendor/datastar/datastar.js:9`:
+`if(ce?.includes("text/html"))return await k("datastar-patch-elements",…)`), so the panel morphs
+into `#job` as before. datastar-go v1.2.2 writes event streams only, so ds-sdk writes this answer
+with templ's handler, as ds-raw does. `GET /watch` stays an event stream: it lasts as long as the
+job. `POST /cancel` answers 204, which Datastar does not patch, in every column. An answer other
+than 200, such as the 400 for a bad `failAt`, patches nothing in either form: Datastar reads the
+body only of a 200 (read from source, `datastar.js:9`, `if(S!==200){…return}`). The event-stream
+answer was measured too (Lighter markup).
+
 Datastar's other fetch options keep their defaults as well (Datastar 1.0.5,
 `library/src/plugins/actions/fetch.ts`), unlike the live dashboard's retry options:
 
@@ -119,18 +133,20 @@ means 1,024 B.
 
 Reset, then Start in the three panes at once, until all three showed the finished job.
 
-- **Stream mode, gzip off, a job of 8.5 s:**
-  - ds-sdk: `POST /start` 374 B (one event) and `GET /watch` 11,811 B (21 events): 2 requests,
-    12,185 B.
-  - ds-raw: 373 B and 11,790 B: 2 requests, 12,163 B.
+- **Stream mode, gzip off, a job of 7.0 s:**
+  - ds-sdk: `POST /start` 325 B (`text/html`) and `GET /watch` 11,811 B (21 events): 2 requests,
+    12,136 B.
+  - ds-raw: 325 B and 11,790 B: 2 requests, 12,115 B.
   - htmx: `POST /start` 487 B (`text/html`) and `GET /watch` 14,335 B (21 events): 2 requests,
     14,822 B.
   - The page load before it was 1,054 B, 1,054 B and 1,158 B; with it the totals read
     "3 req · 12.9 KB", "12.9 KB" and "15.6 KB". Each Datastar page holds the 57 B of lab plumbing
     described in the dashboard's notes; without it, 997 B.
-- **Stream mode, gzip on, a job of 7.1 s, bytes sent:** ds-sdk 246 B and 951 B, 1,197 B; ds-raw
-  245 B and 957 B, 1,202 B; htmx 275 B and 1,049 B, 1,324 B. The totals read
+- **Stream mode, gzip on, a job of 8.2 s, bytes sent:** ds-sdk 209 B and 953 B, 1,162 B; ds-raw
+  208 B and 957 B, 1,165 B; htmx 275 B and 1,049 B, 1,324 B. The totals read
   "3 req · 1.7 KB (12.9 KB raw)", "1.7 KB (12.9 KB raw)" and "1.8 KB (15.6 KB raw)".
+- **A start while a job runs,** sent from each pane 1.5 s into the job, gzip off / on: 467 / 269 B
+  in both Datastar columns, the running panel with the message, and 629 / 338 B in htmx.
 - **htmx poll mode** (the Datastar panes streamed alongside, with the numbers above):
   - gzip off, a job of 8.1 s: `POST /start` 495 B and 8 `GET /progress` of 600 B to 1,121 B, one a
     second: 9 requests, 6,384 B.
@@ -177,16 +193,16 @@ same bytes as a constant `{failAt: 0}`, 1 B more for a two-digit step). The othe
 With gzip on, an event cost 44.8 B (ds-sdk), 45.1 B (ds-raw) and 49.5 B (htmx) on average, 23 B to
 282 B each; the first, which the compressor has nothing earlier to refer back to, is the largest.
 
-Read from source: Datastar also patches an answer of type `text/html` (`fetch.ts:610-622`), so
-`POST /start` could answer with plain HTML, as htmx's does; both Datastar columns answer with a
-stream of one event.
+`POST /start` answers with plain HTML in all three columns, so its bytes are the running panel's:
+325 B in Datastar against 487 B in htmx, the same 162 B of switch and attributes as in the
+running-panel events above.
 
 ### Lighter markup, measured and not adopted
 
-Each column repeats something its library lets a developer write once or shorter. Both
-alternatives were built, checked in the browser and measured as above (stream mode, gzip off,
-then on); neither column's docs designate its alternative for this case, and repetition is not a
-failure, so both columns keep their markup.
+Each alternative was built, checked in the browser and measured as above (stream mode, gzip off,
+then on). The first two repeat something their library lets a developer write once or shorter;
+neither column's docs designate its alternative for this case, and repetition is not a failure,
+so both columns keep their markup.
 
 - **htmx: `hx-target` and `hx-swap` hoisted.** htmx 4's docs: "Attribute inheritance allows you to
   “hoist” attributes up the DOM, in order to avoid code duplication"
@@ -205,11 +221,20 @@ failure, so both columns keep their markup.
   (read from source, `internal/web/assets/static/vendor/datastar/datastar.js:6`). Written
   ``@get(`…/watch`)``, the URL needs no `'`, which templ escapes as `&#39;` in an attribute, 4 B
   more each. Start, the stream and Cancel worked as before in both Datastar columns, with no console
-  errors. The running panel shrank by 16 B and the finished panel by 8 B: `POST /start` answered
-  358 B against 374 B in ds-sdk, and the stream was 11,483 B against 11,811 B (ds-raw 11,462 B against
+  errors. The running panel shrank by 16 B and the finished panel by 8 B, and every answer and
+  event that carries one with it: the stream was 11,483 B against 11,811 B (ds-raw 11,462 B against
   11,790 B). The page shrank by 8 B, to 1,046 B. With gzip on the stream sent 947 B against 951 B
   (ds-raw 952 B against 957 B). Datastar's docs and examples write the URL in single quotes,
   `@get('/endpoint')`.
+- **Datastar: an event stream for `POST /start`'s answer,** the way both columns answered before:
+  one `datastar-patch-elements` event holding the panel. It was 374 B in ds-sdk and 373 B in ds-raw
+  (246 B and 245 B with gzip) against 325 B (209 B and 208 B) as HTML, and a start while a job ran
+  516 B and 515 B (307 B and 309 B) against 467 B (269 B). Both forms carry the same panel, which
+  Datastar morphs into `#job` by the same patch; with the HTML answer, a property set on `#job`
+  before Start was still on it after, and its progress element opened one `/watch`. The event's
+  framing, 49 B in ds-sdk and 48 B in ds-raw, was all of the difference. Not adopted: an answer of
+  one body needs no stream, and Datastar's docs list `text/html` among the answers an action
+  handles (Configuration).
 
 ### Line counts
 
@@ -217,13 +242,14 @@ From the source panel, and the same in the two independent counts described in t
 notes; no file here has a `/*` inside a string. Every column also uses `internal/domain/jobs`,
 which the panel names without counting.
 
-- **ds-sdk:** 132 lines (`ds/views.templ` 60, `dssdk/handlers.go` 72), nothing shared in the
+- **ds-sdk:** 131 lines (`ds/views.templ` 60, `dssdk/handlers.go` 71), nothing shared in the
   repository; datastar-go's package holds 995 lines of code outside the panel.
-- **ds-raw:** 151 lines (`ds/views.templ` 60, `dsraw/handlers.go` 91) + 193 shared
-  (`internal/dsraw` 82, `internal/sse` 111). Of the shared lines this example uses 71 of
-  `internal/dsraw` (all but `PatchSignals`) and the 57 of `internal/sse` that write events. Its
-  handler is 19 lines longer than ds-sdk's: it renders each panel to a string before sending it,
-  and answers 500 when a stream cannot start.
+- **ds-raw:** 142 lines (`ds/views.templ` 60, `dsraw/handlers.go` 82) + 196 shared
+  (`internal/dsraw` 85, `internal/sse` 111). Of the shared lines this example uses 71 of
+  `internal/dsraw` (all but `PatchSignals` and `ExecuteScript`) and the 57 of `internal/sse` that
+  write events. Its handler is 11 lines longer than ds-sdk's, all in `/watch`: it renders each
+  panel to a string before sending it, and answers 500 when the stream cannot start. `POST /start`
+  is the same code in both columns.
 - **htmx:** 202 lines (`hx/handlers.go` 113, `hx/views.templ` 89) + 111 shared (`internal/sse`), of
   which it uses the same 57 as ds-raw. Its extra lines carry the poll mode: the `/progress` route,
   the mode in every route and the switch.
@@ -270,17 +296,17 @@ apart. Once the job had finished the root carried none of them, and no request f
 
 As in the dashboard's notes, read from source in datastar-go v1.2.2: `Connection: keep-alive` on
 HTTP/1 only (absent here on HTTP/2), and a mutex that one writer per stream never contends
-(`dssdk/handlers.go:67-91`). For this example:
+(`dssdk/handlers.go:69-93`). For this example:
 
-- `datastar.NewSSE` panics when its first flush fails, on `POST /start` and `GET /watch`
-  (`dssdk/handlers.go:55`, `:73`), by the SDK's design for a fault of the environment; ds-raw
-  answers 500 on both (`dsraw/handlers.go:55-59`, `:81-85`), and htmx on `/watch`
-  (`hx/handlers.go:93-97`). As the dashboard's notes describe, the app's `Recoverer` turns the
+- `datastar.NewSSE` panics when its first flush fails, on `GET /watch` (`dssdk/handlers.go:75`),
+  by the SDK's design for a fault of the environment; ds-raw answers 500 there
+  (`dsraw/handlers.go:74-78`), and htmx on its `/watch` (`hx/handlers.go:93-97`). `POST /start`
+  answers HTML and needs no flush. As the dashboard's notes describe, the app's `Recoverer` turns the
   panic into a 500 too, and without it net/http would reset the stream. With the default
   `retry: 'auto'`, Datastar retries a reset stream (`fetch.ts:687-697`) but not a 500
   (`fetch.ts:594-607`).
 - `POST /start` reads the signals from the request body with no cap on its size, in both columns
-  (`dssdk/handlers.go:39` through `datastar/signals.go:104-113`; `dsraw/handlers.go:39` through
+  (`dssdk/handlers.go:40` through `datastar/signals.go:104-113`; `dsraw/handlers.go:40` through
   `internal/dsraw/dsraw.go:37-42`).
 - Neither handles a `\r` in the HTML; the panels here hold none.
 
