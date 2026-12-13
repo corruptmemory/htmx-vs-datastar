@@ -48,9 +48,18 @@ the choices the pattern needed.
   tick and its binding to the removed key: with the morph, a box ticked during a same-page answer
   stayed ticked with its key `false`, and Deactivate then left it out. The same signals remove the
   `edit` signals, since the new table has no edit row.
+- The replace costs keyboard focus. Next, a sort header or Deactivate, focused and pressed with
+  Enter, left focus on `<body>` after the answer in both Datastar columns; in a build that kept
+  the morph, not kept, focus stayed on the control. With an `id` on each control, the replace
+  still left focus on `<body>`; Datastar has no setting that keeps focus across a replace. The
+  status line, `<p id="table-msg" role="status">`, is a new element after each table answer, which
+  screen readers announce less reliably than text changed in place (not checked with a screen
+  reader). htmx pays both costs too (below).
 - Edit patches the row's `edit` signals, then the edit row, so its inputs bind to signals that
   already hold the user's fields. Save and Cancel patch the display row, then remove that row's
-  `edit` signals; the row goes first, so no input is bound to a signal when it goes.
+  `edit` signals. The order is not needed: a table answer removes `selected` and `edit` while
+  their inputs are still bound, and with the removal first, Save and Cancel left the same rows and
+  signals, with no console errors, in a build not kept.
 - A failed save answers 200 with the edit row and its messages; the patch is the answer.
 - `requestCancellation` stays `'auto'`: a new `@get('…/rows')` cancels one still in flight.
 
@@ -59,6 +68,14 @@ the choices the pattern needed.
 - `hx-target:inherited="#users" hx-swap:inherited="outerHTML"` on `<main>`. The default swaps
   `innerHTML` of the requesting element. `outerHTML` replaces the whole section, which also clears
   the checkboxes, as in htmx's bulk-update example.
+- The swap costs keyboard focus as Datastar's replace does: after Next, a sort header or
+  Deactivate with Enter, focus was on `<body>`, and the status line is a new element. htmx 4 gives
+  focus back after an `outerHTML` swap only to an element with an `id` (read from source,
+  `htmx.js:1401-1406` and `:1478-1483`). With an `id` on each sort, page and bulk control, focus
+  stayed on the control, at 146 B more per table answer (9,508 B against 9,362 B for page 1). Not
+  adopted, since Datastar's replace has no counterpart. htmx's own `outerMorph` swap would keep
+  the elements, and with them a tick, since its morph copies attributes, not the `checked` state
+  (`htmx.js:2193-2215`).
 - The filter form: `hx-trigger="submit, input changed delay:300ms target:#q, change target:#role"`
   in place of a form's default `submit`; `hx-vals="page:1"`, so a new filter starts at page 1; and
   `hx-sync="this:replace"`. The default, `queue first`, lets the request in flight finish, queues
@@ -150,7 +167,7 @@ against 403 B), 126 B the rest of the section, and 355 B the event framing, the 
 table answers were 9% to 17% larger than htmx's (1,550 B against 1,420 B for Deactivate, 1,653 B
 against 1,412 B for the filter), and htmx's Back, a whole page, was the largest answer, 1,891 B.
 
-### Lighter markup, measured: one adopted, one not
+### Lighter markup, measured: one adopted, the others not
 
 - **htmx, adopted: `hx-include` hoisted to `<tbody>`.** With `hx-include="#filters, #query"` on
   each row's Edit and Delete, the section was 1,160 B larger: the same sequence came to 89,554 B,
@@ -174,14 +191,25 @@ against 1,412 B for the filter), and htmx's Back, a whole page, was the largest 
   answer was 4 events. In ds-sdk the sequence came to 88,339 B, 14,619 B with gzip, against
   87,955 B and 13,992 B with the removal in the query's signals: about 100 B more with gzip on each
   table answer, for an event that opens the stream.
-- **Datastar, considered and not built: one array for the selection.** Datastar's bulk-update
-  example binds every row's checkbox to one array, `selections`. Datastar 1.0.5 gives each bound
-  element its index in the array once, when it binds (read from source, the `bind` plugin in
-  `internal/web/assets/static/vendor/datastar/datastar.js`). A delete moves the rows below up while
-  the morph keeps their elements and indexes, and the new last row takes an index a kept row still
-  holds. Keys by user id avoid that, at the cost of a key per row in every request. The table is
-  now replaced rather than morphed (Configuration), so that reason no longer holds; the array was
-  not built again to measure it.
+- **Datastar, measured and not adopted: one array for the selection.** Datastar's bulk-update
+  example binds every row's checkbox to one array, `selections`. With each checkbox's `value` set
+  to the user's id, as the `data-bind` reference shows for checkboxes bound to an array
+  ([attributes](https://data-star.dev/reference/attributes)), the array holds the ticked ids and
+  `""` for the rest, and the server reads the ids from it; a table answer sets `"selections": []`,
+  which replaces the array whole. Built in both Datastar columns, it ran the sequence above with
+  the same steps. Each `GET` carried 324 to 348 characters against 558 to 580, the two `PUT`s 197
+  and 219 B against 394 and 416, and the bulk `POST` 140 B against 325: 3,187 characters of
+  requests in the sequence against 5,654. The answers grew by 140 B a table (about 5 B with gzip),
+  since `data-bind:selections value="…"` is longer than `data-bind="selected.u…"`: 89,082 B and
+  14,035 B with gzip for the sequence in ds-sdk against 87,955 B and 13,994 B, and 89,057 B and
+  14,012 B in ds-raw against 87,930 B and 13,966 B. It lost ticks with two rows open for editing.
+  Datastar 1.0.5 gives each checkbox its index in the array when it binds, by counting the bound
+  checkboxes before it in the document (read from source, the `bind` plugin in
+  `internal/web/assets/static/vendor/datastar/datastar.js`), and an edit row has none. With rows 2
+  and 3 open, saving row 3 and then row 2 bound both new checkboxes to index 1: ticking row 2
+  unticked row 3, and Deactivate after ticking both answered "Deactivated 1 user." Keys by user id
+  keep the boxes apart, at the request cost above. The example's own form, a boolean per position,
+  leaves the server to map positions to the rows it sent; not built.
 
 ### Typing while a request is in flight
 
@@ -257,13 +285,18 @@ without counting.
 - **Datastar's free core cannot write the URL,** so the server pushes it with a script, and Back
   needs a `popstate` listener and a second route mode (`back=1`), in which the server reads the
   query from the URL and patches the signals, `q` included.
-- **Every Datastar request carries every signal.** A `selected` key per row shown and a block of
-  fields per row being edited go with each request, 558 to 580 characters in each `GET` of the
-  sequence against htmx's 4 to 22.
+- **Every Datastar request carries every signal.** Each `GET` of the sequence carried 558 to 580
+  characters against htmx's 4 to 22, and a block of fields per row being edited goes too. Most of
+  it is the selection, a `false` per row shown under the user's key: 436 of the first `GET`'s 558
+  characters, against 122 for `datastar=` and the query's signals. The array form cut the
+  selection to 202 characters and each `GET` to 324 to 348, but lost ticks with two rows open for
+  editing (Lighter markup).
 - **Datastar's recommended patch mode keeps a stale tick.** A box ticked while a table request is
   in flight is in no request the server sees, so the server removes the whole selection, and the
   table must then be replaced, not morphed with the default `outer`, or the kept box goes on
-  showing its tick. htmx's `outerHTML` swap starts every box afresh without a setting.
+  showing its tick. htmx's `outerHTML` swap starts every box afresh without a setting. Each
+  column now replaces the section, and each loses keyboard focus to `<body>` on a table answer
+  (Configuration).
 - **htmx's swap replaces the input it holds.** With the filter bar inside the section, typing while
   a request was in flight lost keys (above). Moving the bar out of the section needed the table's
   own query in hidden inputs inside it, which every request then includes.

@@ -216,8 +216,7 @@ func patchTable(sse *datastar.ServerSentEventGenerator, base string, p users.Pag
 	return sse.PatchElementTempl(ds.Section(base, p, msg), datastar.WithModeReplace())
 }
 
-// closeRow patches u's display row, then removes u's edit signals. The row
-// goes first, so that no input is bound to the signals when they go.
+// closeRow patches u's display row, then removes u's edit signals.
 func closeRow(sse *datastar.ServerSentEventGenerator, base string, u users.User) {
 	if sse.PatchElementTempl(ds.Row(base, u)) == nil {
 		sse.MarshalAndPatchSignals(ds.Edited(u))

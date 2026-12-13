@@ -63,8 +63,6 @@ func New(base string, store *users.Store) http.Handler {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	}
 	// closeRow answers with u's display row, then removes u's edit signals.
-	// The row goes first, so that no input is bound to the signals when they
-	// go.
 	closeRow := func(w http.ResponseWriter, r *http.Request, u users.User) {
 		stream, ok := newStream(w, r)
 		if ok && patchElement(r.Context(), stream, ds.Row(base, u)) == nil {
