@@ -93,7 +93,7 @@ function run_build() {
 
 function run_app() {
   ensure_go
-  echo "==> Running app on http://localhost:8080"
+  echo "==> Running app on https://127.0.0.1:8443/"
   (cd "$ROOT_DIR" && go run ./cmd/app "$@")
 }
 

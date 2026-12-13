@@ -1,3 +1,4 @@
+// Package handlers holds the app's HTTP handlers.
 package handlers
 
 import (
@@ -8,6 +9,7 @@ import (
 	"github.com/a-h/templ"
 )
 
+// Home returns the handler for the home page.
 func Home() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		component := pages.HomePage()

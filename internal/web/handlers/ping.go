@@ -6,6 +6,7 @@ import (
 	"time"
 )
 
+// Ping returns a handler that answers with the current time, for a quick liveness check.
 func Ping() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")

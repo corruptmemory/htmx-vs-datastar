@@ -1,3 +1,4 @@
+// Package assets embeds the static files the app serves under /static.
 package assets
 
 import "embed"
