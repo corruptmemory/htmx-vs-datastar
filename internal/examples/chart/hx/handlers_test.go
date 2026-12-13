@@ -52,7 +52,7 @@ func TestHXPage(t *testing.T) {
 		`<input type="radio" name="measure" value="dollars">`,
 		`<input type="checkbox" name="show" value="phone" checked>`,
 		`hx-live="SalesChart.draw(this, JSON.parse(q('#series').textContent), q('[name=measure]:checked').value, Object.fromEntries(q('[name=show]').map(c => [c.value, c.checked])))"`,
-		`hx-get="` + base + `/series" hx-target="#series" hx-swap="outerHTML" hx-status:422="target:#range-error swap:outerHTML" hx-sync="this:replace"`,
+		`hx-get="` + base + `/series" hx-target="#series" hx-swap="outerHTML" hx-status:422="target:#range-error swap:innerHTML" hx-sync="this:replace"`,
 		`<input type="date" name="from" value="` + from.Format(time.DateOnly) + `">`,
 		`<input type="date" name="to" value="` + to.Format(time.DateOnly) + `">`,
 		`<p id="range-error" role="alert"></p>`,
@@ -75,7 +75,9 @@ func TestHXSeries(t *testing.T) {
 	if got := series(t, body); len(got.Days) != 30 || !reflect.DeepEqual(got, mustRange(t, book, f, l)) {
 		t.Errorf("#series holds %d days, want the 30 from %s to %s", len(got.Days), from, to)
 	}
-	if want := `<p id="range-error" role="alert" hx-swap-oob="true"></p>`; !strings.Contains(body, want) {
+	// The line is emptied in place, so it stays the element assistive
+	// technology watches.
+	if want := `<p id="range-error" role="alert" hx-swap-oob="innerHTML"></p>`; !strings.Contains(body, want) {
 		t.Errorf("answer lacks the out-of-band %s", want)
 	}
 }
@@ -94,8 +96,9 @@ func TestHXSeriesRangeError(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := serve(New(base, book), "/series?"+url.Values{"from": {tt.from}, "to": {tt.to}}.Encode())
+			// The reason alone, which the form puts inside #range-error.
 			body := rec.Body.String()
-			if want := `<p id="range-error" role="alert">` + tt.msg + `</p>`; rec.Code != http.StatusUnprocessableEntity || body != want {
+			if want := html.EscapeString(tt.msg); rec.Code != http.StatusUnprocessableEntity || body != want {
 				t.Errorf("GET /series = %d %q, want 422 %q", rec.Code, body, want)
 			}
 		})

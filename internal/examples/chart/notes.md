@@ -20,8 +20,11 @@ replaces the chart's data on each later one.
 **Both columns.** The date inputs carry no `min` or `max`, so every range goes to the server, which
 checks it. A date that is not YYYY-MM-DD, a start after the end, or a day outside the book comes
 back as a message in `<p id="range-error" role="alert">`, and the chart keeps its figures; a good
-range empties the line. Chart.js and `sales-chart.js` load as deferred scripts before the library's
-own script tag.
+range empties the line. Each answer changes the line's text and keeps the element: a live region
+has to be in the page before its text changes for a screen reader to announce the change. In the
+browser a property set on `#range-error` stayed on it through every answer in all three panes
+(Findings). Chart.js and `sales-chart.js` load as deferred scripts before the library's own script
+tag.
 
 **`sales-chart.js` gives Chart.js copies of the arrays.** Chart.js marks each data array it draws with
 a `_chartjs` property and wraps the array's mutating methods. Handed Datastar's signals directly, the
@@ -62,7 +65,7 @@ clean and `#lab-signals` held no key beyond the figures'.
   writes event streams only, so ds-sdk writes this answer with templ's handler, as ds-raw does.
 - `requestCancellation` stays `'auto'`: a new `@get` from the form cancels one still in flight.
 
-**htmx.** One extension and two settings that replace defaults.
+**htmx.** One extension and three settings that replace defaults.
 
 - The `hx-live` extension, vendored from htmx 4.0.2 (`HTMX_EXTS` in `build.sh`,
   `./build.sh --refresh-htmx`). The canvas carries
@@ -76,12 +79,16 @@ clean and `#lab-signals` held no key beyond the figures'.
   `templ.JSONScript`.
 - The range form: `hx-get="…/series" hx-target="#series" hx-swap="outerHTML"`. A GET from a form
   sends the form's own fields, `from` and `to`; the toggles sit outside it and are not sent. A good
-  range answers 200 with the new script and `<p id="range-error" role="alert" hx-swap-oob="true">`,
-  which empties the line out of band.
-- `hx-status:422="target:#range-error swap:outerHTML"` on the form. htmx 4.0.2 swaps every response
+  range answers 200 with the new script and `<p id="range-error" role="alert"
+  hx-swap-oob="innerHTML"></p>`, which empties the line out of band.
+- `hx-swap-oob="innerHTML"` on that line, in place of `true`, which means `outerHTML`
+  (`dist/htmx.js:1096`): only the line's content is swapped, so it stays the element. With `true`,
+  measured, a property set on the line was gone after each good range (Lighter alternatives).
+- `hx-status:422="target:#range-error swap:innerHTML"` on the form. htmx 4.0.2 swaps every response
   except 204 and 304 (`config.noSwap`, `dist/htmx.js:203`), error statuses included, into the
-  element's own target, so without this attribute a 422 would replace `#series` with the error line.
-  `hx-status:422` points the 422 at `#range-error` (`dist/htmx.js:2272-2290`).
+  element's own target, so without this attribute a 422 would replace `#series` with the reason.
+  `hx-status:422` points the 422 at `#range-error` (`dist/htmx.js:2272-2290`), and the 422's body is
+  the reason alone, as text, which goes inside the line in place of its content.
 - `hx-sync="this:replace"` on the form, in place of the default, `queue first`
   (`dist/htmx.js:690`). At 500 ms of latency, with three ranges applied 150 ms apart, the default
   sent the first, queued the second and dropped the third (`:110-113`). It then discarded the
@@ -110,7 +117,10 @@ In each pane: switch to Dollars and hide Phone; apply 2026-11-01 to 2026-11-30; 
   point 6,935), with one request and an empty error line;
 - the reversed range showed "The start date is after the end date." with one request, and the chart
   kept its 30 days, in dollars, without Phone;
-- an emptied start date, applied, showed "Enter dates as YYYY-MM-DD." and kept the chart.
+- an emptied start date, applied, showed "Enter dates as YYYY-MM-DD." and kept the chart;
+- a property set on `#range-error` before the sequence was still on it after every answer, the
+  30-day range, the reversed range, the 30-day range again and the emptied start date, and focus
+  stayed on Apply.
 
 The console stayed empty in both Datastar panes. In the htmx pane each range error logged the
 browser's own "Failed to load resource: the server responded with a status of 422", and nothing
@@ -135,18 +145,21 @@ Bytes per answer, gzip off / gzip on, as the wire panel counts them (response bo
 
 | step | ds-sdk | ds-raw | htmx |
 |---|---|---|---|
-| page (`GET /`) | 5,629 / 2,090 | 5,629 / 2,090 | 5,084 / 2,116 |
+| page (`GET /`) | 5,629 / 2,090 | 5,629 / 2,090 | 5,084 / 2,118 |
 | Dollars, hide Phone | no request | no request | no request |
-| 30-day range | 1,700 / 808 | 1,698 / 806 | 1,665 / 755 |
-| reversed range | 74 / 99 | 74 / 99 | 74 / 99 |
-| 3 requests | 7,403 / 2,997 | 7,401 / 2,995 | 6,823 / 2,970 |
+| 30-day range | 1,700 / 808 | 1,698 / 806 | 1,670 / 765 |
+| reversed range | 74 / 99 | 74 / 99 | 37 / 62 |
+| 3 requests | 7,403 / 2,997 | 7,401 / 2,995 | 6,791 / 2,945 |
 
 - Datastar answered `/series` with status 200: a good range with `text/event-stream`, 2 events (the
   signals, 1,575 B of data, and the empty line), a range error with `text/html`, the error line
-  alone. The error line is the same 74 B in both libraries; an emptied start date's was 63 B in
-  all three columns.
-- htmx answered with `text/html`: the script and the out-of-band line with 200, the error line
-  alone with 422.
+  with its id, 74 B, and 63 B for an emptied start date.
+- htmx answered with `text/html`: the script and the out-of-band line with 200, the reason alone
+  with 422, 37 B, and 26 B for an emptied start date.
+- The 37 B between them on a range error is a cost the Datastar columns chose, not one Datastar
+  imposes: an HTML answer holding the reason alone, aimed by `datastar-selector` and
+  `datastar-mode` headers, was 37 B too (Lighter alternatives). htmx names the target and swap once,
+  in the page's `hx-status:422`.
 - ds-sdk's streams are 1 B an event longer than ds-raw's: the SDK ends each event with one more
   newline (seen with curl).
 
@@ -160,7 +173,7 @@ Both columns embed the default range's figures, 60 days, in the first page.
   script element.
 - Around them, htmx's page carries more: its canvas tag is 204 B against Datastar's 117 B, its
   controls carry names and values, and its date inputs their values.
-- With gzip the escaping costs nothing that shows: 2,090 B for Datastar against 2,116 B for htmx.
+- With gzip the escaping costs nothing that shows: 2,090 B for Datastar against 2,118 B for htmx.
 - Static files, which the wire panel does not count: Chart.js 222,343 B and `sales-chart.js` in both;
   `datastar.js` 35,673 B; `htmx.min.js` 37,477 B and `hx-live.min.js` 14,932 B.
 
@@ -210,6 +223,25 @@ expressions take more than 16 ms (`dist/ext/hx-live.js:58-61`); none appeared.
   and 48 B in ds-raw, was all of the difference. Not adopted: an answer of one body needs no
   stream, and Datastar's docs list `text/html` among the answers an action handles
   (Configuration).
+- **Datastar, the reason alone in a range error's answer.** A `text/html` answer may carry
+  `datastar-selector` and `datastar-mode` headers ([actions
+  reference](https://data-star.dev/reference/actions), "Response Handling"; read from source,
+  `datastar.js:9`). With `datastar-selector: #range-error` and `datastar-mode: inner` and the
+  reason alone as the body, the reversed range was 37 B (62 B with gzip) in both Datastar columns
+  against 74 B (99 B), and an emptied start date 26 B (51 B) against 63 B (88 B), the same as
+  htmx's 422s. The line kept its element and showed the same messages, and focus stayed on Apply.
+  The two headers add 47 B of names and values to each such answer, which the wire panel does not
+  count; HTTP/2 compresses them on repeats. Not adopted: answered as an element matched by its id,
+  Datastar's default, the answer needs no headers and is the line it patches, as in the upload
+  example's notes; its 37 B is the cost of that choice.
+- **htmx, the line swapped whole,** the way the column answered before:
+  `hx-status:422="target:#range-error swap:outerHTML"` with the whole `<p id="range-error"
+  role="alert">` as the 422's body, and `hx-swap-oob="true"` on the emptied line. The reversed
+  range was 74 B (99 B with gzip) against 37 B (62 B), the 30-day range 1,665 B (755 B) against
+  1,670 B (765 B), and the 3 requests 6,823 B (2,970 B) against 6,791 B (2,945 B). The line showed
+  the same messages, the chart kept its 30 days and focus stayed on Apply, but a property set on
+  the line was gone after every answer: each put in a new element. Not adopted: the line must stay
+  the element a screen reader watches, as the live regions of examples 5 to 7 do.
 
 ### Line counts
 
@@ -221,7 +253,7 @@ counting.
 - **ds-raw:** 127 lines (`ds/signals.go` 32, `ds/views.templ` 36, `dsraw/handlers.go` 59) + 225
   shared (`internal/dsraw` 85, `internal/sse` 111, `sales-chart.js` 29). It uses `ReadSignals`,
   `NewStream`, `PatchSignals`, `PatchElements` and `RenderString` of `internal/dsraw`.
-- **htmx:** 98 lines (`hx/handlers.go` 38, `hx/views.templ` 60) + 29 shared (`sales-chart.js`).
+- **htmx:** 101 lines (`hx/handlers.go` 38, `hx/views.templ` 63) + 29 shared (`sales-chart.js`).
 - `ds/signals.go` is Datastar's signal model, the page's signals and the patch of the figures; htmx
   gets the same from form fields and a script element.
 

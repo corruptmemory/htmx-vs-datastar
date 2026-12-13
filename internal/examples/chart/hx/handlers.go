@@ -16,9 +16,9 @@ import (
 //
 //   - GET / renders the page, with the figures of the book's default range.
 //   - GET /series reads the range from the parameters from and to. It
-//     answers with the #series script of that range's figures and an empty
-//     #range-error out of band, or, when the range must change, 422 with
-//     #range-error holding the reason.
+//     answers with the #series script of that range's figures and
+//     #range-error emptied out of band, or, when the range must change, 422
+//     with the reason alone, which the page puts inside #range-error.
 func New(base string, book *sales.Book) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +40,7 @@ func New(base string, book *sales.Book) http.Handler {
 		var re *sales.RangeError
 		switch {
 		case errors.As(err, &re):
-			templ.Handler(RangeError(re.Message, false), templ.WithStatus(http.StatusUnprocessableEntity)).ServeHTTP(w, r)
+			templ.Handler(Reason(re.Message), templ.WithStatus(http.StatusUnprocessableEntity)).ServeHTTP(w, r)
 		case err != nil:
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		default:

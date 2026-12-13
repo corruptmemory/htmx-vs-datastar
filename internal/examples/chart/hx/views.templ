@@ -33,14 +33,14 @@ templ Page(base string, from, to string, s sales.Series) {
 				hx-get={ base + "/series" }
 				hx-target="#series"
 				hx-swap="outerHTML"
-				hx-status:422="target:#range-error swap:outerHTML"
+				hx-status:422="target:#range-error swap:innerHTML"
 				hx-sync="this:replace"
 			>
 				<label>From <input type="date" name="from" value={ from }/></label>
 				<label>To <input type="date" name="to" value={ to }/></label>
 				<button class="button">Apply</button>
 			</form>
-			@RangeError("", false)
+			@rangeError(false)
 			<div class="chart-box">
 				<canvas
 					role="img"
@@ -54,23 +54,30 @@ templ Page(base string, from, to string, s sales.Series) {
 }
 
 // Series is the answer to a new range: the #series script holding s, and
-// an empty #range-error out of band.
+// #range-error emptied out of band.
 templ Series(s sales.Series) {
 	@templ.JSONScript("series", s)
-	@RangeError("", true)
+	@rangeError(true)
 }
 
-// RangeError is the line that shows msg, why the range asked for has no
-// figures, or nothing when msg is empty. With oob set it is swapped out of
-// band, in place of the line already on the page.
-templ RangeError(msg string, oob bool) {
+// Reason is the answer to a range that must change: msg alone, why the
+// range asked for has no figures, which the form's hx-status:422 puts
+// inside #range-error.
+templ Reason(msg string) {
+	{ msg }
+}
+
+// rangeError is the empty line for why a range has no figures. With oob
+// set only its content is swapped, out of band, so it stays the element
+// that assistive technology watches for changes.
+templ rangeError(oob bool) {
 	<p
 		id="range-error"
 		role="alert"
 		if oob {
-			hx-swap-oob="true"
+			hx-swap-oob="innerHTML"
 		}
-	>{ msg }</p>
+	></p>
 }
 
 // key returns the lower-case name of the channel called name, the value its
