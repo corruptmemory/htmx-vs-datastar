@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"slices"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -193,4 +194,28 @@ func TestMethodsAfterClose(t *testing.T) {
 			t.Fatal("late watch delivers")
 		}
 	})
+}
+
+func TestSubscribeWatchRaceClose(t *testing.T) {
+	for range 300 {
+		f := NewFeed(clock.System{}, 1, DefaultSpecs)
+		var wg sync.WaitGroup
+		for range 8 {
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				ch, stop := f.Subscribe()
+				stop()
+				_ = ch
+			}()
+			go func() {
+				defer wg.Done()
+				ch, stop := f.Watch("")
+				stop()
+				_ = ch
+			}()
+		}
+		f.Close()
+		wg.Wait()
+	}
 }

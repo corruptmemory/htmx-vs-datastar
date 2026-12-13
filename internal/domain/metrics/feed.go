@@ -211,13 +211,26 @@ func (f *Feed) Snapshot(session.ID) any { return f.Cards() }
 // feed it is returned closed. The function is safe to call more than once and
 // after Close.
 func (f *Feed) Subscribe() (<-chan Card, func()) {
-	ch := make(chan Card, subscriberBuffer)
+	var ch chan Card
 	var id int
-	if !f.do(func(st *feedState) { id = st.nextID; st.nextID++; st.subs[id] = ch }) {
-		close(ch)
-		return ch, func() {}
+	if !f.do(func(st *feedState) {
+		ch = make(chan Card, subscriberBuffer)
+		id = st.nextID
+		st.nextID++
+		st.subs[id] = ch
+	}) {
+		return closedChan[Card](), func() {}
 	}
 	return ch, f.releaser(func(st *feedState) { delete(st.subs, id) })
+}
+
+// closedChan returns a closed channel, for callers that arrive after Close.
+// Only the actor closes a channel it has registered, so no channel has two
+// closers.
+func closedChan[T any]() chan T {
+	ch := make(chan T)
+	close(ch)
+	return ch
 }
 
 // Subscribers returns the number of open subscriptions: 0 after Close.
@@ -232,11 +245,15 @@ func (f *Feed) Subscribers() int {
 // value. The feed is not per session, so sess is ignored. The channel is
 // closed by Close; on a closed feed it is returned closed.
 func (f *Feed) Watch(session.ID) (<-chan struct{}, func()) {
-	ch := make(chan struct{}, 1)
+	var ch chan struct{}
 	var id int
-	if !f.do(func(st *feedState) { id = st.nextID; st.nextID++; st.watches[id] = ch }) {
-		close(ch)
-		return ch, func() {}
+	if !f.do(func(st *feedState) {
+		ch = make(chan struct{}, 1)
+		id = st.nextID
+		st.nextID++
+		st.watches[id] = ch
+	}) {
+		return closedChan[struct{}](), func() {}
 	}
 	return ch, f.releaser(func(st *feedState) { delete(st.watches, id) })
 }
