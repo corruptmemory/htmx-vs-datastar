@@ -72,6 +72,9 @@ func TestDelayDeterministic(t *testing.T) {
 	if !slices.Equal(a, b) {
 		t.Errorf("same seed: %v then %v", a, b)
 	}
+	if a[0] == a[1] && a[1] == a[2] {
+		t.Errorf("one delay for every save: %v", a)
+	}
 	for _, w := range a {
 		if w < time.Second || w > 3*time.Second {
 			t.Errorf("delay %v outside 1s to 3s", w)
@@ -358,8 +361,12 @@ func TestCloseDuringDelay(t *testing.T) {
 		}()
 		time.Sleep(100 * time.Millisecond)
 		d.Close()
+		closed := time.Now()
 		if err := <-errc; !errors.Is(err, ErrClosed) {
 			t.Errorf("err = %v, want ErrClosed", err)
+		}
+		if w := time.Since(closed); w != 0 {
+			t.Errorf("Save returned %v after Close, want at once", w)
 		}
 	})
 }
@@ -367,12 +374,14 @@ func TestCloseDuringDelay(t *testing.T) {
 // TestStepThatRanReportsRan closes the desk from inside a step: the step ran,
 // so do must say so.
 func TestStepThatRanReportsRan(t *testing.T) {
-	for range 200 {
-		d := NewDesk(clock.System{}, 1)
-		ran := d.do(func(*state) { d.closeOnce.Do(func() { close(d.quit) }) })
-		d.Close()
-		if !ran {
-			t.Fatal("do reported closed for a step that ran")
+	synctest.Test(t, func(t *testing.T) {
+		for range 200 {
+			d := NewDesk(clock.System{}, 1)
+			ran := d.do(func(*state) { d.closeOnce.Do(func() { close(d.quit) }) })
+			d.Close()
+			if !ran {
+				t.Fatal("do reported closed for a step that ran")
+			}
 		}
-	}
+	})
 }

@@ -197,6 +197,8 @@ func (d *Desk) Save(ctx context.Context, sess session.ID, dr Draft) (Customer, e
 	case <-timer.C:
 	case <-ctx.Done():
 		return Customer{}, ctx.Err()
+	case <-d.done:
+		return Customer{}, ErrClosed
 	}
 	var c Customer
 	var err error
