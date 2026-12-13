@@ -4,6 +4,7 @@ package examples
 
 import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/dashboard"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
 )
 
@@ -17,5 +18,5 @@ type Deps struct {
 
 // All returns every example of the lab, in index order, built from d.
 func All(d Deps) []lab.Example {
-	return nil
+	return []lab.Example{dashboard.New(d.Clock, d.Seed)}
 }

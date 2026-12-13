@@ -1,0 +1,109 @@
+package dssdk
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/metrics"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
+)
+
+const base = "/x/dashboard/ds-sdk"
+
+func TestPageRenders(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		feed := metrics.NewFeed(clock.System{}, 1, metrics.DefaultSpecs)
+		defer feed.Close()
+		rec := httptest.NewRecorder()
+		New(base, feed).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET / = %d, want 200", rec.Code)
+		}
+		body := rec.Body.String()
+		tests := []struct {
+			name string
+			sub  string
+			want int
+		}{
+			{"stream URL", base + "/stream", 1},
+			{"cards", `id="card-`, len(metrics.DefaultSpecs)},
+		}
+		for _, tt := range tests {
+			if got := strings.Count(body, tt.sub); got != tt.want {
+				t.Errorf("%s: %q appears %d times, want %d", tt.name, tt.sub, got, tt.want)
+			}
+		}
+	})
+}
+
+func TestStreamPatchesCards(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		feed := metrics.NewFeed(clock.System{}, 1, metrics.DefaultSpecs)
+		defer feed.Close()
+		events := streamFor(t, New(base, feed), 1100*time.Millisecond)
+		// In the first 1.1s: queue at 0.5s, then orders, queue, p95 and
+		// throughput at 1s.
+		if len(events) != 5 {
+			t.Fatalf("got %d events, want 5: %+v", len(events), events)
+		}
+		for i, e := range events {
+			if e.Name != "datastar-patch-elements" {
+				t.Errorf("event %d: name %q, want datastar-patch-elements", i, e.Name)
+			}
+			first, _, _ := strings.Cut(e.Data, "\n")
+			if !strings.HasPrefix(first, `elements <article id="card-`) {
+				t.Errorf("event %d: first data line %q, want an elements line with a card", i, first)
+			}
+		}
+	})
+}
+
+func TestStreamReleasesOnDisconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		feed := metrics.NewFeed(clock.System{}, 1, metrics.DefaultSpecs)
+		defer feed.Close()
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			New(base, feed).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/stream", nil).WithContext(ctx))
+		}()
+		synctest.Wait()
+		if n := feed.Subscribers(); n != 1 {
+			t.Fatalf("while streaming: %d subscribers, want 1", n)
+		}
+		cancel()
+		<-done
+		if n := feed.Subscribers(); n != 0 {
+			t.Errorf("after the request ended: %d subscribers, want 0", n)
+		}
+	})
+}
+
+// streamFor serves GET /stream from h for d of the bubble's time, then ends
+// the request, waits for the handler to return and returns the events it
+// sent.
+func streamFor(t *testing.T, h http.Handler, d time.Duration) []sse.Event {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.ServeHTTP(rec, httptest.NewRequest("GET", "/stream", nil).WithContext(ctx))
+	}()
+	time.Sleep(d)
+	cancel()
+	<-done
+	events, err := sse.ParseAll(rec.Body.Bytes())
+	if err != nil {
+		t.Fatalf("parse stream: %v", err)
+	}
+	return events
+}

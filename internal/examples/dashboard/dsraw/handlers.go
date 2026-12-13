@@ -1,0 +1,52 @@
+// Package dsraw serves the live dashboard in Datastar, with handlers written
+// on the standard library and a small shared package of Datastar framing.
+package dsraw
+
+import (
+	"net/http"
+
+	"github.com/a-h/templ"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/metrics"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/dsraw"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/dashboard/ds"
+)
+
+// New returns the dashboard served at base, showing the cards of feed:
+//
+//   - GET / renders the page.
+//   - GET /stream sends a patch of each card that feed updates, until the
+//     request ends.
+func New(base string, feed *metrics.Feed) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		templ.Handler(ds.Page(base, feed.Cards())).ServeHTTP(w, r)
+	})
+	mux.HandleFunc("GET /stream", func(w http.ResponseWriter, r *http.Request) {
+		updates, stop := feed.Subscribe()
+		defer stop()
+		stream, err := dsraw.NewStream(w, r)
+		if err != nil {
+			return
+		}
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case c, ok := <-updates:
+				if !ok {
+					return
+				}
+				html, err := dsraw.RenderString(r.Context(), ds.Card(c))
+				if err != nil {
+					return
+				}
+				// Patches the element with the card's id, morphing it.
+				if err := stream.PatchElements(html, dsraw.Patch{}); err != nil {
+					return
+				}
+			}
+		}
+	})
+	return mux
+}

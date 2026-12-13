@@ -1,0 +1,64 @@
+package ds
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/metrics"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the dashboard: a card for each of cards. When it loads it opens
+// the event stream at base + "/stream", whose patches replace each card as
+// it changes.
+templ Page(base string, cards []metrics.Card) {
+	@lab.DatastarPage("Live dashboard") {
+		<main class="dash">
+			<section id="cards" class="cards" data-init={ "@get('" + base + "/stream')" }>
+				for _, c := range cards {
+					@Card(c)
+				}
+			</section>
+		</main>
+	}
+}
+
+// Card is one metric card: its title, its value and unit, a sparkline of
+// its history when it keeps one, and the time of its latest reading. Its
+// root's id is "card-" and the card's ID, which a patch matches it by.
+templ Card(c metrics.Card) {
+	<article id={ "card-" + string(c.ID) } class="card">
+		<h2 class="card-title">{ c.Title }</h2>
+		<p class="card-value">
+			<span class="big-value">{ strconv.FormatFloat(c.Value, 'f', 1, 64) }</span>
+			<span class="card-unit">{ c.Unit }</span>
+		</p>
+		if len(c.History) > 0 {
+			<svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+				<polyline points={ sparkPoints(c.History) } fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"></polyline>
+			</svg>
+		}
+		<p class="card-time">Updated <time>{ c.Updated.Format("15:04:05") }</time></p>
+	</article>
+}
+
+// sparkPoints returns the points of a polyline drawing values from left to
+// right across a 100 by 30 box, the lowest value at the bottom and the
+// highest at the top.
+func sparkPoints(values []float64) string {
+	lo, hi := slices.Min(values), slices.Max(values)
+	points := make([]string, len(values))
+	for i, v := range values {
+		x, y := 100.0, 15.0
+		if len(values) > 1 {
+			x = float64(i) * 100 / float64(len(values)-1)
+		}
+		if hi > lo {
+			y = 30 - (v-lo)/(hi-lo)*30
+		}
+		points[i] = fmt.Sprintf("%.1f,%.1f", x, y)
+	}
+	return strings.Join(points, " ")
+}
