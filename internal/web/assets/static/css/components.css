@@ -339,7 +339,7 @@
   cursor: progress;
 }
 
-.busy-form #form-msg {
+.busy-page #form-msg {
   min-height: 1.5em;
   margin: 0;
 }
