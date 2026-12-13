@@ -1,0 +1,318 @@
+package dssdk
+
+import (
+	"context"
+	"html"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/jobs"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/session"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
+)
+
+const (
+	base = "/x/longjob/ds-sdk"
+	sess = session.ID("0123456789abcdef0123456789abcdef")
+	// watchInit is the attribute of a running panel that opens its stream.
+	watchInit = `data-init="@get('` + base + `/watch', {openWhenHidden: true})"`
+)
+
+func TestPageRenders(t *testing.T) {
+	tests := []struct {
+		name    string
+		start   bool // start a job before getting the page
+		present []string
+		absent  []string
+	}{
+		{
+			name:    "no job",
+			present: []string{`data-signals="{failAt: 0}"`, "No job yet", `data-bind:fail-at`, `data-on:click="@post('` + base + `/start')"`},
+			absent:  []string{"/watch"},
+		},
+		{
+			name:    "running",
+			start:   true,
+			present: []string{`data-signals="{failAt: 0}"`, watchInit, `<progress max="20" value="0">`, `data-on:click="@post('` + base + `/cancel')"`},
+			absent:  []string{"No job yet", "/start"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				runner := jobs.NewRunner(clock.System{}, 1)
+				defer runner.Close()
+				h := New(base, runner)
+				if tt.start {
+					serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`))
+				}
+				rec := serve(h, request(t.Context(), "GET", "/", ""))
+				if rec.Code != http.StatusOK {
+					t.Fatalf("GET / = %d, want 200", rec.Code)
+				}
+				body := html.UnescapeString(rec.Body.String())
+				for _, s := range tt.present {
+					if !strings.Contains(body, s) {
+						t.Errorf("page lacks %q", s)
+					}
+				}
+				for _, s := range tt.absent {
+					if strings.Contains(body, s) {
+						t.Errorf("page has %q", s)
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestStartGivesRunningPanel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := jobs.NewRunner(clock.System{}, 1)
+		defer runner.Close()
+		events := parse(t, serve(New(base, runner), request(t.Context(), "POST", "/start", `{"failAt":0}`)))
+		if len(events) != 1 {
+			t.Fatalf("got %d events, want 1: %+v", len(events), events)
+		}
+		e := events[0]
+		if e.Name != "datastar-patch-elements" {
+			t.Errorf("event name %q, want datastar-patch-elements", e.Name)
+		}
+		if !strings.HasPrefix(e.Data, `elements <section id="job"`) {
+			t.Errorf("data %q, want an elements line with the panel", e.Data)
+		}
+		if !strings.Contains(html.UnescapeString(e.Data), watchInit) {
+			t.Errorf("data %q lacks %s", e.Data, watchInit)
+		}
+		if job, ok := runner.Current(sess); !ok || job.Finished() {
+			t.Errorf("after start: job %+v, %v; want a running job", job, ok)
+		}
+	})
+}
+
+func TestWatchStreamsUntilDone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := jobs.NewRunner(clock.System{}, 1)
+		defer runner.Close()
+		h := New(base, runner)
+		serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`))
+		// The watch ends by itself once the job has finished.
+		events := parse(t, serve(h, request(t.Context(), "GET", "/watch", "")))
+		// The current panel, then one for each of the 20 steps.
+		if len(events) != 21 {
+			t.Fatalf("got %d events, want 21", len(events))
+		}
+		for i, e := range events {
+			if e.Name != "datastar-patch-elements" || !strings.HasPrefix(e.Data, `elements <section id="job"`) {
+				t.Errorf("event %d: %q %q, want a patch of the panel", i, e.Name, e.Data)
+			}
+		}
+		last := events[len(events)-1].Data
+		if !strings.Contains(last, "succeeded") {
+			t.Errorf("last event %q lacks succeeded", last)
+		}
+		if strings.Contains(last, "/watch") {
+			t.Errorf("last event %q still opens the stream", last)
+		}
+	})
+}
+
+func TestStartBadSignals(t *testing.T) {
+	tests := []struct {
+		name   string
+		body   string
+		prefix string
+	}{
+		{"malformed", `{failAt:`, "bad signals"},
+		{"out of range", `{"failAt":99}`, "failAt must be"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				runner := jobs.NewRunner(clock.System{}, 1)
+				defer runner.Close()
+				rec := serve(New(base, runner), request(t.Context(), "POST", "/start", tt.body))
+				if rec.Code != http.StatusBadRequest {
+					t.Errorf("POST /start %s = %d, want 400", tt.body, rec.Code)
+				}
+				if !strings.HasPrefix(rec.Body.String(), tt.prefix) {
+					t.Errorf("body %q, want it to start %q", rec.Body.String(), tt.prefix)
+				}
+				if _, ok := runner.Current(sess); ok {
+					t.Error("a job started")
+				}
+			})
+		})
+	}
+}
+
+func TestStartWhileRunning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := jobs.NewRunner(clock.System{}, 1)
+		defer runner.Close()
+		h := New(base, runner)
+		serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`))
+		events := parse(t, serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`)))
+		if len(events) != 1 {
+			t.Fatalf("got %d events, want 1: %+v", len(events), events)
+		}
+		if !strings.Contains(events[0].Data, "A job is already running.") {
+			t.Errorf("data %q lacks the busy message", events[0].Data)
+		}
+		if job, _ := runner.Current(sess); job.ID != "job-1" {
+			t.Errorf("current job %q, want job-1", job.ID)
+		}
+	})
+}
+
+func TestCancel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := jobs.NewRunner(clock.System{}, 1)
+		defer runner.Close()
+		h := New(base, runner)
+		serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`))
+		rec := httptest.NewRecorder()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			h.ServeHTTP(rec, request(t.Context(), "GET", "/watch", ""))
+		}()
+		time.Sleep(time.Second)
+		if code := serve(h, request(t.Context(), "POST", "/cancel", "")).Code; code != http.StatusNoContent {
+			t.Errorf("POST /cancel = %d, want 204", code)
+		}
+		<-done
+		events := parse(t, rec)
+		if len(events) == 0 {
+			t.Fatal("the watch sent no events")
+		}
+		if last := events[len(events)-1].Data; !strings.Contains(last, "canceled") || strings.Contains(last, "/watch") {
+			t.Errorf("last event %q, want a canceled panel that does not open the stream", last)
+		}
+
+		before, _ := runner.Current(sess)
+		if code := serve(h, request(t.Context(), "POST", "/cancel", "")).Code; code != http.StatusNoContent {
+			t.Errorf("second POST /cancel = %d, want 204", code)
+		}
+		if after, _ := runner.Current(sess); !reflect.DeepEqual(after, before) {
+			t.Errorf("second cancel changed the job:\nbefore %+v\nafter  %+v", before, after)
+		}
+	})
+}
+
+func TestCancelWithoutJob(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := jobs.NewRunner(clock.System{}, 1)
+		defer runner.Close()
+		if code := serve(New(base, runner), request(t.Context(), "POST", "/cancel", "")).Code; code != http.StatusNoContent {
+			t.Errorf("POST /cancel = %d, want 204", code)
+		}
+	})
+}
+
+func TestWatchWithoutJob(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := jobs.NewRunner(clock.System{}, 1)
+		defer runner.Close()
+		events := parse(t, serve(New(base, runner), request(t.Context(), "GET", "/watch", "")))
+		if len(events) != 1 || !strings.Contains(events[0].Data, "No job yet") {
+			t.Errorf("got %+v, want one event with No job yet", events)
+		}
+	})
+}
+
+func TestStreamReleasesOnDisconnect(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := jobs.NewRunner(clock.System{}, 1)
+		defer runner.Close()
+		h := New(base, runner)
+		serve(h, request(t.Context(), "POST", "/start", `{"failAt":0}`))
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			h.ServeHTTP(httptest.NewRecorder(), request(ctx, "GET", "/watch", ""))
+		}()
+		synctest.Wait()
+		if n := runner.Subscribers(sess); n != 1 {
+			t.Fatalf("while watching: %d subscribers, want 1", n)
+		}
+		cancel()
+		<-done
+		if n := runner.Subscribers(sess); n != 0 {
+			t.Errorf("after the request ended: %d subscribers, want 0", n)
+		}
+		if job, _ := runner.Current(sess); job.Finished() {
+			t.Errorf("job %s: a dropped watch must not end it", job.Status)
+		}
+	})
+}
+
+// TestStreamSetupFailure pins the SDK's answer to a response that cannot
+// stream: datastar.NewSSE panics, which net/http recovers by resetting the
+// stream.
+func TestStreamSetupFailure(t *testing.T) {
+	tests := []struct {
+		method, path, body string
+	}{
+		{"POST", "/start", `{"failAt":0}`},
+		{"GET", "/watch", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				runner := jobs.NewRunner(clock.System{}, 1)
+				defer runner.Close()
+				func() {
+					defer func() {
+						if recover() == nil {
+							t.Errorf("%s %s on a writer that cannot flush did not panic", tt.method, tt.path)
+						}
+					}()
+					New(base, runner).ServeHTTP(noFlush{httptest.NewRecorder()}, request(t.Context(), tt.method, tt.path, tt.body))
+				}()
+				if n := runner.Subscribers(sess); n != 0 {
+					t.Errorf("after the failed setup: %d subscribers, want 0", n)
+				}
+			})
+		})
+	}
+}
+
+// noFlush is a ResponseWriter that cannot flush, so no event stream can start
+// on it.
+type noFlush struct{ http.ResponseWriter }
+
+// request returns a request for path in the test's session, carrying body
+// when it is not empty, with ctx as its context.
+func request(ctx context.Context, method, path, body string) *http.Request {
+	var r io.Reader
+	if body != "" {
+		r = strings.NewReader(body)
+	}
+	return httptest.NewRequest(method, path, r).WithContext(session.With(ctx, sess))
+}
+
+// serve runs h on r and returns what it wrote once it has returned.
+func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	return rec
+}
+
+// parse returns the events in rec's body.
+func parse(t *testing.T, rec *httptest.ResponseRecorder) []sse.Event {
+	t.Helper()
+	events, err := sse.ParseAll(rec.Body.Bytes())
+	if err != nil {
+		t.Fatalf("parse stream: %v", err)
+	}
+	return events
+}

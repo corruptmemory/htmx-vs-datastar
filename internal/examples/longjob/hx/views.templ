@@ -1,0 +1,112 @@
+package hx
+
+import (
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/jobs"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the long-job page in mode, "stream" or "poll": the [Panel] of
+// job, or of no job when has is false.
+templ Page(base, mode string, job jobs.Job, has bool) {
+	@lab.HTMXPage("Long job", "hx-sse") {
+		<main class="job-page">
+			@Panel(base, mode, job, has, "")
+		</main>
+	}
+}
+
+// Panel shows the session's job, with links to each mode. With no job it
+// offers a Start form. While the job runs it shows the job's progress, its
+// last 8 log lines and a Cancel button, and keeps itself current: in stream
+// mode its progress element opens the event stream at base + "/watch", each
+// of whose messages replaces the panel; in poll mode the panel replaces
+// itself from base + "/progress" every second. Once the job has finished it
+// shows the job's status and log, and offers Start again, with nothing left
+// to stream or poll. msg, when not empty, shows as an alert. The root's id
+// is "job", which every swap targets.
+templ Panel(base, mode string, job jobs.Job, has bool, msg string) {
+	<section
+		id="job"
+		class="job-panel"
+		if mode == "poll" && has && !job.Finished() {
+			hx-get={ base + "/progress?mode=poll" }
+			hx-trigger="every 1s"
+			hx-swap="outerMorph"
+		}
+	>
+		<nav class="job-modes">
+			<a
+				href="?mode=stream"
+				if mode == "stream" {
+					aria-current="page"
+				}
+			>Stream</a>
+			<a
+				href="?mode=poll"
+				if mode == "poll" {
+					aria-current="page"
+				}
+			>Poll</a>
+		</nav>
+		if msg != "" {
+			<p role="alert" class="job-alert">{ msg }</p>
+		}
+		if !has {
+			<p class="job-status">No job yet</p>
+			@start(base, mode, 0, "Start")
+		} else if !job.Finished() {
+			<div
+				id="job-progress"
+				class="job-progress"
+				if mode == "stream" {
+					hx-sse:connect={ base + "/watch" }
+					hx-target="#job"
+					hx-swap="outerMorph"
+				}
+			>
+				<progress max={ strconv.Itoa(job.Steps) } value={ strconv.Itoa(job.Done) }></progress>
+				<span>{ strconv.Itoa(job.Percent()) }%</span>
+			</div>
+			@logLines(lastLines(job.Log, 8))
+			<button class="button" hx-post={ base + "/cancel?mode=" + mode } hx-target="#job" hx-swap="outerMorph">Cancel</button>
+		} else {
+			<p class="job-status"><strong>{ string(job.ID) }</strong> { string(job.Status) }</p>
+			@logLines(job.Log)
+			@start(base, mode, job.FailAt, "Start again")
+		}
+	</section>
+}
+
+// start is the form of a new job: the step it fails at, failAt selected,
+// and a button labelled label that starts it.
+templ start(base, mode string, failAt int, label string) {
+	<form class="job-controls" hx-post={ base + "/start?mode=" + mode } hx-target="#job" hx-swap="outerMorph">
+		<label>
+			Fail at step
+			<select name="fail_at">
+				<option value="0" selected?={ failAt == 0 }>none</option>
+				<option value="5" selected?={ failAt == 5 }>5</option>
+				<option value="12" selected?={ failAt == 12 }>12</option>
+				<option value="18" selected?={ failAt == 18 }>18</option>
+			</select>
+		</label>
+		<button class="button">{ label }</button>
+	</form>
+}
+
+// logLines lists lines, oldest first.
+templ logLines(lines []string) {
+	<ul class="job-log">
+		for _, l := range lines {
+			<li>{ l }</li>
+		}
+	</ul>
+}
+
+// lastLines returns the last n of lines, or all of them when there are
+// fewer.
+func lastLines(lines []string, n int) []string {
+	return lines[max(0, len(lines)-n):]
+}

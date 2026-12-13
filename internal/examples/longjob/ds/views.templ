@@ -1,0 +1,83 @@
+package ds
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/jobs"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the long-job page: the [Panel] of job, or of no job when has is
+// false. Its failAt signal holds the step the next job fails at, 0 for none.
+templ Page(base string, job jobs.Job, has bool) {
+	@lab.DatastarPage("Long job") {
+		<main class="job-page" data-signals="{failAt: 0}">
+			@Panel(base, job, has, "")
+		</main>
+	}
+}
+
+// Panel shows the session's job. With no job it offers a Start button.
+// While the job runs it shows the job's progress, its last 8 log lines and
+// a Cancel button; its progress element opens the event stream at base +
+// "/watch", whose patches replace the panel until the job ends. Once the job
+// has finished it shows the job's status and log, and offers Start again,
+// with no stream to open. msg, when not empty, shows as an alert. The
+// root's id is "job", which a patch matches it by.
+templ Panel(base string, job jobs.Job, has bool, msg string) {
+	<section id="job" class="job-panel">
+		if msg != "" {
+			<p role="alert" class="job-alert">{ msg }</p>
+		}
+		if !has {
+			<p class="job-status">No job yet</p>
+			@start(base, "Start")
+		} else if !job.Finished() {
+			// Keep the stream open while the page is hidden, so the job's
+			// progress keeps arriving.
+			<div id="job-progress" class="job-progress" data-init={ fmt.Sprintf("@get('%s/watch', {openWhenHidden: true})", base) }>
+				<progress max={ strconv.Itoa(job.Steps) } value={ strconv.Itoa(job.Done) }></progress>
+				<span>{ strconv.Itoa(job.Percent()) }%</span>
+			</div>
+			@logLines(lastLines(job.Log, 8))
+			<button class="button" data-on:click={ fmt.Sprintf("@post('%s/cancel')", base) }>Cancel</button>
+		} else {
+			<p class="job-status"><strong>{ string(job.ID) }</strong> { string(job.Status) }</p>
+			@logLines(job.Log)
+			@start(base, "Start again")
+		}
+	</section>
+}
+
+// start is the form of a new job: the step it fails at, bound to the
+// failAt signal, and a button labelled label that starts it.
+templ start(base, label string) {
+	<div class="job-controls">
+		<label>
+			Fail at step
+			<select data-bind:fail-at>
+				<option value="0">none</option>
+				<option value="5">5</option>
+				<option value="12">12</option>
+				<option value="18">18</option>
+			</select>
+		</label>
+		<button class="button" data-on:click={ fmt.Sprintf("@post('%s/start')", base) }>{ label }</button>
+	</div>
+}
+
+// logLines lists lines, oldest first.
+templ logLines(lines []string) {
+	<ul class="job-log">
+		for _, l := range lines {
+			<li>{ l }</li>
+		}
+	</ul>
+}
+
+// lastLines returns the last n of lines, or all of them when there are
+// fewer.
+func lastLines(lines []string, n int) []string {
+	return lines[max(0, len(lines)-n):]
+}
