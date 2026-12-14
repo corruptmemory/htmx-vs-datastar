@@ -42,7 +42,7 @@ beside "succeeded". It does so at the end of every job, whether or not a refusal
 sending the clear only after a refusal would take state the server does not otherwise keep, a
 record per session of its last answer, shared between `POST /upload` and `GET /watch` in each
 column. The clear costs 36 B in Datastar and 60 B in htmx once a job (counted), in streams of
-26,393 B to 30,107 B here. It also empties a file problem shown while the job ran.
+26,810 B to 30,107 B here. It also empties a file problem shown while the job ran.
 
 **Datastar.** Two headers on a refusal replace defaults.
 
@@ -65,14 +65,14 @@ column. The clear costs 36 B in Datastar and 60 B in htmx once a job (counted), 
   accepted answer cannot take this form: its two elements, the panel and the emptied line, could
   not share one selector.
 - `{contentType: 'form'}` on the form's `@post`. The default, `'json'`, sends the signals, not the
-  form. In form mode Datastar builds `new FormData(form)` and sends it as `multipart/form-data`
-  only when the form's `enctype` attribute says so; otherwise it sends the form URL-encoded, which
+  form. In form mode Datastar builds `new FormData(form)` and sends it as `multipart/form-data` only
+  when the form's `enctype` attribute says so; otherwise it sends the form URL-encoded, which
   carries the file as the text `[object File]` (What was awkward; read from source,
   `internal/web/assets/static/vendor/datastar/datastar.js:8`:
   `let Z=b.getAttribute("enctype")==="multipart/form-data";Z||(j["Content-Type"]="application/x-www-form-urlencoded")`).
-  So the form carries `enctype="multipart/form-data"`; the
-  [actions reference](https://data-star.dev/reference/actions) says of it, "This should be used
-  when uploading files." A form request sends no signals.
+  So the form carries `enctype="multipart/form-data"`; the [actions
+  reference](https://data-star.dev/reference/actions) says of it, "This should be used when
+  uploading files." A form request sends no signals.
 - `data-on:submit` on the form: Datastar prevents the browser's own submit for a `submit` handler on
   a form ([attributes reference](https://data-star.dev/reference/attributes), `data-on`).
 - `data-indicator:_uploading` on the form, true while a request the form started is in flight
@@ -261,7 +261,7 @@ Each was built in a scratch copy, run in the browser and measured as above, unle
 
 - **Datastar: an event stream for the upload's answer,** as examples 1 to 6 still answer where
   one answer patches signals and elements, or elements in two modes; built and run first. A refused
-  file was one `datastar-patch-elements` event, 108 B to 110 B (143 B to 145 B with gzip), against
+  file was one `datastar-patch-elements` event, 107 B to 110 B (142 B to 145 B with gzip), against
   59 B to 61 B (84 B to 86 B) for the element as HTML, the next alternative. An accepted file was
   two events, the panel and then the
   emptied `#upload-msg`, 541 B to 544 B (387 B to 392 B), or 494 / 311 B

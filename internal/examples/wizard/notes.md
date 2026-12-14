@@ -43,7 +43,8 @@ text changes for a screen reader to announce the change. In the browser a proper
   data-on:click="@post('…/test')" data-text="$_testing ? 'Testing…' : 'Test connection'"`.
   `data-indicator` "creates a signal and sets its value to `true` while a fetch request is in
   flight" (attributes); `_testing` starts with an underscore, so requests leave it out
-  (`exclude = /(^|\.)_/`, read from source, `fetch.ts:40`).
+  (`exclude = /(^|\.)_/`, read from source,
+  `datastar@v1.0.5 library/src/plugins/actions/fetch.ts:40`).
 - The review: each `<dd>` reads the signals with `data-text`, so step 4 needs no request.
 - A failing Next or Create answers with two events: `{"step": <failing step>}`, then the failing
   step's fields with their messages and `data-init="el.focus()"` on the first invalid field. The
@@ -89,55 +90,55 @@ text changes for a screen reader to announce the change. In the browser a proper
   lost either the result line's element or focus (Lighter markup). datastar-go v1.2.2 writes event
   streams only, so ds-sdk writes the plain answers with templ's handler and `encoding/json`, as
   ds-raw does.
-- `requestCancellation` stays `'auto'` (`fetch.ts:43`, `:58-62`): a second `@post` to the same URL,
-  from any element, would abort the first. The vendored bundle keys its abort controllers by
-  method, then URL: `Ee("post","POST")` makes the action, and `'auto'` runs
-  `tn.get(t)`, then `j.get(a)?.abort()`, with `t` the method and `a` the URL. No second Test
-  reached it: the button is disabled while one runs.
+- `requestCancellation` stays `'auto'` (`datastar@v1.0.5 library/src/plugins/actions/fetch.ts:43`,
+  `:58-62`): a second `@post` to the same URL, from any element, would abort the first. The vendored
+  bundle keys its abort controllers by method, then URL: `Ee("post","POST")` makes the action, and
+  `'auto'` runs `tn.get(t)`, then `j.get(a)?.abort()`, with `t` the method and `a` the URL. No
+  second Test reached it: the button is disabled while one runs.
 
 **htmx.** Each setting below replaces a default on one path.
 
-- The step's form: `hx-post="…/step/<n>" hx-target="#wizard" hx-swap="outerMorph"`. The defaults
-  are the element itself and `innerHTML`. Every answer is the whole `#wizard`: the step, its
-  fields holding the draft and, on step 3, the result line. The step forms and fields have ids of
-  their own, and the morph soft-matches an element only when it has no id or the same id
-  (`dist/htmx.js:2154-2160`), so a step's inputs are never morphed into another step's. In the
-  browser no value crossed from one step to another. `outerMorph` keeps `#conn-result` and the
-  focused button through a step-3 answer; with `outerHTML` on the form and Back, measured, the
-  422 for an untested connection put in a new `#conn-result`, the tagged element gone, and focus
-  fell to `<body>`, where the morph kept it on Next.
+- The step's form: `hx-post="…/step/<n>" hx-target="#wizard" hx-swap="outerMorph"`. The defaults are
+  the element itself and `innerHTML`. Every answer is the whole `#wizard`: the step, its fields
+  holding the draft and, on step 3, the result line. The step forms and fields have ids of their
+  own, and the morph soft-matches an element only when it has no id or the same id
+  (`htmx.org@4.0.2 dist/htmx.js:2154-2160`), so a step's inputs are never morphed into another
+  step's. In the browser no value crossed from one step to another. `outerMorph` keeps
+  `#conn-result` and the focused button through a step-3 answer; with `outerHTML` on the form and
+  Back, measured, the 422 for an untested connection put in a new `#conn-result`, the tagged element
+  gone, and focus fell to `<body>`, where the morph kept it on Next.
 - Back: `hx-post="…/back"` with its own `hx-target="#wizard" hx-swap="outerMorph"`, since htmx 4
-  does not inherit attributes unless asked (`implicitInheritance: false`, `dist/htmx.js:204`).
-  A POST includes its enclosing form (`:483-487`), so Back sends the step's fields; `/back` keeps
-  them in the draft, unchecked, when the form holds the draft's step, by the step's first field.
-  This matches the Datastar columns, whose signals keep what was typed on a step left with Back.
-  Measured with `/back` ignoring them, the htmx pane lost such an edit: a theme changed to light
-  came back dark after Back and Next, and a host typed on step 3 came back empty. Keeping them
-  costs nothing on the wire, since htmx sends the fields either way.
+  does not inherit attributes unless asked (`implicitInheritance: false`,
+  `htmx.org@4.0.2 dist/htmx.js:204`). A POST includes its enclosing form (`:483-487`), so Back sends
+  the step's fields; `/back` keeps them in the draft, unchecked, when the form holds the draft's
+  step, by the step's first field. This matches the Datastar columns, whose signals keep what was
+  typed on a step left with Back. Measured with `/back` ignoring them, the htmx pane lost such an
+  edit: a theme changed to light came back dark after Back and Next, and a host typed on step 3 came
+  back empty. Keeping them costs nothing on the wire, since htmx sends the fields either way.
 - Test connection: `hx-post="…/test" hx-target="#conn-result" hx-swap="innerHTML swapEmpty:true"
   hx-include="closest form" hx-indicator="this" hx-disable="this"`. `hx-disable` disables the
   button for the request; `hx-indicator` puts the request class on it.
 - `swapEmpty:true` replaces the default for an answer whose main content is empty: when an answer
   carries out-of-band content, htmx skips an empty main swap (`allowEmptySwapAfterOOB: false`,
-  `dist/htmx.js:206`, `:1279-1281`, `:1334-1339`). The answer to a malformed host is empty but for
-  the fields out of band, and the modifier makes it empty `#conn-result`. Measured without it: after
-  "Connected to db.example.com:5432.", a Test of "bad host" showed the message beside Host and left
-  "Connected to db.example.com:5432." in the result line.
+  `htmx.org@4.0.2 dist/htmx.js:206`, `:1279-1281`, `:1334-1339`). The answer to a malformed host is
+  empty but for the fields out of band, and the modifier makes it empty `#conn-result`. Measured
+  without it: after "Connected to db.example.com:5432.", a Test of "bad host" showed the message
+  beside Host and left "Connected to db.example.com:5432." in the result line.
 - The test's answer: the result as text, the main content, and step 3's fields out of band as
   `<div id="step-3-fields" hx-swap-oob="outerMorph">`, with their messages on a malformed host or
-  port, which answers 422 at once. `hx-swap-oob="true"` means `outerHTML` (`dist/htmx.js:1096`).
-  The fields hold the draft's values, as the page's do, not the values the form sent. Both
-  choices keep what is typed while the test runs. The morph sets an input's live value only when
-  its `value` attribute changes and the input is not focused (`:2205-2216`); with the draft's
-  values the attribute does not change. Measured, typing "x" after the host 400 ms into a test:
-  with `outerMorph` and the draft's values the host kept "db.example.comx" with focus still on
-  Host and after moving to Port; with the form's values, it reverted after moving to Port; with
-  `outerHTML`, it reverted in both cases.
-- Focus: the first invalid field carries `autofocus`, which htmx 4 focuses after each swap, out
-  of band too (`dist/htmx.js:1196-1200`).
+  port, which answers 422 at once. `hx-swap-oob="true"` means `outerHTML`
+  (`htmx.org@4.0.2 dist/htmx.js:1096`). The fields hold the draft's values, as the page's do, not
+  the values the form sent. Both choices keep what is typed while the test runs. The morph sets an
+  input's live value only when its `value` attribute changes and the input is not focused
+  (`:2205-2216`); with the draft's values the attribute does not change. Measured, typing "x" after
+  the host 400 ms into a test: with `outerMorph` and the draft's values the host kept
+  "db.example.comx" with focus still on Host and after moving to Port; with the form's values, it
+  reverted after moving to Port; with `outerHTML`, it reverted in both cases.
+- Focus: the first invalid field carries `autofocus`, which htmx 4 focuses after each swap, out of
+  band too (`htmx.org@4.0.2 dist/htmx.js:1196-1200`).
 - A failing step answers 422 with the failing step, its messages and the draft. htmx 4.0.2 swaps
-  every response but 204 and 304 (`config.noSwap`, `dist/htmx.js:203`), so the 422 lands in
-  `#wizard`.
+  every response but 204 and 304 (`config.noSwap`, `htmx.org@4.0.2 dist/htmx.js:203`), so the 422
+  lands in `#wizard`.
 - The busy text: the button holds `<span class="idle">Test connection</span><span
   class="busy">Testing…</span>`, and a `<style>` in the page shows one or the other by the request
   class, as in example 5.
@@ -269,21 +270,22 @@ and every pane behaved the same.
 Raw bytes unless stated; "counted" means worked out from the answers above, not run.
 
 - **htmx: `hx-include="closest form"`.** A POST includes its enclosing form already
-  (`dist/htmx.js:483-487`), so it adds nothing to the request; 26 B wherever step 3 is rendered.
-  Kept: the plan's markup names it.
-- **htmx: `hx-indicator="this"`** is the default, the requesting element (`dist/htmx.js:1758-1765`);
-  20 B. Kept: the plan names it.
+  (`htmx.org@4.0.2 dist/htmx.js:483-487`), so it adds nothing to the request; 26 B wherever step 3
+  is rendered. Kept: the plan's markup names it.
+- **htmx: `hx-indicator="this"`** is the default, the requesting element
+  (`htmx.org@4.0.2 dist/htmx.js:1758-1765`); 20 B. Kept: the plan names it.
 - **htmx: `hx-swap="swapEmpty:true"`.** A swap spec that starts with a modifier takes the default
-  style, `innerHTML` (`dist/htmx.js:1142-1150`), so `innerHTML ` could go, 10 B. Kept: the swap
-  reads more plainly with its style named.
+  style, `innerHTML` (`htmx.org@4.0.2 dist/htmx.js:1142-1150`), so `innerHTML ` could go, 10 B.
+  Kept: the swap reads more plainly with its style named.
 - **htmx: emptying `#conn-result` out of band** in the 422 answer to a malformed test, in place of
   `swapEmpty:true`: `<p id="conn-result" role="status" hx-swap-oob="innerHTML"></p>`, 62 B for
   each such answer, against the modifier's 15 B for each render of step 3 (counted). Not adopted:
   the modifier keeps the answer to one shape for every test.
 - **htmx: `hx-target:inherited` and `hx-swap:inherited` on the form,** which htmx 4 reads for its
-  descendants (`dist/htmx.js:288-300`), would let Back drop its own `hx-target` and `hx-swap`,
-  41 B, for 20 B more on the form: 21 B less on steps 2 to 4, 20 B more on step 1 (counted). Not
-  adopted: Back's own attributes say where its answer goes, as the plan's markup does.
+  descendants (`htmx.org@4.0.2 dist/htmx.js:288-300`), would let Back drop its own `hx-target` and
+  `hx-swap`, 41 B, for 20 B more on the form: 21 B less on steps 2 to 4, 20 B more on step 1
+  (counted). Not adopted: Back's own attributes say where its answer goes, as the plan's markup
+  does.
 - **Datastar: clearing only what a failure marks.** A good Next from step 1 or 3 morphs the step's
   whole fields block in. Patching just its two inputs and two message lines, by id, in one event
   would save 184 B from step 1 and 167 B from step 3 (counted from the measured events). Not
