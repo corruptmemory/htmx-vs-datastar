@@ -57,7 +57,7 @@ var steps = []step{
 	{"next, step 1 invalid", "/next", signals(1, map[string]any{"workspace": ""}), http.StatusOK, stream},
 	{"next, step 1", "/next", signals(1, nil), http.StatusOK, stream},
 	{"next, step 2", "/next", signals(2, nil), http.StatusOK, jsonBody},
-	{"next, step 3 untested", "/next", signals(3, nil), http.StatusOK, stream},
+	{"next, step 3 untested", "/next", signals(3, nil), http.StatusOK, htmlBody},
 	{"test, host with a space", "/test", signals(3, map[string]any{"host": "db example"}), http.StatusOK, stream},
 	{"test, no such host", "/test", signals(3, map[string]any{"host": "db.invalid"}), http.StatusOK, htmlBody},
 	{"test, reached", "/test", signals(3, nil), http.StatusOK, htmlBody},

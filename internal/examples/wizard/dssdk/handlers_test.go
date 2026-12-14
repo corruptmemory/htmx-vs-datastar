@@ -191,20 +191,18 @@ func TestNextRequiresTestedConnection(t *testing.T) {
 		desk := wizard.NewDesk(clock.System{}, 1)
 		defer desk.Close()
 		h := New(base, desk)
-		events := post(t, h, "/next", signals(3, nil))
-		if len(events) != 3 {
-			t.Fatalf("untested: got %d events, want 3: %+v", len(events), events)
+		// The page already shows step 3, so the answer patches no step: it
+		// is HTML, step 3's fields without messages, then the request for a
+		// test, both morphed.
+		body := html.UnescapeString(plain(t, h, "/next", signals(3, nil), "text/html"))
+		fields, ok := strings.CutSuffix(body, notTested)
+		if !ok {
+			t.Fatalf("untested: answer %q does not end with %s", body, notTested)
 		}
-		if e := events[0]; e.Data != `signals {"step":3}` {
-			t.Errorf("untested: event 0 %q, want step 3", e.Data)
-		}
-		checkFields(t, events[1], 3, nil, "")
-		if e := events[2]; e.Name != "datastar-patch-elements" || e.Data != "elements "+notTested {
-			t.Errorf("untested: event 2 %q %q, want %s morphed", e.Name, e.Data, notTested)
-		}
+		checkFieldsHTML(t, fields, 3, nil, "")
 
 		plain(t, h, "/test", signals(3, nil), "text/html")
-		events = post(t, h, "/next", signals(3, map[string]any{"host": " db.example.com ", "port": "5432 "}))
+		events := post(t, h, "/next", signals(3, map[string]any{"host": " db.example.com ", "port": "5432 "}))
 		if len(events) != 2 || events[0].Data != `signals {"step":4}` {
 			t.Fatalf("tested: got %+v, want step 4", events)
 		}

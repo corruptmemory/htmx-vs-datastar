@@ -38,7 +38,7 @@ templ Wizard(base string, n int, d wizard.Draft, ve *wizard.ValidationError, con
 			}
 			if n == 3 {
 				<div class="wiz-test">
-					<button type="button" class="button" hx-post={ base + "/test" } hx-target="#conn-result" hx-swap="innerHTML swapEmpty:true" hx-include="closest form" hx-indicator="this" hx-disable="this"><span class="idle">Test connection</span><span class="busy">Testing…</span></button>
+					<button type="button" class="button" hx-post={ base + "/test" } hx-target="#conn-result" hx-swap="innerHTML swapEmpty:true" hx-disable="this"><span class="idle">Test connection</span><span class="busy">Testing…</span></button>
 					<p id="conn-result" role="status">{ conn }</p>
 				</div>
 			}

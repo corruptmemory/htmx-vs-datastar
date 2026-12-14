@@ -84,7 +84,7 @@ func TestHXMarkup(t *testing.T) {
 				`<h2>Step 3 of 4: Connection</h2>`,
 				`<input id="host" name="host" required value="db.example.com">`,
 				`<input id="port" name="port" inputmode="numeric" required value="5432">`,
-				`<button type="button" class="button" hx-post="` + base + `/test" hx-target="#conn-result" hx-swap="innerHTML swapEmpty:true" hx-include="closest form" hx-indicator="this" hx-disable="this"><span class="idle">Test connection</span><span class="busy">Testing…</span></button>`,
+				`<button type="button" class="button" hx-post="` + base + `/test" hx-target="#conn-result" hx-swap="innerHTML swapEmpty:true" hx-disable="this"><span class="idle">Test connection</span><span class="busy">Testing…</span></button>`,
 				`<p id="conn-result" role="status"></p>`,
 			},
 		},

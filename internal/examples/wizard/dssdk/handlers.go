@@ -25,20 +25,22 @@ import (
 //     a new draft, so a reload starts over.
 //   - POST /next leaves the signals' step, from 1 to 3. When a step up to it
 //     fails, it shows that step and replaces its fields with their
-//     messages. When step 3 passes untested, it asks for a test. Otherwise
-//     it shows the next step and, leaving step 1 or 3, clears the step's
-//     messages. Leaving step 2, whose controls offer only valid values, it
-//     answers application/json, the next step alone, which Datastar
-//     patches into the signals.
+//     messages. When step 3 passes untested, it answers text/html, step
+//     3's fields cleared and #conn-result asking for a test, which
+//     Datastar patches by their ids. Otherwise it shows the next step and,
+//     leaving step 1 or 3, clears the step's messages. Leaving step 2,
+//     whose controls offer only valid values, it answers application/json,
+//     the next step alone, which Datastar patches into the signals.
 //   - POST /test tests the signals' host and port: after one to three
 //     seconds it answers text/html, step 3's fields cleared and
 //     #conn-result saying whether they were reached, which Datastar
 //     patches by their ids. A host or port that is not well formed is
 //     answered at once with step 3's fields and their messages, and
 //     #conn-result emptied.
-//   - POST /create creates the workspace, answering a step that fails or an
-//     untested connection as /next does, and on success answers text/html,
-//     #wizard with the workspace's name and a link that starts over.
+//   - POST /create creates the workspace. A step that fails is answered as
+//     /next answers it; an untested connection shows step 3, clears its
+//     fields and asks for a test. On success it answers text/html, #wizard
+//     with the workspace's name and a link that starts over.
 //
 // A test or creation that cannot finish, because the request ended first or
 // the desk is closed, is answered 503.
@@ -72,13 +74,16 @@ func New(base string, desk *wizard.Desk) http.Handler {
 			w.Write(b)
 			return
 		}
+		if ve == nil && sig.Step == 3 && !desk.Tested(session.From(r.Context()), sig.Host, sig.Port) {
+			// The page shows step 3 already, so the answer patches no
+			// step: one text/html body, step 3's fields cleared and the
+			// request for a test, which Datastar morphs by their ids.
+			templ.Handler(templ.Join(ds.Fields(3, nil), ds.ConnResult(ds.NotTested))).ServeHTTP(w, r)
+			return
+		}
 		sse := datastar.NewSSE(w, r)
 		if ve != nil {
 			showInvalid(sse, ve)
-			return
-		}
-		if sig.Step == 3 && !desk.Tested(session.From(r.Context()), sig.Host, sig.Port) {
-			askForTest(sse)
 			return
 		}
 		// Clear stale messages for Back.

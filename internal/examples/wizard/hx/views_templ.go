@@ -157,7 +157,7 @@ func Wizard(base string, n int, d wizard.Draft, ve *wizard.ValidationError, conn
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "\" hx-target=\"#conn-result\" hx-swap=\"innerHTML swapEmpty:true\" hx-include=\"closest form\" hx-indicator=\"this\" hx-disable=\"this\"><span class=\"idle\">Test connection</span><span class=\"busy\">Testing…</span></button><p id=\"conn-result\" role=\"status\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "\" hx-target=\"#conn-result\" hx-swap=\"innerHTML swapEmpty:true\" hx-disable=\"this\"><span class=\"idle\">Test connection</span><span class=\"busy\">Testing…</span></button><p id=\"conn-result\" role=\"status\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
