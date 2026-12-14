@@ -510,6 +510,13 @@
   color: var(--color-muted);
 }
 
+/* The facts of an in-browser search: its catalog's load and its time. */
+.search-facts {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 0.8rem;
+}
+
 /* One line high when empty, so a message moves nothing below it. */
 .search-page #status {
   min-height: 1.5em;

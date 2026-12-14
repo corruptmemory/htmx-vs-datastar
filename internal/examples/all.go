@@ -6,6 +6,7 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/catalog"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/admintable"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/browsersearch"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/busyform"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/chart"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/dashboard"
@@ -38,5 +39,6 @@ func All(d Deps) []lab.Example {
 		wizard.New(d.Clock, d.Seed),
 		upload.New(d.Clock, d.Seed),
 		serversearch.New(cat),
+		browsersearch.New(cat),
 	}
 }

@@ -1,0 +1,40 @@
+package hx
+
+import (
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/catalog"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/browsersearch/catalogfile"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the search page at the default size with an empty field: the field
+// and the choice of size, the catalog's facts, the status line and the
+// results. The bar's hx-on calls CatalogSearch.show with the field's text and
+// the chosen size when htmx loads it and after every input event from either
+// control; catalog-search.js does the rest in the browser, with no request
+// but each size's catalog. Each size's option names its catalog's URL under
+// base in data-url, which catalog-search.js reads.
+templ Page(base string, cat *catalog.Catalog) {
+	@lab.HTMXPage("Active search, in the browser", nil, "/static/examples/browsersearch/catalog-search.js") {
+		<main class="search-page">
+			<div class="search-bar" hx-on="load, input -> CatalogSearch.show(find('input').value, find('select').value)">
+				<label>Search <input type="search"/></label>
+				<label>
+					Products
+					<select>
+						for _, n := range catalog.Sizes {
+							<option value={ strconv.Itoa(n) } data-url={ catalogfile.URL(base, cat, n) } selected?={ n == catalog.DefaultSize }>{ catalog.FormatCount(n) }</option>
+						}
+					</select>
+				</label>
+			</div>
+			<p class="search-facts"><span id="catalog-facts">Loading { catalog.FormatCount(catalog.DefaultSize) } products…</span> <span id="search-time"></span></p>
+			<p id="status" role="status">Search { catalog.FormatCount(catalog.DefaultSize) } products by SKU, name, brand or category.</p>
+			<table class="search-results">
+				<thead><tr><th>SKU</th><th>Name</th><th>Brand</th><th>Category</th><th>Price</th><th>Stock</th></tr></thead>
+				<tbody id="rows"></tbody>
+			</table>
+		</main>
+	}
+}

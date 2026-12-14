@@ -1,0 +1,43 @@
+package ds
+
+import (
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/catalog"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/browsersearch/catalogfile"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the search page at the default size with an empty field: the field
+// and the choice of size, the catalog's facts, the status line and the
+// results. The field is bound to the local signal _q and the size to _size,
+// and the results' effect calls CatalogSearch.show with both, once when the
+// page loads and again whenever either changes; catalog-search.js does the
+// rest in the browser, with no request but each size's catalog. Each size's
+// option names its catalog's URL under base in data-url, which
+// catalog-search.js reads; Datastar has no attribute of that name. The
+// effect comes after the bindings, so the signals it reads already hold the
+// field's and the size's values.
+templ Page(base string, cat *catalog.Catalog) {
+	@lab.DatastarPage("Active search, in the browser", "/static/examples/browsersearch/catalog-search.js") {
+		<main class="search-page">
+			<div class="search-bar">
+				<label>Search <input type="search" data-bind:_q/></label>
+				<label>
+					Products
+					<select data-bind:_size>
+						for _, n := range catalog.Sizes {
+							<option value={ strconv.Itoa(n) } data-url={ catalogfile.URL(base, cat, n) } selected?={ n == catalog.DefaultSize }>{ catalog.FormatCount(n) }</option>
+						}
+					</select>
+				</label>
+			</div>
+			<p class="search-facts"><span id="catalog-facts">Loading { catalog.FormatCount(catalog.DefaultSize) } products…</span> <span id="search-time"></span></p>
+			<p id="status" role="status">Search { catalog.FormatCount(catalog.DefaultSize) } products by SKU, name, brand or category.</p>
+			<table class="search-results" data-effect="CatalogSearch.show($_q, $_size)">
+				<thead><tr><th>SKU</th><th>Name</th><th>Brand</th><th>Category</th><th>Price</th><th>Stock</th></tr></thead>
+				<tbody id="rows"></tbody>
+			</table>
+		</main>
+	}
+}
