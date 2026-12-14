@@ -1,7 +1,6 @@
 package browsersearch
 
 import (
-	"fmt"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/catalog"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/browsersearch/catalogfiletest"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/inspect"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
 )
@@ -37,7 +37,7 @@ func TestExample(t *testing.T) {
 		{lab.HTMX, []string{dir + "hx/handlers.go", dir + "hx/views.templ"}, shared,
 			`hx-on="load, input -> CatalogSearch.show(`},
 	}
-	cat := catalog.New(1)
+	cat := catalogfiletest.Catalog()
 	ex := New(cat)
 
 	if ex.Slug != "browsersearch" || ex.Number != "8b" || ex.Title != "Active search, in the browser" || ex.Group != lab.Probes {
@@ -105,8 +105,7 @@ func TestExample(t *testing.T) {
 	// gets the same answer from each, and each page differs from the other
 	// only in the column's name.
 	sdk, raw := ex.Impls[lab.DSSDK].Handler, ex.Impls[lab.DSRaw].Handler
-	p, _ := cat.Packed(1000)
-	for _, path := range []string{"/", fmt.Sprintf("/catalog/%d-%s.json", 1000, p.Hash)} {
+	for _, path := range []string{"/", catalogfiletest.Path(t, cat, 1000)} {
 		s, r := httptest.NewRecorder(), httptest.NewRecorder()
 		sdk.ServeHTTP(s, httptest.NewRequest("GET", path, nil))
 		raw.ServeHTTP(r, httptest.NewRequest("GET", path, nil))

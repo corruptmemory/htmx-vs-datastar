@@ -20,10 +20,16 @@ handlers serve from one small shared package, `catalogfile`.
 **Every column.** The catalog's URL changes whenever its content does, so it is served with
 `Cache-Control: public, max-age=31536000, immutable` and `Content-Type: application/json`. Any
 other file name under `/catalog/` gives 404, so a stale or hand-made name never gets another
-catalog that the browser would keep for a year (`TestCatalogURLs` in `ds` and `hx`: a wrong
-hash, another size's hash, an unknown size, `<size>.json` and others). The handler sends the body
-uncompressed and the lab's compression switch applies to it, gzip at the default level, as to
-every answer. No library setting replaces a default in either column.
+catalog that the browser would keep for a year. One table of names, in `catalogfiletest`, is run
+against `catalogfile`'s handler and against each column's (`TestHandler`, and `TestCatalogURLs`
+in `ds` and `hx`): a wrong hash, another size's hash, an unknown size, `<size>.json` and others.
+`TestURL` checks the URL each size's `<option>` names, and `""` for a size not offered. The
+handler sends the body uncompressed and the lab's compression switch applies to it, gzip at the
+default level, as to every answer. No library setting replaces a default in either column.
+
+The status line, the live region, holds one of four lines: the prompt, the count, the no-match
+line, or "Could not load the catalog: <reason>." when the chosen size's catalog failed to load.
+Loading shows in the facts line alone, outside the live region.
 
 **Datastar.** The field is bound to the local signal `_q` and the size to `_size`, and the
 results' table calls the shared script:
@@ -59,8 +65,9 @@ results' table calls the shared script:
   browser's event, bubbling from the field and from the select, which fires `input` as well as
   `change` when its value changes.
 - `find()` is one of htmx's methods, in scope in `hx-on` code
-  ([Client-Side Scripting](https://four.htmx.org/docs), "The `hx-on:*` Attributes"; `:890-904`).
-  With a plain selector it searches the document (`:1901`, `:1951-1953`), which holds one input
+  ([The `hx-on:*` Attributes](https://four.htmx.org/docs/#the-hx-on-attributes), "htmx methods";
+  `:890-904`). There `find(selector)` starts from the element that holds `hx-on` (`:894-900`),
+  but a plain selector still searches the whole document (`:1950-1953`), which holds one input
   and one select.
 - The handler runs as an async function (`:911-925`, `:1728-1731`); `show` has no `await`, so the
   search runs inside the `input` event's dispatch. An error in it becomes an `htmx:error` event
@@ -179,12 +186,19 @@ text and which cell holds it. It compared each 8b pane with 8a's pane of the sam
   reported the three catalog requests finished within 20 ms of each other; the spread of 62 to
   117 ms fits the panes decoding them one after another on the page's one thread.
 - **A failed load**, in a new browser context with the 1,000 catalog's request made to fail by
-  the script. Aborted, the facts line read "Could not load the catalog: Failed to fetch.";
-  answered 404, "Could not load the catalog: the server answered 404.". The status line held the
-  prompt with no rows. Choosing 100,000 and then 1,000 again loaded it and showed `wid`'s "50 of
-  68 matches", in every pane. The loading line and a failure are in the facts line, outside the
-  live region, which holds only the prompt, a count or the no-match line. So a screen reader
-  announces neither.
+  the script, once aborted with `wid` in the field and once answered 404 with the field empty.
+  In every pane the facts line and the status line, the live region, both read "Could not load
+  the catalog: Failed to fetch." or "Could not load the catalog: the server answered 404.", with
+  no rows; typing `g` after the abort left the failure in place. With the request let through,
+  choosing 100,000 and then 1,000 again loaded it: the status line showed "50 of 6,484 matches"
+  at 100,000 and then `widg`'s "50 of 68 matches" at 1,000, and after the 404 the prompt for
+  1,000. A mutation observer on each status line saw the sequence prompt, failure, the
+  100,000 line, then the 1,000 prompt and its count (or the prompt alone, after the 404). The
+  status line kept its node and its `role="status"` throughout. `CatalogSearch.show('wid', 7)`,
+  a size the page names no catalog for, showed "Could not load the catalog: the page names no
+  catalog of 7 products." in both lines. The browser logged each forced failure and nothing
+  else. The loading line stays in the facts line, so a screen reader is not told that a catalog
+  is loading, only that it failed.
 
 ### Enter, escaping, empty answers and the live region
 
@@ -213,12 +227,21 @@ measured, and taken out. Page bytes gzip off / on:
 | ds-sdk, ds-raw | the signals declared, `data-signals="{_q: '', _size: '100000'}"` on `<main>`, with the effect there | 1,678 / 764 | +41 / +28 |
 | htmx | adopted: `hx-on="load, input -> …"` on the bar | 1,566 / 707 | |
 | htmx | `hx-on:load="…"` and `hx-on:input="…"`, the call written twice | 1,632 / 712 | +66 / +5 |
-| htmx | `hx-live="CatalogSearch.show(q('input').value, q('select').value)"` with the hx-live extension | 1,609 / 709 | +43 / +2 |
+| htmx | `find('find input')` and `find('find select')`, scoped to the bar | 1,576 / 711 | +10 / +4 |
+| htmx | `hx-live="CatalogSearch.show(q('input').value, q('select').value)"` with the hx-live extension: the page, and the page with the extension's script | 1,609 / 709; 16,541 / 15,641 | +43 / +2; +14,975 / +14,934 |
 | htmx | no htmx attribute: a plain `<script>` that adds an `input` listener to the bar and calls `show` once, on `DOMContentLoaded` | 1,776 / 799 | +210 / +92 |
 
+- **Scoped `find`.** `find input` searches only inside the element that holds `hx-on`
+  (`htmx.js:1914-1915`), so a second field elsewhere on the page could not be picked up. The
+  page has one input and one select, so the plain selectors find the same elements 10 B sooner.
+  It searched as the adopted form does ("50 of 6,484 matches" for `wid` in the bytes check).
+  Not adopted.
 - **hx-live** is htmx 4's reactive extension
   ([hx-live](https://four.htmx.org/extensions/hx-live)), the nearest to Datastar's `data-effect`.
-  Beyond its page bytes it loads a 14,932 B script, and it reruns its expressions after an
+  Beyond its page bytes it loads a 14,932 B script. The lab serves `/static/` files as they are,
+  whatever its compression switch, so the script is 14,932 B with gzip on as well; a server that
+  compressed it at gzip's default level would send 5,712 B (zlib, level 6), the page and script
+  then 6,421 B, still 5,714 B more than the adopted page. It reruns its expressions after an
   `input` event only once its `live.inputDebounce` has passed, 100 ms by default. Measured with a
   mutation observer, at 100,000 and `widget` typed at 500 ms a character: each search drew 103.2
   to 103.8 ms after its keystroke with hx-live, and 2.7 to 3.4 ms with the adopted `hx-on`; the
@@ -279,13 +302,15 @@ each search.
 - In 8b the latency changes nothing after the catalog has loaded: each pane's median at 200 ms
   was within 1 ms of its median at 0 ms. Across all six runs, a pane's samples ran from 4.0 to
   18.9 ms, and the columns' medians at one size and latency differ by 1 ms at most.
-- At 100,000 the medians are 2 to 3 ms longer than at 1,000, about the search's time there.
+- At 100,000 a pane's median is 1 to 3 ms longer than at 1,000, about the search's time there.
 - **The figures share a thread with the lab.** The three panes, the comparison page (its wire
   panel and timing lines) and the lab's pane script run on one main thread. In 8b's Datastar panes
   the lab's `#lab-signals` re-renders the page's signals as JSON at every keystroke, since the
-  field is bound to `_q`. Seen with a mutation observer, it changed once per keystroke, 3.2 to
-  5.1 ms after the `input` event, and once when a size was chosen, 1.1 to 1.5 ms after it, in
-  both Datastar panes. The htmx pane has no signals. The Datastar and htmx medians above are
+  field is bound to `_q`. A mutation observer saw it change once per keystroke, and was seen to
+  change by 3.2 to 5.1 ms after the `input` event, and by 1.1 to 1.5 ms after a size was chosen,
+  in both Datastar panes. Those figures are when the observer's callback ran, which is after the
+  whole dispatch of the event: the binding, the effect, the search and the drawing, not
+  `#lab-signals` alone. The htmx pane has no signals. The Datastar and htmx medians above are
   within 1 ms of each other.
 
 ### Line counts
@@ -294,8 +319,8 @@ From the source panel. Every column also uses `internal/domain/catalog`, which t
 without counting.
 
 - **Every column:** 49 lines of its own (`handlers.go` 19, `views.templ` 30, in `ds` for ds-sdk
-  and ds-raw and in `hx` for htmx), and 217 shared: `catalogfile.go` 36 and `catalog-search.js`
-  181.
+  and ds-raw and in `hx` for htmx), and 226 shared: `catalogfile.go` 36 and `catalog-search.js`
+  190.
 - 8a's columns have 104 (Datastar) and 107 (htmx) lines of their own and share none. Its search
   runs in the domain package, in Go.
 
@@ -326,7 +351,7 @@ column passes its own name, which the handler's log lines carry.
 ### 8a against 8b
 
 - **Per keystroke, 8b draws sooner at every size and latency measured.** Once its catalog is in
-  the page, its medians were 5 to 8 ms. 8a's were 210 to 224 ms at 0 ms and 410 to 424 ms at
+  the page, its medians were 5 to 8 ms. 8a's were 210 to 223 ms at 0 ms and 410 to 424 ms at
   200 ms; without its 200 ms wait, 10 to 23 ms and 210 to 224 ms. The lab found no size or
   latency at which 8a drew a keystroke's results sooner. In 8b the latency changed nothing per
   keystroke; in 8a every search pays it.

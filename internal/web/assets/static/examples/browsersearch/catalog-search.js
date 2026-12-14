@@ -7,7 +7,10 @@
 // The page holds, by id, the status line #status (the live region), the
 // results' body #rows, the catalog's facts #catalog-facts and the search time
 // #search-time, and for each size an <option value="<size>"> whose data-url
-// is that size's catalog URL.
+// is that size's catalog URL. The status line holds one of four lines: the
+// prompt, the count, the no-match line, or "Could not load the catalog:
+// <reason>." when the chosen size's catalog could not be loaded. Loading
+// shows in the facts line alone.
 //
 // The search takes the same steps as the server's in example 8a
 // (internal/domain/catalog), so both show the same results:
@@ -88,6 +91,16 @@
     if (status.textContent !== line) {
       status.textContent = line;
     }
+  }
+
+  // showFailure shows line, the copy of a catalog that could not be loaded,
+  // in the facts line and in the status line, with no rows, so that the live
+  // region announces it.
+  function showFailure(line) {
+    el("catalog-facts").textContent = line;
+    el("rows").replaceChildren();
+    setStatus(line);
+    el("search-time").textContent = "";
   }
 
   // texts is step 4: the search text of each product of the packed catalog
@@ -222,9 +235,11 @@
         Object.assign(c, { state: "failed", facts: `Could not load the catalog: ${err.message}.` });
       }
       if (chosen.url === url) {
-        el("catalog-facts").textContent = c.facts;
         if (c.state === "ready") {
+          el("catalog-facts").textContent = c.facts;
           draw(c, chosen.q);
+        } else {
+          showFailure(c.facts);
         }
       }
     })();
@@ -235,12 +250,14 @@
   // that catalog first when the page does not hold it yet. While it loads,
   // the page shows no rows and the prompt, and once it arrives the page
   // searches the latest q, if size is still the one chosen. A catalog that
-  // failed to load is asked for again when its size is chosen again.
+  // failed to load shows its failure in the status line until another size
+  // is chosen, and is asked for again when its size is chosen again.
   function show(q, size) {
     const n = Number(size);
     const url = document.querySelector(`option[value="${n}"]`)?.dataset.url;
     if (!url) {
-      el("catalog-facts").textContent = `Could not load the catalog: the page names no catalog of ${size} products.`;
+      chosen = { url: null, q };
+      showFailure(`Could not load the catalog: the page names no catalog of ${size} products.`);
       return;
     }
     const fresh = chosen === null || chosen.url !== url; // the size has just been chosen
