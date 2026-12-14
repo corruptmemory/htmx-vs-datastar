@@ -29,7 +29,9 @@ default level, as to every answer. No library setting replaces a default in eith
 
 The status line, the live region, holds one of four lines: the prompt, the count, the no-match
 line, or "Could not load the catalog: <reason>." when the chosen size's catalog failed to load.
-Loading shows in the facts line alone, outside the live region.
+Loading shows in the facts line alone, outside the live region. A catalog that failed to load is
+asked for again at the next keystroke, or when its size is chosen again; while that load is in
+flight no other starts, and after a keystroke the failure stays in both lines until it ends.
 
 **Datastar.** The field is bound to the local signal `_q` and the size to `_size`, and the
 results' table calls the shared script:
@@ -87,7 +89,7 @@ starting from an empty cache (a fresh browser profile or a new browser context) 
 cache mattered. Bytes are the wire inspector's counts of response bodies
 (`/lab/stream/browsersearch`); load times, transfer sizes and the cache are the browser's
 Resource Timing entries, as the facts line shows them. The consoles stayed empty in every pane
-through every check but the failed-load check, where the browser logged each forced failure.
+through every check but the two failed-load checks, where the browser logged each forced failure.
 
 ### Bytes
 
@@ -97,29 +99,30 @@ keystroke sent a request in any column. Bytes gzip off / gzip on:
 
 | size | column | requests | page | catalogs | all of it |
 |---|---|--:|---|---|---|
-| 1,000 | ds-sdk, ds-raw | 3 | 1,637 / 736 | 5,095,283 / 1,304,608 | 5,096,920 / 1,305,344 |
-| 1,000 | htmx | 3 | 1,566 / 707 | 5,095,283 / 1,304,608 | 5,096,849 / 1,305,315 |
-| 10,000 | ds-sdk, ds-raw | 3 | 1,637 / 736 | 5,548,904 / 1,421,864 | 5,550,541 / 1,422,600 |
-| 10,000 | htmx | 3 | 1,566 / 707 | 5,548,904 / 1,421,864 | 5,550,470 / 1,422,571 |
-| 100,000 | ds-sdk, ds-raw | 2 | 1,637 / 736 | 5,044,325 / 1,289,261 | 5,045,962 / 1,289,997 |
-| 100,000 | htmx | 2 | 1,566 / 707 | 5,044,325 / 1,289,261 | 5,045,891 / 1,289,968 |
+| 1,000 | ds-sdk, ds-raw | 3 | 1,637 / 736 | 5,095,341 / 1,304,779 | 5,096,978 / 1,305,515 |
+| 1,000 | htmx | 3 | 1,566 / 708 | 5,095,341 / 1,304,779 | 5,096,907 / 1,305,487 |
+| 10,000 | ds-sdk, ds-raw | 3 | 1,637 / 736 | 5,548,962 / 1,422,033 | 5,550,599 / 1,422,769 |
+| 10,000 | htmx | 3 | 1,566 / 708 | 5,548,962 / 1,422,033 | 5,550,528 / 1,422,741 |
+| 100,000 | ds-sdk, ds-raw | 2 | 1,637 / 736 | 5,044,354 / 1,289,405 | 5,045,991 / 1,290,141 |
+| 100,000 | htmx | 2 | 1,566 / 708 | 5,044,354 / 1,289,405 | 5,045,920 / 1,290,113 |
 
 Each catalog alone. "Raw" and "lab gzip" are this lab's catalog (seed 1), the inspector's
-counts; the browser's `transferSize` adds 300 B of headers. The last three columns are Task 5's
-benchmark of `internal/domain/catalog`, whose catalog comes from seed 7, so its raw sizes differ
+counts; the browser's `transferSize` adds 300 B of headers. The last three columns are
+`BenchmarkGzipPacked` in `internal/domain/catalog`, which compresses each size's packed catalog
+at gzip's default and best levels. Its catalog comes from seed 7, so its raw sizes differ
 slightly:
 
 | size | raw | lab gzip | transferSize | seed 7 raw | default level | best level |
 |---|--:|--:|--:|--:|--:|--:|
-| 1,000 | 50,958 | 15,347 | 15,647 | 51,021 | 15,385 | 14,640 |
-| 10,000 | 504,579 | 132,603 | 132,903 | 505,161 | 132,981 | 125,334 |
-| 100,000 | 5,044,325 | 1,289,261 | 1,289,561 | 5,042,646 | 1,289,563 | 1,163,626 |
+| 1,000 | 50,987 | 15,374 | 15,674 | 51,050 | 15,414 | 14,666 |
+| 10,000 | 504,608 | 132,628 | 132,928 | 505,190 | 133,066 | 125,373 |
+| 100,000 | 5,044,354 | 1,289,405 | 1,289,705 | 5,042,675 | 1,289,590 | 1,163,650 |
 
-- gzip's best level saved 4.8, 5.8 and 9.8% over the default at 1,000, 10,000 and 100,000, and
-  took 1.58, 36.1 and 422 ms against the default's 0.50, 3.59 and 32.4 ms in the benchmark. The
-  lab compresses each answer as it sends it, at the default level. A production server would
-  compress the file once, ahead of time, and could afford the best level.
-- The pages differ by 71 B, and 29 B with gzip. The wiring takes 75 B in Datastar (`data-bind:_q`
+- In the benchmark, one compression at gzip's best level took 1.60, 34.4 and 420 ms at 1,000,
+  10,000 and 100,000, and gave 4.9, 5.8 and 9.8% fewer bytes than the default level, which took
+  0.50, 3.52 and 31.8 ms. The lab compresses each answer as it sends it, at the default level. A
+  file compressed once, ahead of time, costs that time once, not at every download.
+- The pages differ by 71 B, and 28 B with gzip. The wiring takes 75 B in Datastar (`data-bind:_q`
   13, `data-bind:_size` 16, `data-effect` 46) and 85 B in htmx (`hx-on`). The rest is the page
   shells: the library's `<script>` tags and `pane.js`'s `data-library` value, 22 B more in
   Datastar; the lab's `<pre id="lab-signals" data-json-signals hidden></pre>`, 53 B of lab
@@ -137,20 +140,21 @@ ms:
 
 | latency | size | load | JSON parsed | search text built | all three | `widget` | `a` |
 |---|---|--:|--:|--:|--:|--:|--:|
-| 0 | 1,000 | 2–3 | 0.0–0.2 | 0.0–0.3 | 2.3–3.4 | 0.0–0.1 | 0.0–0.1 |
-| 0 | 10,000 | 6–9 | 0.6–1.1 | 1.0–1.8 | 7.8–10.7 | 0.2–0.4 | 0.2–0.3 |
-| 0 | 100,000 | 49–55 | 7.1–11.8 | 14.9–20.0 | 73.5–85.0 | 2.0–3.2 | 1.1–1.9 |
-| 200 | 1,000 | 203–204 | 0.0–0.2 | 0.0–0.3 | 203.2–204.3 | 0.0–0.1 | 0.0–0.1 |
-| 200 | 10,000 | 206–209 | 0.6–1.0 | 1.0–1.9 | 208.6–211.9 | 0.2–0.4 | 0.2–0.3 |
-| 200 | 100,000 | 246–254 | 8.7–13.3 | 14.8–17.3 | 272.6–281.4 | 2.1–2.2 | 1.2–1.3 |
+| 0 | 1,000 | 2–4 | 0.1 | 0.1–0.2 | 2.2–4.3 | 0.0–0.1 | 0.0–0.1 |
+| 0 | 10,000 | 7–9 | 0.5–1.1 | 1.0–1.8 | 8.7–10.7 | 0.2–0.4 | 0.1–0.3 |
+| 0 | 100,000 | 48–58 | 9.1–13.6 | 15.4–19.7 | 74.8–86.5 | 2.0–3.0 | 1.2–2.4 |
+| 200 | 1,000 | 203–204 | 0.0–0.1 | 0.1–0.3 | 203.2–204.4 | 0.0–0.1 | 0.0–0.2 |
+| 200 | 10,000 | 207–209 | 0.6–1.0 | 1.0–1.9 | 208.6–210.9 | 0.2–0.4 | 0.2–0.3 |
+| 200 | 100,000 | 247–251 | 8.9–12.9 | 15.1–18.5 | 272.7–279.7 | 2.0–3.2 | 1.2–2.0 |
 
 - "All three" is each run's load, parse and build added up: how long after its request began the
   catalog could be searched.
 - The columns run the same script, and no column's range stood apart from the others' run to run.
-- **From the browser cache.** On a fresh profile each pane loaded 100,000 once, 1,289,561 B
-  downloaded, and the server saw one catalog request per pane. On a reload every pane showed
-  "from the browser cache" (`transferSize` 0) and the server saw no catalog request. Loading took
-  19, 21 and 40 ms, parsing 7.2 to 16.2 ms and building the search text 8.0 to 17.9 ms.
+- **From the browser cache.** On a fresh profile each pane loaded 100,000 once, 1,289,705 B
+  downloaded, and the server saw one catalog request per pane. On a reload every pane showed "from
+  the browser cache" (`transferSize` 0) and the server saw no catalog request. Loading took 22, 26
+  and 22 ms in ds-sdk, ds-raw and htmx, parsing 15.6, 7.1 and 7.0 ms and building the search text
+  17.0, 13.1 and 7.7 ms: 32.6, 20.2 and 14.7 ms of decoding.
 
 ### Same results as 8a
 
@@ -165,40 +169,48 @@ text and which cell holds it. It compared each 8b pane with 8a's pane of the sam
   `widget<U+001F>x`; `wid`; the empty field; three spaces.
 - All 225 comparisons (25 queries, 3 sizes, 3 libraries) were equal, and every field held what was
   typed. At 100,000: `é`, `İ`, `K`, `wid` led by U+00A0 or U+FEFF and `zzzz` matched nothing; `k`
-  gave "50 of 68,251 matches"; `wid<TAB>get` gave `widget`'s "50 of 3,146 matches"; `a` gave "50
-  of 93,136 matches"; each 150-character query echoed its first 100 code points in the no-match
+  gave "50 of 65,815 matches"; `wid<TAB>get` gave `widget`'s "50 of 3,146 matches"; `a` gave "50
+  of 93,587 matches"; each 150-character query echoed its first 100 code points in the no-match
   line.
 
 ### A late catalog, typing while it loads, a failed load
 
-- **A late catalog** (Review Focus 1), on a fresh profile. The script read each pane's 1,000 URL
-  from a `fetch` of the pane's page and fetched it, so that only 1,000 was cached. It then opened
-  the comparison page at 500 ms of latency. In each pane, once "Loading 100,000 products…" showed,
-  it chose 1,000 and typed `wid`. In every pane, by its own clock, the 100,000 request ran from
-  555 to 1,101 ms (ds-sdk), 562 to 1,110 (ds-raw) and 560 to 1,106 (htmx). 1,000 came from the
-  cache in 1 ms, and its "50 of 68 matches" showed at 643, 690 and 733 ms, while 100,000 was still
-  on its way. Nothing changed the status line after the 100,000 answer arrived: every pane still
-  showed "50 of 68 matches" at 1,000 a second and a half later.
+- **A late catalog**, on a fresh profile. The script read each pane's 1,000 URL from a `fetch` of
+  the pane's page and fetched it, so that only 1,000 was cached. It then opened the comparison page
+  at 500 ms of latency. In each pane, once "Loading 100,000 products…" showed, it chose 1,000 and
+  typed `wid`. In every pane, by its own clock, the 100,000 request ran from 548 to 1,098 ms
+  (ds-sdk), 558 to 1,106 (ds-raw) and 554 to 1,102 (htmx). 1,000 came from the cache in 1 or 2 ms,
+  and its "50 of 68 matches" showed at 639, 686 and 725 ms, while 100,000 was still on its way.
+  Nothing changed the status line after the 100,000 answer arrived: every pane still showed "50 of
+  68 matches" at 1,000 a second and a half later.
 - **Typing while it loads**, on a fresh profile at 500 ms of latency: `wid` typed into each pane
   while the 100,000 catalog was on its way. The field held `wid` with no rows under the prompt
   until the catalog arrived. Then each pane's one change to the status line was "50 of 6,484
-  matches", 62, 117 and 90 ms after its response ended in ds-sdk, ds-raw and htmx. The browser
-  reported the three catalog requests finished within 20 ms of each other; the spread of 62 to
-  117 ms fits the panes decoding them one after another on the page's one thread.
+  matches", 72, 138 and 105 ms after its response ended in ds-sdk, ds-raw and htmx. The browser
+  reported the three catalog requests finished within 18 ms of each other; the spread of 72 to
+  138 ms fits the panes decoding them one after another on the page's one thread.
 - **A failed load**, in a new browser context with the 1,000 catalog's request made to fail by
   the script, once aborted with `wid` in the field and once answered 404 with the field empty.
   In every pane the facts line and the status line, the live region, both read "Could not load
   the catalog: Failed to fetch." or "Could not load the catalog: the server answered 404.", with
-  no rows; typing `g` after the abort left the failure in place. With the request let through,
-  choosing 100,000 and then 1,000 again loaded it: the status line showed "50 of 6,484 matches"
-  at 100,000 and then `widg`'s "50 of 68 matches" at 1,000, and after the 404 the prompt for
-  1,000. A mutation observer on each status line saw the sequence prompt, failure, the
-  100,000 line, then the 1,000 prompt and its count (or the prompt alone, after the 404). The
-  status line kept its node and its `role="status"` throughout. `CatalogSearch.show('wid', 7)`,
-  a size the page names no catalog for, showed "Could not load the catalog: the page names no
-  catalog of 7 products." in both lines. The browser logged each forced failure and nothing
-  else. The loading line stays in the facts line, so a screen reader is not told that a catalog
-  is loading, only that it failed.
+  no rows. Typing `g` after the abort asked for 1,000 again, which failed again, and the failure
+  stayed. With the request let through, choosing 100,000 and then 1,000 again loaded it: the
+  status line showed "50 of 6,484 matches" at 100,000 and then `widg`'s "50 of 68 matches" at
+  1,000, and after the 404 the prompt for 1,000. A mutation observer on each status line saw the
+  sequence prompt, failure, the 100,000 line, then the 1,000 prompt and its count (or the prompt
+  alone, after the 404). `CatalogSearch.show('wid', 7)`, a size the page names no catalog for,
+  showed "Could not load the catalog: the page names no catalog of 7 products." in both lines.
+- **A keystroke retries a failed load.** In a new browser context, with `wid` typed and 1,000
+  chosen, the 1,000 catalog's request was aborted; then the request was let through and the latency
+  set to 500 ms. In every pane, typing `g` started one request for 1,000, and `e` typed 100 ms later
+  started none. 309 to 311 ms after `g`, with that request still in flight by the browser's request
+  events, the facts line and the status line both still read the failure, with no rows. When it
+  ended, 505 to 507 ms after `g`, the status line showed `widge`'s "50 of 68 matches", with rows,
+  and the facts line "Loaded 1,000 products in 503 ms". The mutation observer saw the failure, then
+  the count.
+- In both checks the status line kept its node and its `role="status"` throughout. The browser
+  logged each forced failure and nothing else. The loading line stays in the facts line, so a
+  screen reader is not told that a catalog is loading, only that it failed.
 
 ### Enter, escaping, empty answers and the live region
 
@@ -224,12 +236,12 @@ measured, and taken out. Page bytes gzip off / on:
 | column | form | page | against the adopted |
 |---|---|---|---|
 | ds-sdk, ds-raw | adopted: two `data-bind`s and `data-effect` on the table | 1,637 / 736 | |
-| ds-sdk, ds-raw | the signals declared, `data-signals="{_q: '', _size: '100000'}"` on `<main>`, with the effect there | 1,678 / 764 | +41 / +28 |
-| htmx | adopted: `hx-on="load, input -> …"` on the bar | 1,566 / 707 | |
-| htmx | `hx-on:load="…"` and `hx-on:input="…"`, the call written twice | 1,632 / 712 | +66 / +5 |
-| htmx | `find('find input')` and `find('find select')`, scoped to the bar | 1,576 / 711 | +10 / +4 |
-| htmx | `hx-live="CatalogSearch.show(q('input').value, q('select').value)"` with the hx-live extension: the page, and the page with the extension's script | 1,609 / 709; 16,541 / 15,641 | +43 / +2; +14,975 / +14,934 |
-| htmx | no htmx attribute: a plain `<script>` that adds an `input` listener to the bar and calls `show` once, on `DOMContentLoaded` | 1,776 / 799 | +210 / +92 |
+| ds-sdk, ds-raw | the signals declared, `data-signals="{_q: '', _size: '100000'}"` on `<main>`, with the effect there | 1,678 / 764 (763 in ds-raw) | +41 / +28 (+27) |
+| htmx | adopted: `hx-on="load, input -> …"` on the bar | 1,566 / 708 | |
+| htmx | `hx-on:load="…"` and `hx-on:input="…"`, the call written twice | 1,632 / 711 | +66 / +3 |
+| htmx | `find('find input')` and `find('find select')`, scoped to the bar | 1,576 / 711 | +10 / +3 |
+| htmx | `hx-live="CatalogSearch.show(q('input').value, q('select').value)"` with the hx-live extension: the page, and the page with the extension's script | 1,609 / 709; 16,541 / 15,641 | +43 / +1; +14,975 / +14,933 |
+| htmx | no htmx attribute: a plain `<script>` that adds an `input` listener to the bar and calls `show` once, on `DOMContentLoaded` | 1,776 / 799 | +210 / +91 |
 
 - **Scoped `find`.** `find input` searches only inside the element that holds `hx-on`
   (`htmx.js:1914-1915`), so a second field elsewhere on the page could not be picked up. The
@@ -240,16 +252,16 @@ measured, and taken out. Page bytes gzip off / on:
   ([hx-live](https://four.htmx.org/extensions/hx-live)), the nearest to Datastar's `data-effect`.
   Beyond its page bytes it loads a 14,932 B script. The lab serves `/static/` files as they are,
   whatever its compression switch, so the script is 14,932 B with gzip on as well; a server that
-  compressed it at gzip's default level would send 5,712 B (zlib, level 6), the page and script
-  then 6,421 B, still 5,714 B more than the adopted page. It reruns its expressions after an
+  compressed it at gzip's default level would send 5,712 B (gzip, level 6), the page and script
+  then 6,421 B, still 5,713 B more than the adopted page. It reruns its expressions after an
   `input` event only once its `live.inputDebounce` has passed, 100 ms by default. Measured with a
-  mutation observer, at 100,000 and `widget` typed at 500 ms a character: each search drew 103.2
-  to 103.8 ms after its keystroke with hx-live, and 2.7 to 3.4 ms with the adopted `hx-on`; the
-  Datastar panes took 2.9 to 5.2 ms in both runs. The lab's keystroke timing stops at the frame
-  after the keystroke, so with hx-live it read a median of 2 ms (1.4 to 14.5), before the search
+  mutation observer, at 100,000 and `widget` typed at 500 ms a character: each search drew 103.0
+  to 104.8 ms after its keystroke with hx-live, and 2.8 to 3.3 ms with the adopted `hx-on`; the
+  Datastar panes took 3.1 to 5.1 ms in both runs. The lab's keystroke timing stops at the frame
+  after the keystroke, so with hx-live it read a median of 2 ms (1.6 to 11.3), before the search
   had run: that mode cannot time a debounced search. Not adopted.
 - A plain script is the wiring with no library. In htmx's column it costs 210 B more than
-  `hx-on`, and 92 B more with gzip.
+  `hx-on`, and 91 B more with gzip.
 
 ### The Web Worker
 
@@ -259,16 +271,15 @@ showed:
 
 | query | ds-sdk | ds-raw | htmx |
 |---|--:|--:|--:|
-| `a`, 50 of 93,136 | 1.3–2.0 | 1.1–2.5 | 1.1–2.3 |
-| `widget`, 50 of 3,146 | 2.6–3.2 | 2.6–2.7 | 2.6–2.8 |
-| `widget` and 94 `q`, 100 characters, no match | 0.3–0.4 | 0.4–0.6 | 0.3–0.5 |
-| `zzzz`, no match | 1.9–2.0 | 1.9–2.2 | 1.9–2.1 |
+| `a`, 50 of 93,587 | 1.3–1.7 | 1.3–1.8 | 1.3–1.9 |
+| `widget`, 50 of 3,146 | 3.6–4.3 | 2.5–4.2 | 2.6–3.0 |
+| `widget` and 94 `q`, 100 characters, no match | 0.5 | 0.3–0.4 | 0.4 |
+| `zzzz`, no match | 2.0–2.1 | 2.0–3.5 | 1.9–2.1 |
 
-The worst was 3.2 ms, so the search stays on the page's thread, and 8b's keystroke timing is
-`lab.UntilNextFrame`. The 100-character query is longer than every product's search text (72
-characters at most, 49 on average), so it can match nothing. `widget` likely takes longer than
-`a` because it is absent from most texts, which are then read to the end, while `a` is in 93,136
-of them.
+The worst was 4.3 ms, so the search stays on the page's thread, and 8b's keystroke timing is
+`lab.UntilNextFrame`. The 100-character query is longer than every product's search text, so it can
+match nothing: over the 100,000 catalog file, a product's SKU, name, brand and category with the
+three separators come to 73 characters at most and 49.7 on average.
 
 ### Keystroke timing
 
@@ -277,7 +288,9 @@ painted, in each pane (`Timing: lab.UntilNextFrame`). The lab's pane script (`st
 starts the clock at the `input` event's `timeStamp`. The keystroke's handlers run, including the
 search and the drawing. The clock stops in a task posted from the next frame callback, so a sample
 includes that frame's paint. No request is involved, so the libraries' request events play no
-part.
+part. The clock stops at the next frame whether the keystroke drew anything or not
+(`static/lab/pane.js:303`), so a keystroke while the catalog loads, or after it failed to load,
+still gives a sample: its handlers and that frame alone.
 
 Each figure is the median of 12 samples from 12 keystrokes, read from the timing lines, at 8a's
 pace. One script ran per latency and size, gzip on. In one pane at a time it chose the size and
@@ -289,29 +302,28 @@ each search.
 
 | size | column | 8b, latency 0 | 8b, latency 200 ms | 8a, latency 0 | less the wait | 8a, latency 200 ms | less the wait |
 |---|---|--:|--:|--:|--:|--:|--:|
-| 1,000 | ds-sdk | 6 | 5 | 210 | 10 | 410 | 210 |
-| 1,000 | ds-raw | 5 | 5 | 223 | 23 | 410 | 210 |
-| 1,000 | htmx | 5 | 5 | 222 | 22 | 412 | 212 |
-| 10,000 | ds-sdk | 6 | 5 | 211 | 11 | 410 | 210 |
+| 1,000 | ds-sdk | 6 | 5 | 212 | 12 | 410 | 210 |
+| 1,000 | ds-raw | 6 | 6 | 219 | 19 | 411 | 211 |
+| 1,000 | htmx | 5 | 5 | 212 | 12 | 421 | 221 |
+| 10,000 | ds-sdk | 6 | 6 | 221 | 21 | 411 | 211 |
 | 10,000 | ds-raw | 6 | 6 | 215 | 15 | 410 | 210 |
-| 10,000 | htmx | 6 | 6 | 211 | 11 | 424 | 224 |
-| 100,000 | ds-sdk | 7 | 8 | 214 | 14 | 412 | 212 |
-| 100,000 | ds-raw | 8 | 8 | 213 | 13 | 411 | 211 |
-| 100,000 | htmx | 8 | 7 | 213 | 13 | 419 | 219 |
+| 10,000 | htmx | 6 | 6 | 221 | 21 | 412 | 212 |
+| 100,000 | ds-sdk | 8 | 7 | 220 | 20 | 412 | 212 |
+| 100,000 | ds-raw | 8 | 8 | 221 | 21 | 412 | 212 |
+| 100,000 | htmx | 8 | 8 | 222 | 22 | 420 | 220 |
 
 - In 8b the latency changes nothing after the catalog has loaded: each pane's median at 200 ms
-  was within 1 ms of its median at 0 ms. Across all six runs, a pane's samples ran from 4.0 to
-  18.9 ms, and the columns' medians at one size and latency differ by 1 ms at most.
-- At 100,000 a pane's median is 1 to 3 ms longer than at 1,000, about the search's time there.
+  was within 1 ms of its median at 0 ms. Across all six runs, a pane's samples ran from 4.1 to
+  18.4 ms, and the columns' medians at one size and latency differ by 1 ms at most.
+- At 100,000 a pane's median is 2 to 3 ms longer than at 1,000, about the search's time there.
 - **The figures share a thread with the lab.** The three panes, the comparison page (its wire
   panel and timing lines) and the lab's pane script run on one main thread. In 8b's Datastar panes
   the lab's `#lab-signals` re-renders the page's signals as JSON at every keystroke, since the
-  field is bound to `_q`. A mutation observer saw it change once per keystroke, and was seen to
-  change by 3.2 to 5.1 ms after the `input` event, and by 1.1 to 1.5 ms after a size was chosen,
-  in both Datastar panes. Those figures are when the observer's callback ran, which is after the
-  whole dispatch of the event: the binding, the effect, the search and the drawing, not
-  `#lab-signals` alone. The htmx pane has no signals. The Datastar and htmx medians above are
-  within 1 ms of each other.
+  field is bound to `_q`. A mutation observer on it saw one change per keystroke and one per size
+  chosen in both Datastar panes, its callback running 3.2 to 5.1 ms after a keystroke's `input`
+  event and 0.9 and 1.1 ms after a size was chosen: times that include the whole dispatch of the
+  event, the binding, the effect, the search and the drawing, not the re-render alone. The htmx
+  pane has no signals. The Datastar and htmx medians above are within 1 ms of each other.
 
 ### Line counts
 
@@ -351,18 +363,19 @@ column passes its own name, which the handler's log lines carry.
 ### 8a against 8b
 
 - **Per keystroke, 8b draws sooner at every size and latency measured.** Once its catalog is in
-  the page, its medians were 5 to 8 ms. 8a's were 210 to 223 ms at 0 ms and 410 to 424 ms at
-  200 ms; without its 200 ms wait, 10 to 23 ms and 210 to 224 ms. The lab found no size or
+  the page, its medians were 5 to 8 ms. 8a's were 212 to 222 ms at 0 ms and 410 to 421 ms at
+  200 ms; without its 200 ms wait, 12 to 22 ms and 210 to 221 ms. The lab found no size or
   latency at which 8a drew a keystroke's results sooner. In 8b the latency changed nothing per
   keystroke; in 8a every search pays it.
 - **The first visit costs 8b the 100,000 catalog,** whatever size is then chosen. That is
-  1,289,561 B over the wire with the lab's gzip (5,044,325 B raw, 1,163,626 B at gzip's best
-  level for seed 7's catalog). 8a's answer of 50 rows is 1.5 to 1.7 KB (KB means 1,024 B) with
-  gzip, so the catalog weighs as much as 760 to 820 of them. On this machine the catalog could be
-  searched 73.5 to 85.0 ms after its request began at 0 ms of latency, and 272.6 to 281.4 ms
-  after at 200 ms. Text typed meanwhile is searched when it arrives. Smaller sizes cost less but
-  come after 100,000: 15,347 B and 2.3 to 3.4 ms for 1,000, and 132,603 B and 7.8 to 10.7 ms for
-  10,000, at 0 ms.
-- **Later visits cost 8b no catalog bytes**, as long as the browser keeps the file: 19 to 40 ms
-  from the cache, then parsing and building the search text again, 15.2 to 34.1 ms at 100,000.
-  8a costs the same on every visit: 1.5 to 1.7 KB with gzip and its latency for every search.
+  1,289,705 B over the wire with the lab's gzip (5,044,354 B raw, 1,163,650 B at gzip's best
+  level for seed 7's catalog). 8a's answer of 50 rows is 1,590 to 1,717 B, 1.6 to 1.7 KB (KB
+  means 1,024 B), with gzip, so the catalog weighs as much as 751 to 811 of them. On this machine
+  the catalog could be searched 74.8 to 86.5 ms after its request began at 0 ms of latency, and
+  272.7 to 279.7 ms after at 200 ms. Text typed meanwhile is searched when it arrives. Smaller
+  sizes cost less but come after 100,000: 15,374 B and 2.2 to 4.3 ms for 1,000, and 132,628 B and
+  8.7 to 10.7 ms for 10,000, at 0 ms.
+- **Later visits cost 8b no catalog bytes**, as long as the browser keeps the file: 22 to 26 ms
+  from the cache, then parsing and building the search text again, 14.7 to 32.6 ms at 100,000
+  (each pane's reload, From the browser cache). 8a costs the same on every visit: 1.6 to 1.7 KB
+  with gzip and its latency for every search.

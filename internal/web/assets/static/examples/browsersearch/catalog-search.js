@@ -10,7 +10,8 @@
 // is that size's catalog URL. The status line holds one of four lines: the
 // prompt, the count, the no-match line, or "Could not load the catalog:
 // <reason>." when the chosen size's catalog could not be loaded. Loading
-// shows in the facts line alone.
+// shows in the facts line alone. A catalog that could not be loaded is asked
+// for again at the next call, from a keystroke or from its size chosen again.
 //
 // The search takes the same steps as the server's in example 8a
 // (internal/domain/catalog), so both show the same results:
@@ -250,8 +251,10 @@
   // that catalog first when the page does not hold it yet. While it loads,
   // the page shows no rows and the prompt, and once it arrives the page
   // searches the latest q, if size is still the one chosen. A catalog that
-  // failed to load shows its failure in the status line until another size
-  // is chosen, and is asked for again when its size is chosen again.
+  // failed to load is asked for again by the next call, and calls made while
+  // that load is in flight start no other. When its size has just been
+  // chosen again, the page shows the load as above; after a keystroke, the
+  // failure stays in the facts line and the status line until the load ends.
   function show(q, size) {
     const n = Number(size);
     const url = document.querySelector(`option[value="${n}"]`)?.dataset.url;
@@ -263,7 +266,7 @@
     const fresh = chosen === null || chosen.url !== url; // the size has just been chosen
     chosen = { url, q };
     let c = catalogs.get(url);
-    if (c === undefined || (c.state === "failed" && fresh)) {
+    if (c === undefined || c.state === "failed") {
       c = load(url, n);
     }
     if (c.state === "ready") {
