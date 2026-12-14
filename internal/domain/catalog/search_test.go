@@ -53,6 +53,9 @@ func TestSearchQueries(t *testing.T) {
 		{"nbsp", "\u00a0wid", 0},
 		{"bom", "\ufeffwid", 0},
 		{"tab", "wid\tget", -1},
+		{"controls and spaces", "\t  wid \x01 ", -1},
+		{"astral", strings.Repeat("\U0001F600", 150), 0},
+		{"control before the cut", strings.Repeat("a", 99) + "\x01bz", -1},
 		{"long", strings.Repeat("a", 150), -1},
 		{"sku", sku, 1},
 		{"a", "a", -1},
@@ -93,7 +96,7 @@ func TestSearchQueries(t *testing.T) {
 	}
 	t.Run("case and spaces agree", func(t *testing.T) {
 		want := c.Search("widget", DefaultSize)
-		for _, q := range []string{"WIDGET", "  widget  ", "wid\tget"} {
+		for _, q := range []string{"WIDGET", "  widget  ", "wid\tget", "\t  widget \x01 "} {
 			got := c.Search(q, DefaultSize)
 			got.Query = want.Query
 			if !reflect.DeepEqual(got, want) {

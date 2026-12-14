@@ -72,12 +72,18 @@ func (c *Catalog) Search(q string, size int) Result {
 	if _, ok := c.Packed(size); !ok {
 		size = DefaultSize
 	}
+	return search(c.products[:size], c.text[:size], q)
+}
+
+// search runs [Catalog.Search] over products and their search text.
+func search(products []Product, texts []string, q string) Result {
+	size := len(products)
 	r := Result{Query: NormalizeQuery(q), Size: size}
 	if r.Query == "" {
 		return r
 	}
 	folded := foldASCII(r.Query)
-	for i, text := range c.text[:size] {
+	for i, text := range texts {
 		at := strings.Index(text, folded)
 		if at < 0 {
 			continue
@@ -86,7 +92,7 @@ func (c *Catalog) Search(q string, size int) Result {
 		if len(r.Hits) < Limit {
 			field := Field(strings.Count(text[:at], "\x1f"))
 			start := at - (strings.LastIndexByte(text[:at], '\x1f') + 1)
-			r.Hits = append(r.Hits, Hit{Product: c.products[i], Field: field, Start: start, End: start + len(folded)})
+			r.Hits = append(r.Hits, Hit{Product: products[i], Field: field, Start: start, End: start + len(folded)})
 		}
 	}
 	return r

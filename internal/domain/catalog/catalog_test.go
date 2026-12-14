@@ -112,6 +112,10 @@ func TestNormalizeQuery(t *testing.T) {
 		{"spaces only", "   ", ""},
 		{"empty", "", ""},
 		{"case kept", "WiD", "WiD"},
+		{"controls and spaces trimmed together", "\t  wid \x01 ", "wid"},
+		{"controls removed before the cut", strings.Repeat("x", 99) + "\x01yz", strings.Repeat("x", 99) + "y"},
+		{"astral cut by code points", strings.Repeat("\U0001F600", 150), strings.Repeat("\U0001F600", 100)},
+		{"astral under the limit", strings.Repeat("\U0001F600", 60), strings.Repeat("\U0001F600", 60)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -149,20 +153,45 @@ func TestHitMarksFirstOccurrence(t *testing.T) {
 			t.Fatalf("marked %q, want %q", got, spelled)
 		}
 	}
-	// A query found in both name and brand marks the name.
-	for _, p := range c.products {
-		w := strings.ToLower(strings.Fields(p.Brand)[0])
-		if len(w) >= 4 && strings.Contains(strings.ToLower(p.Name), w[:3]) {
-			r := c.Search(w[:3], DefaultSize)
-			for _, h := range r.Hits {
-				if strings.Contains(testFold(h.Product.Name), w[:3]) && h.Field != FieldName && h.Field != FieldSKU {
-					t.Fatalf("%q in name and elsewhere, marked field %d", w[:3], h.Field)
-				}
-			}
-			return
+}
+
+func TestHitMarkIsInTheFirstField(t *testing.T) {
+	// "kettle" is in the name and in the brand of the first product, in the
+	// brand alone of the second and in the name alone of the third.
+	products := []Product{
+		{"PN-0000001", "Steel Kettle Set", "Lumpkettle", "Kitchen", 100, 1},
+		{"PN-0000002", "Oak Lamp", "Lumpkettle", "Kitchen", 100, 1},
+		{"PN-0000003", "Brass Kettle", "Plinkett", "Kitchen", 100, 1},
+	}
+	text := make([]string, len(products))
+	for i, p := range products {
+		text[i] = searchText(p)
+	}
+	r := search(products, text, "Kettle")
+	if r.Total != 3 || len(r.Hits) != 3 {
+		t.Fatalf("total %d, hits %d, want 3 and 3", r.Total, len(r.Hits))
+	}
+	want := []struct {
+		field      Field
+		start, end int
+	}{{FieldName, 6, 12}, {FieldBrand, 4, 10}, {FieldName, 6, 12}}
+	for i, w := range want {
+		h := r.Hits[i]
+		if h.Field != w.field || h.Start != w.start || h.End != w.end {
+			t.Errorf("hit %d: field %d [%d,%d), want field %d [%d,%d)", i, h.Field, h.Start, h.End, w.field, w.start, w.end)
+		}
+		if got := testFold(h.Product.Text(h.Field)[h.Start:h.End]); got != "kettle" {
+			t.Errorf("hit %d marks %q", i, got)
 		}
 	}
-	t.Error("no product with a brand word in its name")
+}
+
+func TestNameWordCount(t *testing.T) {
+	for i, p := range shared().products {
+		if n := len(strings.Fields(p.Name)); n < 2 || n > 4 {
+			t.Fatalf("product %d name %q has %d words, want 2 to 4", i, p.Name, n)
+		}
+	}
 }
 
 func TestPacked(t *testing.T) {
@@ -272,8 +301,12 @@ func gzipSize(b *testing.B, body []byte, level int) int {
 	if err != nil {
 		b.Fatal(err)
 	}
-	w.Write(body)
-	w.Close()
+	if _, err := w.Write(body); err != nil {
+		b.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		b.Fatal(err)
+	}
 	return buf.Len()
 }
 

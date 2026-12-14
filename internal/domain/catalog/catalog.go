@@ -82,14 +82,14 @@ var (
 	nouns = []string{"Widget", "Widgeon", "Wire", "Lamp", "Hammer", "Basket", "Shelf", "Kettle", "Mug", "Bench",
 		"Clock", "Brush", "Hook", "Ladder", "Planter", "Stool", "Tray", "Vase", "Wrench", "Blanket", "Lantern",
 		"Pillow", "Mirror", "Crate", "Funnel", "Bucket", "Rack", "Cushion", "Mallet", "Chisel"}
-	measures = []string{"Mini", "Large", "Pro", "Deluxe", "Set", "Kit", "Twin Pack", "Bulk Pack", "Travel Size"}
+	measures = []string{"Mini", "Large", "Pro", "Deluxe", "Set", "Kit", "Twin-Pack", "Bulk-Pack", "Travel-Size"}
 
-	brands = []string{"Brightmoor", "Cedarlane", "Driftwell", "Eastgrove", "Fernhollow", "Goldcrest", "Harborline",
-		"Ironvale", "Juniperfield", "Kestrelwood", "Larkspur", "Meadowbrook", "Northgate", "Oakhaven",
-		"Pinecrest", "Quillfeather", "Ridgeway", "Stonebrook", "Thistledown", "Umberfield", "Valleyforge",
-		"Westmere", "Yarrowby", "Zephyrdale", "Amberlight", "Birchmont", "Cloverhill", "Dunmoor", "Elmstead",
-		"Foxglove Works", "Greenhollow", "Hazelwick", "Inkwell Lane", "Kindlewood", "Maple & Slate", "Redfern",
-		"Silverbirch", "Tidewater", "Willowbend", "Copperfield"}
+	brands = []string{"Plinkett", "Bramwhistle", "Dabblefin", "Quibbit", "Tumblewren", "Snorrick", "Fumblepine", "Glimmerjot",
+		"Hobblejaw", "Jinglefruit", "Lumpkettle", "Mirthpod", "Nettlecog", "Orbbin", "Pibblefen", "Quarkle",
+		"Rumbletoe", "Sprocklet", "Thimbletusk", "Umbrelk", "Vexpot", "Wobblefig", "Yodelbark", "Zibbet",
+		"Crumpwhisk", "Dorkel", "Eddlepaw", "Fluxnib", "Gabblesprig", "Hizzlebeam", "Kazzle", "Lorpin",
+		"Nibblethorn", "Ozzlebean", "Pumpkelt", "Skrimble", "Trundlebee", "Blorptin", "Fennelcrake",
+		"Quoit & Tansy"}
 
 	categories = []string{"Kitchen", "Garden", "Office", "Outdoor", "Lighting", "Tools", "Hardware", "Bath",
 		"Bedding", "Storage", "Furniture", "Toys", "Sports", "Pets", "Automotive", "Electronics", "Cleaning",
