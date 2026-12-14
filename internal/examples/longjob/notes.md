@@ -326,4 +326,8 @@ HTTP/1 only (absent here on HTTP/2), and a mutex that one writer per stream neve
   stream's end with status 200 and all 21 events and their bytes.
 - Poll mode shows each change up to a second late and makes a request a second while the job runs;
   Kill streams does not reach it, since it holds nothing open.
+- **Known gap: focus after Start, Cancel and a job's end.** Each answer takes away the button
+  pressed, and a job's last patch takes away Cancel. Pressed with Enter at 0 ms of latency, Start
+  and Cancel each left focus on `<body>` in all three panes, and so did a job that ended while Cancel
+  had focus. No column moves it.
 - No column keeps a workaround.

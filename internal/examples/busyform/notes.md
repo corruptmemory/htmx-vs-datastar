@@ -200,6 +200,9 @@ guard against it, at 20 or 23 B a form; neither is set, since no click or key re
 - After a good save focus stayed on Seats, where Enter was pressed, in all three panes: Datastar's
   morph keeps the field, and htmx gives focus back after an `outerHTML` swap to the new element
   with the old one's `id`.
+- **Known gap:** a good save pressed on Save itself loses focus. The button is disabled while the
+  save runs; with Enter on Save at 0 ms of latency, focus was on `<body>` while the save ran and
+  after its answer, in all three panes.
 
 ### Without `novalidate`
 

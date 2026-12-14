@@ -382,4 +382,7 @@ and `problem`, the same in all three.
   third more on the upload and goes with every later request until it is emptied (Lighter markup).
 - **A refused file answers 422 in htmx,** which the browser logs as an error in the console;
   Datastar answers 200, which it does not.
+- **Known gap: focus after Upload and Cancel.** Upload disables its button while the file goes,
+  and Cancel's answer takes its button away. Pressed with Enter at 0 ms of latency, each left focus
+  on `<body>` in all three panes. No column moves it.
 - No column keeps a workaround.
