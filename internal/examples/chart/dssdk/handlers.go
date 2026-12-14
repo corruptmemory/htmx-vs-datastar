@@ -3,6 +3,7 @@
 package dssdk
 
 import (
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -19,11 +20,10 @@ import (
 //   - GET / renders the page, with the figures of the book's default range
 //     in its signals.
 //   - GET /series reads the range from the signals from and to, which are
-//     answered 400 when malformed. It patches the figures of that range into
-//     the signal _series and empties #range-error, or, when the range must
-//     change, answers text/html, the reason alone, with datastar-selector
-//     and datastar-mode headers that have Datastar put it inside
-//     #range-error, and leaves the signals alone.
+//     answered 400 when malformed. It answers application/json, which
+//     Datastar patches into the signals: the figures of that range in
+//     _series and an empty _error, or, when the range must change, the
+//     reason in _error alone, which #range-error shows.
 //
 // A closed book answers as an open one: its figures never change.
 func New(base string, book *sales.Book) http.Handler {
@@ -53,28 +53,19 @@ func New(base string, book *sales.Book) http.Handler {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		answer := ds.SeriesSignals(s)
 		if re != nil {
-			// One text/html body, not a stream: the reason alone, which
-			// the headers have Datastar put inside #range-error.
-			w.Header().Set("datastar-selector", "#range-error")
-			w.Header().Set("datastar-mode", "inner")
-			templ.Handler(ds.Reason(re.Message)).ServeHTTP(w, r)
+			answer = ds.ErrorSignals(re.Message)
+		}
+		b, err := json.Marshal(answer)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		sse := datastar.NewSSE(w, r)
-		err = sse.MarshalAndPatchSignals(ds.SeriesSignals(s))
-		if err == nil {
-			err = sse.PatchElementTempl(ds.RangeError(""))
+		w.Header().Set("Content-Type", "application/json")
+		if _, err := w.Write(b); err != nil && r.Context().Err() == nil {
+			log.Printf("chart ds-sdk %s: %v", r.URL.Path, err)
 		}
-		logStream(r, err)
 	})
 	return mux
-}
-
-// logStream logs err, a failure to write to r's event stream, unless r's
-// context is done: a client that has gone is no failure.
-func logStream(r *http.Request, err error) {
-	if err != nil && r.Context().Err() == nil {
-		log.Printf("chart ds-sdk %s: stream: %v", r.URL.Path, err)
-	}
 }

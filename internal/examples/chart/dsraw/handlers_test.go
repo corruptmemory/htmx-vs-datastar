@@ -14,14 +14,9 @@ import (
 
 	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/sales"
-	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
-	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
 )
 
 const base = "/x/chart/ds-raw"
-
-// emptyError is the patch of an empty #range-error.
-const emptyError = `elements <p id="range-error" role="alert"></p>`
 
 // fixedClock is a clock.Clock whose Now is a fixed time.
 type fixedClock struct{ clock.System }
@@ -34,6 +29,7 @@ type pageSignals struct {
 	Show    map[string]bool `json:"_show"`
 	From    string          `json:"from"`
 	To      string          `json:"to"`
+	Error   *string         `json:"_error"`
 	Series  sales.Series    `json:"_series"`
 }
 
@@ -68,6 +64,9 @@ func TestPageCarriesDefaultSeries(t *testing.T) {
 		got.From != from.Format(time.DateOnly) || got.To != to.Format(time.DateOnly) {
 		t.Errorf("signals _measure %q, _show %v, from %q, to %q", got.Measure, got.Show, got.From, got.To)
 	}
+	if got.Error == nil || *got.Error != "" {
+		t.Errorf("signals _error %v, want an empty string declared", got.Error)
+	}
 
 	body := html.UnescapeString(raw)
 	last := -1
@@ -86,7 +85,7 @@ func TestPageCarriesDefaultSeries(t *testing.T) {
 		`<input type="checkbox" data-bind="_show.phone">`,
 		`<input type="date" data-bind:from>`,
 		`<input type="date" data-bind:to>`,
-		`<p id="range-error" role="alert"></p>`,
+		`<p id="range-error" role="alert" data-text="$_error"></p>`,
 	} {
 		if !strings.Contains(body, s) {
 			t.Errorf("page lacks %s", s)
@@ -97,29 +96,18 @@ func TestPageCarriesDefaultSeries(t *testing.T) {
 func TestSeries(t *testing.T) {
 	book := newBook(t)
 	from, to := day(book, 10), day(book, 39)
-	events := stream(t, New(base, book), "/series?datastar="+url.QueryEscape(`{"from":"`+from+`","to":"`+to+`"}`))
-	if len(events) != 2 {
-		t.Fatalf("got %d events, want 2: %+v", len(events), events)
-	}
-	e := events[0]
-	data, ok := strings.CutPrefix(e.Data, "signals ")
-	if e.Name != "datastar-patch-signals" || !ok {
-		t.Fatalf("event 0: %q %.60q, want a signals patch", e.Name, e.Data)
-	}
-	var got map[string]sales.Series
-	if err := json.Unmarshal([]byte(data), &got); err != nil {
-		t.Fatalf("signals: %v", err)
-	}
+	got := signalsAnswer(t, New(base, book), "/series?datastar="+url.QueryEscape(`{"from":"`+from+`","to":"`+to+`"}`))
 	f, l, _ := book.ParseRange(from, to)
 	want, err := book.Range(f, l)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s, ok := got["_series"]; len(got) != 1 || !ok || len(s.Days) != 30 || !reflect.DeepEqual(s, want) {
-		t.Errorf("signals %.80q, want _series alone with the 30 days from %s to %s", data, from, to)
+	var series sales.Series
+	if err := json.Unmarshal(got["_series"], &series); err != nil {
+		t.Fatalf("_series: %v", err)
 	}
-	if e := events[1]; e.Name != "datastar-patch-elements" || e.Data != emptyError {
-		t.Errorf("event 1: %q %q, want an empty #range-error", e.Name, e.Data)
+	if len(got) != 2 || string(got["_error"]) != `""` || len(series.Days) != 30 || !reflect.DeepEqual(series, want) {
+		t.Errorf("signals %.80q, want _series with the 30 days from %s to %s and an empty _error", got, from, to)
 	}
 }
 
@@ -140,11 +128,12 @@ func TestSeriesRangeError(t *testing.T) {
 			if tt.signals != "" {
 				path += "?datastar=" + url.QueryEscape(tt.signals)
 			}
-			// The answer is the reason alone, escaped, which Datastar puts
-			// inside #range-error; no signals change.
-			body := innerAnswer(t, serve(New(base, book), httptest.NewRequest("GET", path, nil)), "#range-error")
-			if want := html.EscapeString(tt.msg); body != want {
-				t.Errorf("got %q, want %q", body, want)
+			// The answer is the reason in _error alone, which #range-error
+			// shows; the figures stay as they were.
+			got := signalsAnswer(t, New(base, book), path)
+			want, _ := json.Marshal(tt.msg)
+			if len(got) != 1 || string(got["_error"]) != string(want) {
+				t.Errorf("got %q, want _error %s alone", got, want)
 			}
 		})
 	}
@@ -154,14 +143,6 @@ func TestSeriesBadSignals(t *testing.T) {
 	rec := serve(New(base, newBook(t)), httptest.NewRequest("GET", "/series?datastar=%7Bfrom:", nil))
 	if rec.Code != http.StatusBadRequest || !strings.HasPrefix(rec.Body.String(), "bad signals") {
 		t.Errorf("GET /series with bad signals = %d %q, want 400 bad signals", rec.Code, rec.Body.String())
-	}
-}
-
-func TestStreamSetupFailure(t *testing.T) {
-	rec := httptest.NewRecorder()
-	New(base, newBook(t)).ServeHTTP(ssetest.NoFlush{ResponseWriter: rec}, goodRange(t))
-	if rec.Code != http.StatusInternalServerError {
-		t.Errorf("GET /series on a writer that cannot flush = %d, want 500", rec.Code)
 	}
 }
 
@@ -177,39 +158,20 @@ func newBook(t *testing.T) *sales.Book {
 // day returns the date n days after the book's first, as YYYY-MM-DD.
 func day(b *sales.Book, n int) string { return b.First().AddDate(0, 0, n).Format(time.DateOnly) }
 
-// goodRange returns a GET of /series whose signals ask for a range the
-// book holds, which is answered with a stream.
-func goodRange(t *testing.T) *http.Request {
-	t.Helper()
-	b := newBook(t)
-	return httptest.NewRequest("GET", "/series?datastar="+url.QueryEscape(`{"from":"`+day(b, 10)+`","to":"`+day(b, 39)+`"}`), nil)
-}
-
-// innerAnswer returns the body of rec, failing t unless it is a 200
-// text/html answer whose datastar-selector header names selector and whose
-// datastar-mode header is inner: Datastar puts the body inside that element.
-func innerAnswer(t *testing.T, rec *httptest.ResponseRecorder, selector string) string {
-	t.Helper()
-	if rec.Code != http.StatusOK {
-		t.Errorf("status %d, want 200", rec.Code)
-	}
-	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
-		t.Errorf("Content-Type %q, want text/html", ct)
-	}
-	if sel, mode := rec.Header().Get("datastar-selector"), rec.Header().Get("datastar-mode"); sel != selector || mode != "inner" {
-		t.Errorf("datastar-selector %q, datastar-mode %q, want %q and inner", sel, mode, selector)
-	}
-	return rec.Body.String()
-}
-
-// stream serves a GET of path from h and returns the events it sent.
-func stream(t *testing.T, h http.Handler, path string) []sse.Event {
+// signalsAnswer serves a GET of path from h and returns the signals of its
+// answer, failing t unless it is a 200 application/json answer, which
+// Datastar patches into the signals.
+func signalsAnswer(t *testing.T, h http.Handler, path string) map[string]json.RawMessage {
 	t.Helper()
 	rec := serve(h, httptest.NewRequest("GET", path, nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET %s = %d %q, want 200", path, rec.Code, rec.Body.String())
+	if ct := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || ct != "application/json" {
+		t.Fatalf("GET %s = %d %q %.80q, want 200 application/json", path, rec.Code, ct, rec.Body.String())
 	}
-	return ssetest.Parse(t, rec.Body.Bytes())
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("GET %s: %v", path, err)
+	}
+	return got
 }
 
 // serve runs h on r and returns what it wrote once it has returned.

@@ -113,14 +113,19 @@ func TestSDKAndRawEmitSameEvents(t *testing.T) {
 			t.Errorf("%s: events differ:\nds-sdk %+v\nds-raw %+v", name, se, re)
 		}
 	}
-	// The good range patches the figures, then clears the error; a range
-	// error answers HTML, the reason alone, which goes inside #range-error.
-	for i, name := range sdk.names[1:] {
-		if a := sdk.steps[i+1]; !strings.HasPrefix(a.contentType, "text/html") || a.selector != "#range-error" || a.mode != "inner" {
-			t.Errorf("%s answered %q, selector %q, mode %q, want text/html into #range-error, inner", name, a.contentType, a.selector, a.mode)
+	// Every answer is signals as JSON: the good range the figures and an
+	// empty error, a range error the reason alone.
+	for i, name := range sdk.names {
+		if a := sdk.steps[i]; a.contentType != "application/json" || a.selector != "" || a.mode != "" {
+			t.Errorf("%s answered %q, selector %q, mode %q, want application/json and no headers", name, a.contentType, a.selector, a.mode)
 		}
 	}
-	if good := ssetest.Parse(t, sdk.steps[0].body); len(good) != 2 || !strings.HasPrefix(good[0].Data, `signals {"_series":{"days":[`) {
-		t.Errorf("good range sent %.120q, want the figures, then the empty error", good)
+	if good := string(sdk.steps[0].body); !strings.HasPrefix(good, `{"_error":"","_series":{"days":[`) {
+		t.Errorf("good range sent %.120q, want an empty error and the figures", good)
+	}
+	for i, name := range sdk.names[1:] {
+		if body := string(sdk.steps[i+1].body); !strings.HasPrefix(body, `{"_error":"`) || strings.Contains(body, "_series") {
+			t.Errorf("%s sent %.120q, want the reason in _error alone", name, body)
+		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 // The canvas redraws whenever a signal it reads changes: the measure and
 // channel toggles change signals in the browser alone, which no request
 // carries, and the range form asks base + "/series" for new figures.
+// #range-error shows the signal _error, why a range has no figures.
 templ Page(base string, signals string) {
 	@lab.DatastarPage("Chart with view toggles", "/static/vendor/chartjs/chart.umd.min.js", "/static/examples/chart/sales-chart.js") {
 		<main class="chart-page" data-signals={ signals }>
@@ -30,24 +31,10 @@ templ Page(base string, signals string) {
 				<label>To <input type="date" data-bind:to/></label>
 				<button class="button">Apply</button>
 			</form>
-			@RangeError("")
+			<p id="range-error" role="alert" data-text="$_error"></p>
 			<div class="chart-box">
 				<canvas role="img" aria-label="Daily sales by channel" data-effect="SalesChart.draw(el, $_series, $_measure, $_show)"></canvas>
 			</div>
 		</main>
 	}
-}
-
-// RangeError is the line that shows msg, why the range asked for has no
-// figures, or nothing when msg is empty. Its id is "range-error", which a
-// patch matches it by; a range error's [Reason] goes inside it.
-templ RangeError(msg string) {
-	<p id="range-error" role="alert">{ msg }</p>
-}
-
-// Reason is the answer to a range that must change: msg alone, escaped,
-// which Datastar puts inside #range-error as the answer's
-// datastar-selector and datastar-mode headers say.
-templ Reason(msg string) {
-	{ msg }
 }
