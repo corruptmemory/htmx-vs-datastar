@@ -184,9 +184,9 @@ instead, measured the same way and not adopted:
 
 ### Line counts
 
-From the source panel, and the same in two independent counts of lines that hold more than space
-and comments, one that skips string literals and one with grep. No file in these columns has a
-`/*` inside a multi-line string, which the panel's counter would misread, and a test fails if any
+From the source panel, and the same, file by file, in a count with grep of lines that hold more
+than space and a `//` comment. No file in these columns holds `/*` at all, so none has one inside
+a multi-line string, which the panel's counter would misread, and a test fails if any
 file in any column ends inside what the counter takes for a comment
 (`internal/examples/all_test.go`). Every column also uses `internal/domain/metrics`, which the
 panel names without counting.

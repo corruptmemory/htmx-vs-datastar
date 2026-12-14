@@ -244,8 +244,8 @@ so both columns keep their markup.
 
 ### Line counts
 
-From the source panel, and the same in the two independent counts described in the dashboard's
-notes; no file here has a `/*` inside a string. Every column also uses `internal/domain/jobs`,
+From the source panel, and the same, file by file, in the grep count described in the dashboard's
+notes; no file here holds `/*`. Every column also uses `internal/domain/jobs`,
 which the panel names without counting.
 
 - **ds-sdk:** 139 lines (`ds/views.templ` 60, `dssdk/handlers.go` 79), nothing shared in the
