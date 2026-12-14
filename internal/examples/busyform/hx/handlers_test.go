@@ -40,13 +40,13 @@ func TestHXBusyMarkup(t *testing.T) {
 		}
 		body := html.UnescapeString(rec.Body.String())
 		for _, s := range []string{
-			`<form id="customer-form" class="busy-form" novalidate hx-post="` + base + `/save" hx-target="this" hx-swap="outerHTML" hx-indicator="find button" hx-disable="find button">`,
+			`<form id="customer-form" class="busy-form" novalidate hx-post="` + base + `/save" hx-swap="outerHTML" hx-disable="find button">`,
 			`<input id="name" name="name" required value="">`,
 			`<input id="email" name="email" type="email" required value="">`,
 			`<select id="plan" name="plan" required><option value="">Choose a plan</option> <option value="starter">starter</option>`,
 			`<input id="seats" name="seats" inputmode="numeric" required value="">`,
 			`<button class="button"><span class="idle">Save</span><span class="busy">Saving…</span></button>`,
-			`.busy-form .htmx-request .busy`,
+			`.busy-form.htmx-request .busy`,
 			`<p id="name-error" class="busy-error"></p>`,
 			`</button></form><p id="form-msg" role="status"></p><h2>`,
 			`<ul id="saved" class="busy-saved"><li>Mara Quill (mara@example.com), team, 12 seats</li></ul>`,

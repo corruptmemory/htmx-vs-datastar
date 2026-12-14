@@ -10,13 +10,12 @@ import (
 
 // Page is the form page: an empty form, an empty status line, and saved,
 // the session's customers, newest first. Its style sheet swaps the
-// button's text for "Saving…" while the button carries htmx's request
-// class.
+// button's text for "Saving…" while the form carries htmx's request class.
 templ Page(base string, saved []customers.Customer) {
 	@lab.HTMXPage("Busy buttons and form errors", nil) {
 		<style>
-			.busy-form .busy, .busy-form .htmx-request .idle { display: none; }
-			.busy-form .htmx-request .busy { display: inline; }
+			.busy-form .busy, .busy-form.htmx-request .idle { display: none; }
+			.busy-form.htmx-request .busy { display: inline; }
 		</style>
 		<main class="busy-page">
 			@Form(base, customers.Draft{}, nil)
@@ -28,12 +27,12 @@ templ Page(base string, saved []customers.Customer) {
 }
 
 // Form is the customer form holding d, which posts its fields to base +
-// "/save" and is replaced by the answer. While the request is in flight its
-// button carries htmx's request class and is disabled. With ve, each field
+// "/save" and is replaced by the answer. While the request is in flight the
+// form carries htmx's request class and its button is disabled. With ve, each field
 // shows its message beside it and is marked invalid, and the first invalid
 // field is marked autofocus.
 templ Form(base string, d customers.Draft, ve *customers.ValidationError) {
-	<form id="customer-form" class="busy-form" novalidate hx-post={ base + "/save" } hx-target="this" hx-swap="outerHTML" hx-indicator="find button" hx-disable="find button">
+	<form id="customer-form" class="busy-form" novalidate hx-post={ base + "/save" } hx-swap="outerHTML" hx-disable="find button">
 		@field("name", "Name", ve) {
 			<input id="name" name="name" required value={ d.Name } { invalid(ve, "name")... }/>
 		}
