@@ -11,7 +11,9 @@ import (
 // Signals are the chart page's signals. Measure and Show are the view
 // toggles, which only the browser reads: their names start with an
 // underscore, which Datastar leaves out of requests. From and To are the
-// range a request for new figures carries.
+// range a request for new figures carries. The page leaves out _error, why
+// the range asked for has no figures: Datastar creates it, empty, when
+// #range-error first reads it, and only the server sets it.
 type Signals struct {
 	// Measure names the figures the chart draws: "units" or "dollars".
 	Measure string `json:"_measure"`
@@ -21,9 +23,6 @@ type Signals struct {
 	// From and To are the first and last days of the range, as YYYY-MM-DD.
 	From string `json:"from"`
 	To   string `json:"to"`
-	// Error is why the range asked for has no figures, which #range-error
-	// shows, or "" when it has them. Only the server sets it.
-	Error string `json:"_error"`
 	// Series holds the figures the chart draws. Datastar leaves a signal
 	// whose name starts with an underscore out of requests, so the figures
 	// travel only from the server.
@@ -31,7 +30,7 @@ type Signals struct {
 }
 
 // PageSignals returns the page's signals as JSON: units, every channel
-// shown, an empty error, and s, the figures of the days from through to.
+// shown, and s, the figures of the days from through to.
 func PageSignals(from, to time.Time, s sales.Series) string {
 	show := map[string]bool{}
 	for _, c := range sales.Channels {

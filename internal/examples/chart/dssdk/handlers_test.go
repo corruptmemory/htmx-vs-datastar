@@ -64,8 +64,8 @@ func TestPageCarriesDefaultSeries(t *testing.T) {
 		got.From != from.Format(time.DateOnly) || got.To != to.Format(time.DateOnly) {
 		t.Errorf("signals _measure %q, _show %v, from %q, to %q", got.Measure, got.Show, got.From, got.To)
 	}
-	if got.Error == nil || *got.Error != "" {
-		t.Errorf("signals _error %v, want an empty string declared", got.Error)
+	if got.Error != nil {
+		t.Errorf("signals declare _error %q, want it left to Datastar, which creates it on first read", *got.Error)
 	}
 
 	body := html.UnescapeString(raw)
