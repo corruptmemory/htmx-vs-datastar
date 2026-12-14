@@ -540,6 +540,9 @@
   const userNames = ["Bea", "Cy", "Dee", "Eli", "Fay", "Gus", "Hal", "Ivy"];
 
   function nextUser(e) {
+    if (e.button > 1) {
+      return; // a right-click may fire auxclick but opens nothing
+    }
     const link = e.target.closest("a[data-open-as]");
     if (!link) {
       return;
