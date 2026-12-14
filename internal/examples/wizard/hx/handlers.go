@@ -28,7 +28,8 @@ import (
 //     workspace and answers 200 with its name and a link that starts over.
 //   - POST /back keeps in the draft, unchecked, the fields of the step the
 //     form holds, named by its first field, then answers with the step before
-//     the draft's, from the draft, and saves the draft there.
+//     that one, from the draft, and saves the draft there. A form that names
+//     no step lands one step before the draft's.
 //   - POST /test tests the form's host and port: after one to three seconds
 //     the answer says whether they were reached, with step 3's fields,
 //     holding the draft, out of band. A host or port that is not well formed
@@ -62,21 +63,32 @@ func New(base string, desk *wizard.Desk) http.Handler {
 		case n == 3 && !desk.Tested(sess, d.Host, d.Port):
 			err = wizard.ErrNotTested
 		}
+		// keep makes step the draft's, or answers 503 when the desk is closed.
+		keep := func(step int) bool {
+			if err := desk.SetStep(sess, step); err != nil {
+				http.Error(w, err.Error(), http.StatusServiceUnavailable)
+				return false
+			}
+			return true
+		}
 		var ve *wizard.ValidationError
 		switch {
 		case errors.As(err, &ve):
-			desk.SetStep(sess, ve.Step)
-			render(w, r, http.StatusUnprocessableEntity, Wizard(base, ve.Step, d, ve, ""))
+			if keep(ve.Step) {
+				render(w, r, http.StatusUnprocessableEntity, Wizard(base, ve.Step, d, ve, ""))
+			}
 		case errors.Is(err, wizard.ErrNotTested):
-			desk.SetStep(sess, 3)
-			render(w, r, http.StatusUnprocessableEntity, Wizard(base, 3, d, nil, notTested))
+			if keep(3) {
+				render(w, r, http.StatusUnprocessableEntity, Wizard(base, 3, d, nil, notTested))
+			}
 		case err != nil:
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case n == wizard.Steps:
 			render(w, r, http.StatusOK, Done(base, ws))
 		default:
-			desk.SetStep(sess, n+1)
-			render(w, r, http.StatusOK, Wizard(base, n+1, d, nil, ""))
+			if keep(n + 1) {
+				render(w, r, http.StatusOK, Wizard(base, n+1, d, nil, ""))
+			}
 		}
 	})
 	mux.HandleFunc("POST /back", func(w http.ResponseWriter, r *http.Request) {
@@ -84,8 +96,12 @@ func New(base string, desk *wizard.Desk) http.Handler {
 		// What was typed on the step left is kept, unchecked, and checked at
 		// its Next. The step is the one the form holds, which another tab may
 		// have moved past.
-		d, n, err := desk.MergeStep(sess, formStep(r), formFields(formStep(r), r))
+		held := formStep(r)
+		d, n, err := desk.MergeStep(sess, held, formFields(held, r))
 		if err == nil {
+			if held > 0 {
+				n = held
+			}
 			n = max(n-1, 1)
 			err = desk.SetStep(sess, n)
 		}

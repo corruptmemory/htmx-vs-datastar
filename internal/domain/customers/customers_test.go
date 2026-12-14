@@ -179,47 +179,75 @@ func TestDuplicateInOtherSessionAllowed(t *testing.T) {
 	})
 }
 
-// TestDuplicateWhileWaiting saves one email twice, the second save starting
-// while the first waits for its delay. Whichever finishes first is stored and
-// the other is rejected, for every seed: a desk that validated before the wait,
-// or in a step apart from the store, would store both.
+// TestDuplicateWhileWaiting saves one email from four requests whose timers
+// all fire at the same instant. Each starts later than the one before by the
+// difference of the seed's consecutive delays, so that all four delays end
+// together, which needs a seed whose first four delays decrease. The actor
+// serves one save and rejects the other three. A desk that validated in one
+// actor step and stored in a later one would let a second save validate
+// between the two and store both; with four saves racing for 40 rounds on
+// each of three seeds, that shows on every run.
 func TestDuplicateWhileWaiting(t *testing.T) {
-	for seed := uint64(1); seed <= 6; seed++ {
-		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				d := NewDesk(clock.System{}, seed)
-				defer d.Close()
-				var wg sync.WaitGroup
-				results := make([]error, 2)
-				for i := range results {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
-						_, results[i] = d.Save(context.Background(), sess, good("race@example.com"))
-					}()
-					time.Sleep(10 * time.Millisecond) // the first save is waiting when the second starts
-				}
-				wg.Wait()
-				var stored, rejected int
-				for _, err := range results {
-					var ve *ValidationError
-					switch {
-					case err == nil:
-						stored++
-					case errors.As(err, &ve) && ve.For("email") == "That email address is already saved.":
-						rejected++
-					default:
-						t.Errorf("unexpected error %v", err)
-					}
-				}
-				if stored != 1 || rejected != 1 {
-					t.Errorf("stored %d, rejected %d", stored, rejected)
-				}
-				if n := len(d.List(sess)); n != 1 {
-					t.Errorf("%d customers", n)
-				}
-			})
+	const saves = 4
+	tested := 0
+	for seed := uint64(1); seed <= 5000 && tested < 3; seed++ {
+		ref := NewDesk(clock.System{}, seed)
+		var delays [saves]time.Duration
+		ref.do(func(st *state) {
+			for i := range delays {
+				delays[i] = st.delay()
+			}
 		})
+		ref.Close()
+		if !slices.IsSortedFunc(delays[:], func(a, b time.Duration) int { return int(b - a) }) || len(slices.Compact(slices.Clone(delays[:]))) != saves {
+			continue
+		}
+		tested++
+		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
+			// The goroutines wake together and the actor serves them in
+			// whatever order the scheduler gives, so the broken desk is
+			// caught on a share of the rounds; many rounds make that certain.
+			for round := range 40 {
+				synctest.Test(t, func(t *testing.T) {
+					d := NewDesk(clock.System{}, seed)
+					defer d.Close()
+					var wg sync.WaitGroup
+					results := make([]error, saves)
+					for i := range results {
+						wg.Add(1)
+						go func() {
+							defer wg.Done()
+							_, results[i] = d.Save(context.Background(), sess, good("race@example.com"))
+						}()
+						if i+1 < saves {
+							time.Sleep(delays[i] - delays[i+1]) // the next save's timer ends with this one's
+						}
+					}
+					wg.Wait()
+					var stored, rejected int
+					for _, err := range results {
+						var ve *ValidationError
+						switch {
+						case err == nil:
+							stored++
+						case errors.As(err, &ve) && ve.For("email") == "That email address is already saved.":
+							rejected++
+						default:
+							t.Errorf("unexpected error %v", err)
+						}
+					}
+					if stored != 1 || rejected != saves-1 {
+						t.Errorf("round %d: stored %d, rejected %d", round, stored, rejected)
+					}
+					if n := len(d.List(sess)); n != 1 {
+						t.Errorf("round %d: %d customers", round, n)
+					}
+				})
+			}
+		})
+	}
+	if tested == 0 {
+		t.Fatal("no seed has four decreasing delays")
 	}
 }
 

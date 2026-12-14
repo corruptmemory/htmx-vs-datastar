@@ -224,12 +224,17 @@ func TestHXBackKeepsTyped(t *testing.T) {
 			desk := wizard.NewDesk(clock.System{}, 1)
 			defer desk.Close()
 			saveDraft(t, desk, tt.from, validDraft)
+			// A form of step 1 or 2 lands one before its own step, not the draft's.
+			lands := tt.from - 1
+			if strings.HasPrefix(tt.name, "a form of ") {
+				lands = 1
+			}
 			rec := serve(New(base, desk), request(t.Context(), "POST", "/back", tt.form))
-			if want := `<div id="wizard"><form id="step-` + strconv.Itoa(tt.from-1) + `"`; rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), want) {
+			if want := `<div id="wizard"><form id="step-` + strconv.Itoa(lands) + `"`; rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), want) {
 				t.Fatalf("POST /back = %d %.80q, want 200 and %s", rec.Code, rec.Body.String(), want)
 			}
-			if d, n := desk.Draft(sess); d != tt.want || n != tt.from-1 {
-				t.Errorf("draft %+v at step %d, want %+v at step %d", d, n, tt.want, tt.from-1)
+			if d, n := desk.Draft(sess); d != tt.want || n != lands {
+				t.Errorf("draft %+v at step %d, want %+v at step %d", d, n, tt.want, lands)
 			}
 		})
 	}
@@ -586,4 +591,62 @@ func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, r)
 	return rec
+}
+
+// TestHXBackLandsBeforeTheFormsStep covers a tab whose form shows an earlier
+// step than the draft's, because another tab moved the draft on: Back lands
+// one step before the form's step. A form that names no step lands one before
+// the draft's.
+func TestHXBackLandsBeforeTheFormsStep(t *testing.T) {
+	tests := []struct {
+		name  string
+		draft int // the draft's step
+		form  url.Values
+		lands int
+	}{
+		{"step 2 form, draft at 3", 3, valid[2], 1},
+		{"step 2 form, draft at 4", 4, valid[2], 1},
+		{"step 3 form, draft at 3", 3, valid[3], 2},
+		{"step 1 form, draft at 3", 3, valid[1], 1},
+		{"no form, draft at 3", 3, nil, 2},
+		{"no form, draft at 4", 4, nil, 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			desk := wizard.NewDesk(clock.System{}, 1)
+			defer desk.Close()
+			saveDraft(t, desk, tt.draft, validDraft)
+			rec := serve(New(base, desk), request(t.Context(), "POST", "/back", tt.form))
+			if want := `<div id="wizard"><form id="step-` + strconv.Itoa(tt.lands) + `"`; rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), want) {
+				t.Fatalf("POST /back = %d %.80q, want 200 and %s", rec.Code, rec.Body.String(), want)
+			}
+			if _, n := desk.Draft(sess); n != tt.lands {
+				t.Errorf("draft at step %d, want %d", n, tt.lands)
+			}
+		})
+	}
+}
+
+// TestHXClosedDesk503 posts to a closed desk: every answer is 503, never the
+// next step.
+func TestHXClosedDesk503(t *testing.T) {
+	tests := []struct {
+		name, path string
+		form       url.Values
+	}{
+		{"step 1", "/step/1", valid[1]},
+		{"step 3", "/step/3", valid[3]},
+		{"step 4", "/step/4", nil},
+		{"back", "/back", valid[2]},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			desk := wizard.NewDesk(clock.System{}, 1)
+			desk.Close()
+			rec := serve(New(base, desk), request(t.Context(), "POST", tt.path, tt.form))
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Errorf("POST %s = %d %.80q, want 503", tt.path, rec.Code, rec.Body.String())
+			}
+		})
+	}
 }
