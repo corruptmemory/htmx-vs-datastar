@@ -24,13 +24,14 @@ type Panel struct {
 // selects it; Left and Right select the tab before or after the focused
 // one, wrapping, and Home and End the first and last, moving focus with it.
 // Each panel is a scroll box of rows with an element at their end that asks
-// base + "/rows/<category>?offset=<n>" for the next rows when it comes into
-// view, so a panel not yet opened asks for its first rows when it is first
-// shown. Below the box is the panel's live region, with its count line, and
-// its Try again button. A load whose request fails hides that element, and
-// the panel then shows the failure line and the button in place of the
-// count. Try again asks for the rows after those shown; their answer brings
-// the element back.
+// base + "/rows/<category>?offset=<n>" for the next rows the first time it
+// comes into view, so a panel not yet opened asks for its first rows when it
+// is first shown. Below the box is the panel's live region, with its count
+// line, and its Try again button. A load whose request fails hides that
+// element, and the panel then shows the failure line and the button in place
+// of the count. Try again shows the element again, which puts the count back
+// and hides the button while the load is open, and asks for the rows after
+// those shown.
 templ Page(base string, panels []Panel) {
 	@lab.DatastarPage("Infinite scroll and lazy tabs") {
 		<main class="scroll-page" data-signals="{_tab: 0}">
@@ -74,7 +75,7 @@ templ Page(base string, panels []Panel) {
 							@Count(p.Category, len(p.Products), p.Total)
 							<span class="scroll-failed">Could not load more { p.Category } products.</span>
 						</span>
-						<button type="button" class="button" data-on:click={ "@get('" + rowsURL(base, p.Category) + "' + document.getElementById('" + ID(p.Category) + "-rows').rows.length, {retryMaxCount: 0})" }>Try again</button>
+						<button type="button" class="button" data-on:click={ "document.getElementById('" + ID(p.Category) + "-more').hidden = false; @get('" + rowsURL(base, p.Category) + "' + document.getElementById('" + ID(p.Category) + "-rows').rows.length, {retryMaxCount: 0})" }>Try again</button>
 					</p>
 				</div>
 			}
@@ -97,14 +98,14 @@ templ Count(category string, shown, total int) {
 	<span id={ ID(category) + "-count" }>{ countText(category, shown, total) }</span>
 }
 
-// More is the line at the end of category's rows that, when it comes into
-// view, asks base for the category's rows from offset, without retrying a
-// request that fails. Its id is ID(category) + "-more", which a patch
-// morphs it by: a new offset gives it a new observer, which asks at once if
-// the line is in view, and the patch shows the line again if a failed load
-// hid it.
+// More is the line at the end of category's rows that, the first time it
+// comes into view, asks base for the category's rows from offset, without
+// retrying a request that fails. Its id is ID(category) + "-more", which a
+// patch morphs it by: a new offset gives it a new observer, which asks at
+// once if the line is in view, and the patch shows the line again if a
+// failed load hid it.
 templ More(base, category string, offset int) {
-	<p id={ ID(category) + "-more" } class="scroll-more" data-on-intersect={ "@get('" + rowsURL(base, category) + strconv.Itoa(offset) + "', {retryMaxCount: 0})" }>Loading more…</p>
+	<p id={ ID(category) + "-more" } class="scroll-more" data-on-intersect__once={ "@get('" + rowsURL(base, category) + strconv.Itoa(offset) + "', {retryMaxCount: 0})" }>Loading more…</p>
 }
 
 // ID returns the stem of the ids of category's elements: its name in lower

@@ -47,9 +47,20 @@ func TestPage(t *testing.T) {
 			offset = scrolltest.PageSize
 		}
 		scrolltest.CheckPanel(t, rec.Body.String(), cat, offset)
-		if want := `hx-get="` + base + "/rows/" + cat + "?offset=" + strconv.Itoa(offset) + `"`; !strings.Contains(body, want) {
-			t.Errorf("%s: no element asks for %s", cat, want)
+		if want := `<tr class="scroll-more" hx-get="` + base + "/rows/" + cat + "?offset=" + strconv.Itoa(offset) + `" hx-trigger="revealed" hx-swap="outerHTML">`; !strings.Contains(body, want) {
+			t.Errorf("%s: no row asks once for its rows, %s", cat, want)
 		}
+	}
+}
+
+// TestTryAgain checks that each panel's Try again shows the row that loads
+// more again, so the failure line and the button give way to "Loading
+// more…" while the load is open, and sends that row's own request.
+func TestTryAgain(t *testing.T) {
+	rec := scrolltest.Serve(New(base, scrolltest.Catalog()), "/")
+	want := `<button type="button" class="button" hx-on:click="let m = this.closest('[role=tabpanel]').querySelector('.scroll-more'); m.hidden = false; htmx.ajax('GET', m.getAttribute('hx-get'), {source: m})">Try again</button>`
+	if n := strings.Count(html.UnescapeString(rec.Body.String()), want); n != len(scrolltest.Tabs) {
+		t.Errorf("%d Try again buttons %s, want %d", n, want, len(scrolltest.Tabs))
 	}
 }
 

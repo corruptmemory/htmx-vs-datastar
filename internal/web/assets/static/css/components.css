@@ -563,13 +563,13 @@
   padding: var(--space-2);
 }
 
-[role="tablist"] {
+.scroll-page [role="tablist"] {
   display: flex;
   gap: var(--space-1);
   border-bottom: 1px solid var(--color-border);
 }
 
-[role="tab"] {
+.scroll-page [role="tab"] {
   margin-bottom: -1px;
   padding: var(--space-1) var(--space-3);
   border: 1px solid transparent;
@@ -580,7 +580,7 @@
   cursor: pointer;
 }
 
-[role="tab"][aria-selected="true"] {
+.scroll-page [role="tab"][aria-selected="true"] {
   border-color: var(--color-border);
   border-bottom-color: var(--color-surface);
   background: var(--color-surface);
@@ -627,14 +627,14 @@
    failure line and Try again in place of the count. */
 .scroll-failed,
 .scroll-status .button,
-[role="tabpanel"]:has(.scroll-more[hidden]) [id$="-count"] {
+.scroll-page [role="tabpanel"]:has(.scroll-more[hidden]) [id$="-count"] {
   display: none;
 }
 
-[role="tabpanel"]:has(.scroll-more[hidden]) .scroll-failed {
+.scroll-page [role="tabpanel"]:has(.scroll-more[hidden]) .scroll-failed {
   display: inline;
 }
 
-[role="tabpanel"]:has(.scroll-more[hidden]) .scroll-status .button {
+.scroll-page [role="tabpanel"]:has(.scroll-more[hidden]) .scroll-status .button {
   display: inline-block;
 }

@@ -8,13 +8,16 @@ in view after a load the next load follows without scrolling. Below each box is 
 region, `<span role="status">`, holding the count line, "Showing 25 of 4,867 Kitchen products.",
 and at the end "All 4,867 Kitchen products shown."; the "Loading more…" line is in the box,
 outside the live region. A load whose request fails shows "Could not load more Kitchen products."
-in its place, with a Try again button that loads the rows that failed. The tabs follow the WAI-ARIA
-tabs pattern with automatic activation: Left and Right select the tab before or after the focused
-one, wrapping, and Home and End the first and the last, with focus following. Which tab shows is
-the page's own state, so a reload returns to Kitchen. The server keeps nothing per session: a load
-names the category and the offset of the first row it wants, `GET …/rows/Kitchen?offset=25`, and
-the state panel shows the catalog, read-only and shared by every column. The styles are in
-`components.css`, beside the search results' rules they share.
+in its place, with a Try again button that loads the rows that failed; while that load is open,
+"Loading more…" and the count show again in place of the failure line and the button. The tabs
+follow the WAI-ARIA tabs pattern with automatic activation: Left and Right select the tab before or
+after the focused one, wrapping, and Home and End the first and the last, with focus following.
+Which tab shows is the page's own state, so a reload returns to Kitchen. The server keeps nothing
+per session: a load names the category and the offset of the first row it wants,
+`GET …/rows/Kitchen?offset=25`, and the state panel shows the catalog, read-only and shared by
+every column. The styles are in `components.css`, beside the search results' rules they share, and
+the tab rules apply only inside the example's page, `.scroll-page`, so the lab's own tabs keep
+their look.
 
 ## Configuration
 
@@ -31,11 +34,13 @@ the state panel shows the catalog, read-only and shared by every column. The sty
   rows that Try again loaded, in every pane.
 - A failed load puts `hidden` on the line that loads more, and CSS shows the failure line and
   Try again in place of the count: `[role="tabpanel"]:has(.scroll-more[hidden])`. A line that is
-  not rendered cannot fire, so scrolling sends nothing while the failure shows. Try again sends the
-  load itself, and its answer brings in the next line without `hidden`, which brings the count
-  back. A build whose Try again only showed the line again, for its observer to send the load,
-  failed in both Datastar panes: with the line hidden, the end of the box is the last row, so the
-  line came back just below the box's fold and sent nothing until the box was scrolled further.
+  not rendered cannot fire, so scrolling sends nothing while the failure shows. Try again takes
+  `hidden` off the line as it sends the load itself, so while the load is open the panel shows
+  "Loading more…" and the count, and the button is gone and cannot be pressed again (A failed
+  load, below); the answer brings in the next line. A build whose Try again only showed the line
+  again, for its observer to send the load, failed in both Datastar panes: with the line hidden,
+  the end of the box is the last row, so the line came back just below the box's fold and sent
+  nothing until the box was scrolled further.
 - The box carries `tabindex="0"`, so that the keyboard can reach it and scroll it.
 - Requests the page never sends: a category that is not one of the four tabs gives 404,
   `no such tab`; an offset that is negative, not a whole number, or past the category's total gives
@@ -43,8 +48,9 @@ the state panel shows the catalog, read-only and shared by every column. The sty
   rows and the "All … shown." line. These are plain-text answers from `http.Error`, with the same
   status in every column (each column's `TestHandMade`; and with curl against the server).
 
-**Datastar.** One setting replaces a default: a load is not retried, `retryMaxCount: 0` in place
-of 10.
+**Datastar.** Two settings replace defaults: the line that loads more fires once,
+`data-on-intersect__once`, where `data-on-intersect` fires each time the element comes into view;
+and a load is not retried, `retryMaxCount: 0` in place of 10.
 
 - Tabs: `data-signals="{_tab: 0}"` on `<main>`, the index of the selected tab, a local signal that
   requests leave out. Each tab carries `data-attr:aria-selected="String($_tab == 0)"`,
@@ -57,17 +63,20 @@ of 10.
   and `"false"`. The tablist's `data-on:keydown` maps the key to an index, wraps it, sets `$_tab`
   and focuses that tab.
 - The line that loads more:
-  `<p id="kitchen-more" class="scroll-more" data-on-intersect="@get('…/rows/Kitchen?offset=25', {retryMaxCount: 0})">`,
+  `<p id="kitchen-more" class="scroll-more" data-on-intersect__once="@get('…/rows/Kitchen?offset=25', {retryMaxCount: 0})">`,
   after the table, as Datastar's [infinite scroll](https://data-star.dev/examples/infinite_scroll)
   example puts its `data-on-intersect` element after its table. An answer is two
   `datastar-patch-elements` events: the rows, appended to `#kitchen-rows` (`selector
   #kitchen-rows`, `mode append`, as the example's answer appends its rows); then the count line and
   the next line that loads more, morphed by their ids. At the end the second event holds the count
-  line alone, and a third removes `#kitchen-more`.
+  line alone, and a third removes `#kitchen-more`. `__once` disconnects the line's observer after
+  its first run (read from source, `library/src/plugins/attributes/onIntersect.ts:47-51`, `:58-60`),
+  as htmx's `revealed` does; the example's line has no modifier, and fires each time it comes into
+  view (The forms tried).
 - The example keeps the offset in signals, `{offset: 10, limit: 10}`, which each answer patches,
   and never sends its line again. Here the offset is in the line's URL, and each answer morphs the
-  line with the next offset. A changed attribute value gives the line a new observer (read from
-  source, `library/src/engine/engine.ts:216-241`), and a new observer reports at once when the
+  line with the next offset. A changed attribute value gives the line a new one-shot observer (read
+  from source, `library/src/engine/engine.ts:216-241`), and a new observer reports at once when the
   line is in view, so a pane taller than a page of rows keeps loading (Loads in a tall pane). The
   example's unchanged line, still in view after an append, does not fire again (Two checks of the
   triggers).
@@ -84,12 +93,14 @@ of 10.
   `data-on:datastar-fetch="evt.detail.type == 'retries-failed' && el.contains(evt.detail.el) && (el.querySelector('.scroll-more').hidden = true)"`;
   a `data-on` for `datastar-fetch` listens on the document
   (`library/src/plugins/attributes/on.ts:54-59`).
-- Try again: `data-on:click="@get('…/rows/Kitchen?offset=' + document.getElementById('kitchen-rows').rows.length, {retryMaxCount: 0})"`.
-  The rows shown are the offset the failed load began at; the answer is the line's.
+- Try again:
+  `data-on:click="document.getElementById('kitchen-more').hidden = false; @get('…/rows/Kitchen?offset=' + document.getElementById('kitchen-rows').rows.length, {retryMaxCount: 0})"`.
+  The rows shown are the offset the failed load began at; the answer is the line's. The line's
+  observer has already run once, so showing the line again sends nothing of its own.
 - `requestCancellation` stays `'auto'`: a second `@get` to the same URL aborts the first (read from
-  source, `library/src/plugins/actions/fetch.ts:51-62`). The line fires each time it comes into
-  view, so when it leaves and comes back while its load is open the second request replaces the
-  first, and the rows still come once (Loads that fire twice).
+  source, `library/src/plugins/actions/fetch.ts:51-62`). With `__once` no check sent a second
+  request for the same rows; without it, the line's second request aborted the first (The forms
+  tried).
 
 **htmx.** One setting replaces a default, the swap, as the pattern sets it.
 
@@ -116,11 +127,12 @@ of 10.
   bubbles, and logs it at error level (read from source, `dist/htmx.js:620-622`, `:1513-1519`).
   Each panel's `hx-on::error="event.target.hidden = true"` hides the row.
 - Try again:
-  `hx-on:click="let m = this.closest('[role=tabpanel]').querySelector('.scroll-more'); htmx.ajax('GET', m.getAttribute('hx-get'), {source: m})"`,
-  the row's own request with the row as its source, so the row's `hx-swap` applies and the answer
-  takes its place (`dist/htmx.js:1599-1624`).
+  `hx-on:click="let m = this.closest('[role=tabpanel]').querySelector('.scroll-more'); m.hidden = false; htmx.ajax('GET', m.getAttribute('hx-get'), {source: m})"`:
+  it shows the row again, then sends the row's own request with the row as its source, so the
+  row's `hx-swap` applies and the answer takes its place (`dist/htmx.js:1599-1624`). `revealed`
+  has already disconnected the row's observer, so showing the row sends nothing of its own.
 - `hx-sync` keeps its default, `queue first` (`dist/htmx.js:689-692`): `revealed` sends one request
-  per row, and nothing was queued.
+  per row, and Try again cannot be pressed while its load is open, so nothing was queued.
 
 **The tabs depart from both libraries' tab examples.** Both keep the selected tab on the server.
 Datastar's [lazy tabs](https://data-star.dev/examples/lazy_tabs) fetch the tablist and the panel
@@ -154,26 +166,27 @@ The consoles stayed empty. Bytes gzip off / gzip on:
 
 | | ds-sdk | ds-raw | htmx |
 |---|---|---|---|
-| page | 8,497 / 2,130 | 8,497 / 2,131 | 7,718 / 2,055 |
-| Kitchen from 25 | 3,185 / 1,125 | 3,183 / 1,123 | 3,057 / 1,037 |
-| Kitchen from 50 | 3,194 / 1,125 | 3,192 / 1,123 | 3,066 / 1,038 |
-| Kitchen from 75 | 3,149 / 1,105 | 3,147 / 1,103 | 3,021 / 1,014 |
-| Garden from 0 | 3,164 / 1,115 | 3,162 / 1,113 | 3,038 / 1,028 |
-| 4 answers | 12,692 / 4,470 | 12,684 / 4,462 | 12,182 / 4,117 |
+| page | 8,775 / 2,162 | 8,775 / 2,162 | 7,790 / 2,069 |
+| Kitchen from 25 | 3,191 / 1,131 | 3,189 / 1,129 | 3,057 / 1,037 |
+| Kitchen from 50 | 3,200 / 1,131 | 3,198 / 1,129 | 3,066 / 1,038 |
+| Kitchen from 75 | 3,155 / 1,111 | 3,153 / 1,109 | 3,021 / 1,014 |
+| Garden from 0 | 3,170 / 1,121 | 3,168 / 1,119 | 3,038 / 1,028 |
+| 4 answers | 12,716 / 4,494 | 12,708 / 4,486 | 12,182 / 4,117 |
 | queries (characters) | 99 | 99 | 35 |
-| all of it | 21,288 / 6,699 | 21,280 / 6,692 | 19,935 / 6,207 |
+| all of it | 21,590 / 6,755 | 21,582 / 6,747 | 20,007 / 6,221 |
 
 - Every answer was 200: `text/event-stream` in Datastar, `text/html` in htmx.
 - An answer's 25 rows were the same bytes in every column, 2,773 to 2,820 B. Datastar's answer was
-  128 B longer than htmx's: 145 B of framing for its two events in ds-sdk (143 B in ds-raw), and a
-  line that loads more 2 B longer, against the 19 B of htmx's `hx-swap-oob="true"` on the count
-  line. With gzip the difference was 87 to 91 B an answer.
-- The Datastar page was 779 B longer, 75 B with gzip. The panels' opening tags took 541 B more
+  134 B longer than htmx's: 145 B of framing for its two events in ds-sdk (143 B in ds-raw), and a
+  line that loads more 8 B longer, against the 19 B of htmx's `hx-swap-oob="true"` on the count
+  line. With gzip the difference was 93 to 97 B an answer.
+- The Datastar page was 985 B longer, 93 B with gzip. The panels' opening tags took 541 B more
   (`data-show`, the inline style and the `datastar-fetch` listener, against `hidden` and
-  `hx-on::error`); the four tables' `<tbody id="…-rows">`, which the appends target, 70 B; the
-  page's frame 75 B, of which 53 B is the lab's `<pre id="lab-signals">`, lab plumbing in every
-  Datastar pane; the Try again buttons 56 B; `data-signals` on `<main>` 25 B; the tablist and the
-  lines that load more 6 B each.
+  `hx-on::error`); the Try again buttons 238 B, each naming its panel's line and rows by id and
+  its URL, where htmx's finds the row from the button; the four tables' `<tbody id="…-rows">`,
+  which the appends target, 70 B; the page's frame 75 B, of which 53 B is the lab's
+  `<pre id="lab-signals">`, lab plumbing in every Datastar pane; the lines that load more 30 B;
+  `data-signals` on `<main>` 25 B; the tablist 6 B.
 - Datastar adds the signals to a GET's query, `datastar=%7B%7D` when none is sent (read from source,
   `library/src/plugins/actions/fetch.ts:139-149`): 16 characters a load, 64 over the sequence.
 
@@ -182,12 +195,10 @@ The consoles stayed empty. Bytes gzip off / gzip on:
 At 500 ms, each pane's script scrolled Kitchen's box to its end, then within 300 ms 200 px up and
 back to the end, and asserted that the first load was still open when the end came back into view.
 
-- **Datastar:** the line fired again when it came back into view, 204 ms after the first request;
-  the second `@get` to the same URL aborted the first (`net::ERR_ABORTED`), and its answer brought
-  rows 26–50, 708 ms after the first request, in both Datastar panes. The server logged the aborted
-  request as ended after 203 ms with nothing written, inside the lab's 500 ms wait.
-- **htmx:** one request, its rows 504 ms after it was sent: `revealed` had disconnected its observer
-  after the first entry.
+- Every pane sent one request, and its rows came 505 ms after it in both Datastar panes and 504 ms
+  in htmx: the line's observer, `__once` in Datastar and `revealed` in htmx, had disconnected after
+  its first entry, so the line's return into view sent nothing. Without `__once` a Datastar line
+  fired again (The forms tried).
 - Every box ended with rows 1–50 once each, in catalog order, the same in every pane.
 
 ### Loads in a tall pane
@@ -211,6 +222,9 @@ browser offline when the load was sent and online again 500 ms later:
 - Nothing was sent in the next 5 s, with the box scrolled 300 px up and back to its end.
 - Try again sent one request, for offset 25, and the box showed rows 1–50 and "Showing 50 of 4,867
   Kitchen products.".
+- At 500 ms, 100 ms after the press, the panel showed "Loading more…" and "Showing 25 of 4,867
+  Kitchen products.", not the failure line or Try again; a second click, given 200 ms, found no
+  button to press, and one request had been sent, in every pane.
 - After a second failure, with the box scrolled 300 px up, away from the end, Try again sent the
   request for offset 50 at once; back at the end, the next line loaded rows 76–100.
 - The consoles: the browser logged the failed resource, `net::ERR_HTTP2_PROTOCOL_ERROR` after a
@@ -237,10 +251,11 @@ loads more stayed as it was, since no markup here reacts to `retrying`.
   panel alone showed. Each panel the keys opened held its first 25 rows once each.
 - **Opening again:** with Kitchen's box scrolled to 543 px, opening Garden and then Kitchen again
   sent no request and kept Kitchen at 543 px, in every pane.
-- **A panel shown while its first load is open,** at 500 ms: in both Datastar panes Garden and
-  Outdoor were each requested twice, the first aborted, as the keys passed over them and back.
-  Each time the panel shows, its line comes into view and fires again, and the second `@get`
-  aborts the first; the rows still came once. htmx sent each panel's first load once.
+- **A panel shown while its first load is open,** at 500 ms, as the keys passed over Garden and
+  Outdoor and back: every pane sent each panel's first load once, 18 requests over the two
+  latencies with none failed. The line's observer had disconnected after its first entry, so
+  showing the panel again sent nothing. Without `__once` both Datastar panes requested Garden and
+  Outdoor a second time, aborting the first, 22 requests with 4 aborted (The forms tried).
 - **Unopened tabs:** after a Reset, at 0 ms and at 500 ms, the only requests in 4 s were the three
   pages, and the panels held 25, 0, 0 and 0 rows.
 - **A reload:** with Office opened and its 25 rows loaded, and Kitchen's box scrolled, a reload
@@ -266,33 +281,43 @@ loads more stayed as it was, since no markup here reacts to `retrying`.
 
 Each was run through the standard sequence in every pane, gzip on and off, and compared with the
 build above, which differs from it in that form only; gzip on decides. Figures are all of the
-sequence, gzip off / gzip on.
+sequence, gzip off / gzip on, in ds-sdk for Datastar.
 
+- **Datastar, adopted: `data-on-intersect__once`,** in place of `data-on-intersect` as Datastar's
+  example writes it. Without the modifier the sequence was 21,542 B / 6,726 B, 48 B and 29 B less:
+  6 B in each line that loads more, four on the page and one in each answer. It ran the sequence
+  the same. Run without the modifier, the twice check saw the line fire again when it came back
+  into view while its load was open, 204 ms after the first request; the second `@get` aborted the
+  first, and the rows came 708 ms after the first request, against 504 ms in htmx. At 500 ms the
+  tabs check saw the same for a panel shown again before its first load had answered: Garden and
+  Outdoor were each requested a second time in both Datastar panes, the first aborted, 22 requests
+  with 4 aborted against 18 and none with `__once`. The rows came once either way. The column
+  takes the modifier for one request a load, as htmx's `revealed` gives.
 - **htmx, adopted: one `hx-on:click` on the tablist,** in place of one on each tab. Each tab's own
-  handler, `for (let b of this.parentElement.children) { … }`, gave 20,543 B / 6,210 B, 608 B and
-  3 B more; the sequence ran the same either way. With gzip the two forms are within a few bytes:
+  handler, `for (let b of this.parentElement.children) { … }`, gave 20,615 B / 6,222 B, 608 B and
+  1 B more; the sequence ran the same either way. With gzip the two forms are within a few bytes:
   on an earlier build the per-tab handlers were the lighter, by 4 B.
 - **htmx, not adopted: `intersect once`** in place of `revealed`, as the pattern's demo has it:
-  19,983 B / 6,225 B, 48 B and 18 B more: 6 B in each line that loads more, four on the page and
+  20,055 B / 6,239 B, 48 B and 18 B more: 6 B in each line that loads more, four on the page and
   one in each answer.
 - **htmx, not adopted: rows appended, the line out of band.** `<tbody id="kitchen-rows">`, with the
   line a `<p id="kitchen-more">` after the table, `hx-target="#kitchen-rows" hx-swap="beforeend"`;
   each answer carried the rows and the next line with `hx-swap-oob="true"`, and at the end
-  `<p id="kitchen-more" hx-swap-oob="delete">`: 20,243 B / 6,294 B, 308 B and 87 B more.
+  `<p id="kitchen-more" hx-swap-oob="delete">`: 20,315 B / 6,307 B, 308 B and 86 B more.
 - **Datastar, not adopted: backtick strings.** `` @get(`…?offset=25`, …) `` in place of
-  `@get('…?offset=25', …)` avoids the `&#39;` templ writes for each quote: 21,160 B / 6,685 B in
-  ds-sdk, 128 B and 14 B less. Datastar's docs and examples write `@get('/endpoint')`, so the
-  columns keep the quotes, as earlier examples do.
+  `@get('…?offset=25', …)` avoids the `&#39;` templ writes for each quote: 21,430 B / 6,740 B,
+  160 B and 15 B less. Datastar's docs and examples write `@get('/endpoint')`, so the columns keep
+  the quotes, as earlier examples do.
 - **Datastar, not adopted: one `data-on:click` on the tablist,**
   `const i = [...el.children].indexOf(evt.target); i < 0 || ($_tab = i)`, in place of one on each
-  tab: 21,269 B / 6,723 B in ds-sdk, 19 B less and 24 B more.
+  tab: 21,571 B / 6,780 B, 19 B less and 25 B more.
 - **Datastar, not adopted: one `data-attr` object** on each tab,
   `{'aria-selected': String($_tab == 0), tabindex: $_tab == 0 ? 0 : -1}`, in place of two keyed
-  attributes: 21,300 B / 6,710 B, 12 B and 11 B more.
+  attributes: 21,602 B / 6,766 B, 12 B and 11 B more.
 - **Datastar, not adopted: a `text/html` answer.** With the line a `<tr>` at the end of the table
   and the answer the rows and the next line, sent with the headers `datastar-selector:
-  #kitchen-more` and `datastar-mode: replace`, ds-sdk's sequence was 20,634 B / 6,330 B, 654 B and
-  369 B less, but the count line never changed: a plain answer gives all its elements one selector
+  #kitchen-more` and `datastar-mode: replace`, the sequence was 20,936 B / 6,380 B, 654 B and
+  375 B less, but the count line never changed: a plain answer gives all its elements one selector
   and mode, and the rows must replace the line while the count line is morphed by its id. The
   two headers, 50 B of names and values an answer (counted), are not in the wire panel's count.
   With `datastar-mode: append` into `#kitchen-rows` (considered, not run) the line would not change
@@ -300,6 +325,12 @@ sequence, gzip off / gzip on.
 - **Datastar, considered and not built: the example's signals.** The example's line is never sent
   again, so in a pane taller than a page of rows it would not fire after the first load (Two checks
   of the triggers), and the pane would stall.
+- **Try again, both columns: showing the line again.** Each takes `hidden` off its line in its own
+  click handler: in Datastar `document.getElementById('kitchen-more').hidden = false; `, 63 or 64 B
+  a button as templ writes it, each `'` as `&#39;`; in htmx `m.hidden = false; `, 18 B, since the
+  handler has already found the row (counted from the pages). An htmx handler on each panel for
+  every request in it, `hx-on::before:request="event.target.hidden = false"`, would cost 52 B a
+  panel (counted, not run).
 
 ### Line counts
 
@@ -322,15 +353,18 @@ without counting.
 
 ### What was awkward
 
-- **Datastar's line fires each time it comes into view.** When it comes back while its load is
-  open, the second request aborts the first: the rows come once, but 200 ms or so later, as the
-  second request waits over again. The same happens when a tab is shown again before its first
-  load has answered. htmx's `revealed` fires once a row.
+- **The examples' triggers differ, not the libraries'.** htmx's pattern writes `revealed`, which
+  fires once; Datastar's infinite-scroll example writes `data-on-intersect` with no modifier, which
+  fires each time the line comes into view. Written as the example has it, the Datastar line asked
+  again when it came back into view while its load was open, or when its tab was shown again, and
+  in the first case its rows came about 200 ms later. `__once`, 6 B a line, gives the one request
+  a load that `revealed` gives.
 - **Neither library marks a failed load on the element.** Datastar's failure is a document event
   each panel filters by the element that sent it; htmx's is an error event on the row. Both
   columns then set `hidden` and leave the copy to one CSS rule. Try again in Datastar works out its
   offset from the rows shown, since the line's URL is inside an expression; htmx's sends the row's
-  own request again with `htmx.ajax`.
+  own request again with `htmx.ajax`. Each Try again also takes `hidden` off the line itself, so
+  that "Loading more…" shows while its load is open.
 - **Client-side tabs take a script in htmx:** one `hx-on:click` that sets three attributes on every
   tab and panel, where Datastar binds them to a signal.
 - **A failed load leaves an error in the console in both:** an uncaught `FetchFailed` in Datastar,

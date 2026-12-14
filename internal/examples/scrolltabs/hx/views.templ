@@ -29,8 +29,10 @@ type Panel struct {
 // first rows when it is first shown. Below the box is the panel's live
 // region, with its count line, and its Try again button. A load whose
 // request fails hides the row that asked, and the panel then shows the
-// failure line and the button in place of the count. Try again sends that
-// row's request again; its answer takes the row's place.
+// failure line and the button in place of the count. Try again shows the
+// row again, which puts the count back and hides the button while the load
+// is open, and sends the row's request again; its answer takes the row's
+// place.
 templ Page(base string, panels []Panel) {
 	@lab.HTMXPage("Infinite scroll and lazy tabs", nil) {
 		<main class="scroll-page">
@@ -64,7 +66,7 @@ templ Page(base string, panels []Panel) {
 							@count(p.Category, len(p.Products), p.Total)
 							<span class="scroll-failed">Could not load more { p.Category } products.</span>
 						</span>
-						<button type="button" class="button" hx-on:click="let m = this.closest('[role=tabpanel]').querySelector('.scroll-more'); htmx.ajax('GET', m.getAttribute('hx-get'), {source: m})">Try again</button>
+						<button type="button" class="button" hx-on:click="let m = this.closest('[role=tabpanel]').querySelector('.scroll-more'); m.hidden = false; htmx.ajax('GET', m.getAttribute('hx-get'), {source: m})">Try again</button>
 					</p>
 				</div>
 			}

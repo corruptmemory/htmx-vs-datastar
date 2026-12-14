@@ -240,10 +240,10 @@ func ParseDatastar(t *testing.T, rec *httptest.ResponseRecorder) DatastarAnswer 
 // CheckDatastarPage serves h the page of the Datastar column at base and
 // checks it: the four tabs in order, the first panel shown and the others
 // hidden, Kitchen's first rows and count line, no rows in the other panels,
-// each panel's line for a failed load and its Try again button, which asks
-// for the rows after those shown, and each panel's element that loads more
-// when it comes into view: Kitchen's from its 26th product, each other's
-// from its first.
+// each panel's line for a failed load and its Try again button, which shows
+// the element that loads more again and asks for the rows after those shown,
+// and each panel's element that loads more the first time it comes into
+// view: Kitchen's from its 26th product, each other's from its first.
 func CheckDatastarPage(t *testing.T, h http.Handler, base string) {
 	t.Helper()
 	rec := Serve(h, "/")
@@ -268,19 +268,19 @@ func CheckDatastarPage(t *testing.T, h http.Handler, base string) {
 			offset = PageSize
 		}
 		CheckPanel(t, raw, cat, offset)
-		if want := "@get('" + base + "/rows/" + cat + "?offset=" + strconv.Itoa(offset) + "'"; !strings.Contains(body, want) {
-			t.Errorf("%s: no element asks for %s", cat, want)
+		if want := `<p id="` + id + `-more" class="scroll-more" data-on-intersect__once="@get('` + base + "/rows/" + cat + "?offset=" + strconv.Itoa(offset) + "'"; !strings.Contains(body, want) {
+			t.Errorf("%s: no element asks once for %s", cat, want)
 		}
-		if want := "@get('" + base + "/rows/" + cat + "?offset=' + document.getElementById('" + id + "-rows').rows.length"; !strings.Contains(body, want) {
-			t.Errorf("%s: Try again does not ask for the rows after those shown, %s", cat, want)
+		if want := `data-on:click="document.getElementById('` + id + `-more').hidden = false; @get('` + base + "/rows/" + cat + "?offset=' + document.getElementById('" + id + "-rows').rows.length"; !strings.Contains(body, want) {
+			t.Errorf("%s: Try again does not show the element that loads more and ask for the rows after those shown, %s", cat, want)
 		}
 	}
 }
 
 // CheckDatastarLoads serves h each of [Loads] and checks its answer: the
 // rows appended to the category's rows, the count line patched by its id,
-// and either the element that loads more, patched to ask for the next rows,
-// or, at the end, that element removed.
+// and either the element that loads more, patched to ask once for the next
+// rows, or, at the end, that element removed.
 func CheckDatastarLoads(t *testing.T, h http.Handler, base string) {
 	t.Helper()
 	for _, l := range Loads() {
@@ -302,7 +302,7 @@ func CheckDatastarLoads(t *testing.T, h http.Handler, base string) {
 				t.Errorf("patched %q, want the count line %q", patched, want)
 			}
 			if shown < Total(l.Category) {
-				want := `<p id="` + id + `-more" class="scroll-more" data-on-intersect="@get('` + base + `/rows/` + l.Category + `?offset=` + strconv.Itoa(shown) + `'`
+				want := `<p id="` + id + `-more" class="scroll-more" data-on-intersect__once="@get('` + base + `/rows/` + l.Category + `?offset=` + strconv.Itoa(shown) + `'`
 				if !strings.Contains(patched, want) || len(a.Removed) != 0 {
 					t.Errorf("patched %q and removed %q, want %s… and nothing removed", patched, a.Removed, want)
 				}
