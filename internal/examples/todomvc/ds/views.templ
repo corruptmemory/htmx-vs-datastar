@@ -1,0 +1,126 @@
+package ds
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/todos"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is TodoMVC at base, showing list under the route #/: the new-todo
+// field, focused on load, an empty error line, and [App]. The route is the
+// local signal _filter, the URL's hash, which follows each hashchange. The
+// page keeps a stream open at base + "/stream", carrying the route as the
+// signal filter, and opens it again whenever the route changes, the same
+// URL aborting the stream before it; its patches replace the app. Enter in
+// the new-todo field posts the signals, its title, to base + "/todos",
+// unless an add is still in flight, while the local signal _adding is true.
+templ Page(base string, list []todos.Todo) {
+	@lab.DatastarPage("TodoMVC") {
+		<link rel="stylesheet" href="/static/vendor/todomvc/index.css"/>
+		// A live stream: reconnect after a clean end too, never give up,
+		// and wait at most 5s between attempts.
+		<section
+			class="todoapp todo-page"
+			data-signals="{_editing: '', _error: '', _filter: location.hash}"
+			data-on:hashchange__window="$_filter = location.hash"
+			data-effect={ fmt.Sprintf("@get('%s/stream', {payload: {filter: $_filter}, retry: 'always', retryMaxCount: Infinity, retryMaxWait: 5000})", base) }
+		>
+			<header class="header">
+				<h1>todos</h1>
+				// data-bind creates the title signal.
+				<input class="new-todo" placeholder="What needs to be done?" autofocus data-bind:title data-indicator:_adding data-on:keydown={ fmt.Sprintf("evt.key == 'Enter' && !$_adding && @post('%s/todos')", base) }/>
+				<p class="todo-error" role="status" data-text="$_error"></p>
+			</header>
+			@App(base, list, All)
+		</section>
+		<footer class="info">
+			<p>Double-click to edit a todo</p>
+		</footer>
+	}
+}
+
+// App is list under route f: the main section, with the toggle-all box and
+// the todos f shows, and the footer, with the counter, the routes' links
+// and "Clear completed". Both are hidden while list is empty; "Clear
+// completed" is hidden while no todo is completed, and the toggle-all box
+// is checked exactly when every todo is. Their ids, "main" and "footer",
+// are what a patch matches them by.
+//
+// A click on a box posts the state it asks for to base +
+// "/todos/<id>/completed?completed=true" or "false", or for the toggle-all
+// box base + "/todos/all/completed?completed=…", and is prevented, so the
+// box shows the server's state, which the next patch brings. A destroy
+// button deletes base + "/todos/<id>", and "Clear completed" deletes base +
+// "/todos/completed".
+//
+// A double-click on a todo's label opens its edit field, focused with the
+// caret at its end; the local signal _editing holds the item's id, so the
+// item keeps its class editing through patches. Enter ends the edit,
+// keeping the text, and Escape puts the title back; either moves focus to
+// the new-todo field. The edit field's blur closes it and, when its text
+// differs from the title, posts the text as the signal title to base +
+// "/todos/<id>/title".
+templ App(base string, list []todos.Todo, f Filter) {
+	<section id="main" class="main" hidden?={ len(list) == 0 }>
+		<input id="toggle-all" class="toggle-all" type="checkbox" checked?={ allCompleted(list) } data-on:click__prevent={ fmt.Sprintf("@post('%s/todos/all/completed?completed=%t')", base, !allCompleted(list)) }/>
+		<label for="toggle-all">Mark all as complete</label>
+		<ul
+			class="todo-list"
+			data-on:dblclick="const li = evt.target.closest('li'); if (evt.target.tagName == 'LABEL' && li) { li.classList.add('editing'); $_editing = li.id; const e = li.querySelector('.edit'); e.focus(); e.selectionStart = e.selectionEnd = e.value.length }"
+			data-on:keydown="const e = evt.target; if (e.classList.contains('edit') && (evt.key == 'Enter' || evt.key == 'Escape')) { if (evt.key == 'Escape') e.value = e.defaultValue; document.querySelector('.new-todo').focus() }"
+		>
+			for _, td := range list {
+				if f.Shows(td) {
+					<li
+						id={ "todo-" + strconv.Itoa(td.ID) }
+						if td.Completed {
+							class="completed"
+						}
+						data-class:editing="$_editing == el.id"
+					>
+						<div class="view">
+							<input class="toggle" type="checkbox" checked?={ td.Completed } data-on:click__prevent={ fmt.Sprintf("@post('%s/todos/%d/completed?completed=%t')", base, td.ID, !td.Completed) }/>
+							<label>{ td.Title }</label>
+							<button class="destroy" data-on:click={ fmt.Sprintf("@delete('%s/todos/%d')", base, td.ID) }></button>
+						</div>
+						<input class="edit" value={ td.Title } data-on:blur={ fmt.Sprintf("$_editing = ''; el.value != el.defaultValue && @post('%s/todos/%d/title', {payload: {title: el.value}})", base, td.ID) }/>
+					</li>
+				}
+			}
+		</ul>
+	</section>
+	<footer id="footer" class="footer" hidden?={ len(list) == 0 }>
+		<span class="todo-count"><strong>{ strconv.Itoa(active(list)) }</strong>{ " " + itemsLeft(active(list)) }</span>
+		<ul class="filters">
+			<li><a href="#/" if f == All { class="selected" }>All</a></li>
+			<li><a href="#/active" if f == Active { class="selected" }>Active</a></li>
+			<li><a href="#/completed" if f == Completed { class="selected" }>Completed</a></li>
+		</ul>
+		<button class="clear-completed" hidden?={ active(list) == len(list) } data-on:click={ fmt.Sprintf("@delete('%s/todos/completed')", base) }>Clear completed</button>
+	</footer>
+}
+
+// active returns how many todos of list are not completed.
+func active(list []todos.Todo) int {
+	n := 0
+	for _, td := range list {
+		if !td.Completed {
+			n++
+		}
+	}
+	return n
+}
+
+// allCompleted reports whether list has todos and every one is completed.
+func allCompleted(list []todos.Todo) bool { return len(list) > 0 && active(list) == 0 }
+
+// itemsLeft returns the counter's words after the number n: "item left" or
+// "items left".
+func itemsLeft(n int) string {
+	if n == 1 {
+		return "item left"
+	}
+	return "items left"
+}

@@ -695,3 +695,17 @@
   color: var(--color-muted);
   font-size: 0.8rem;
 }
+
+/* TodoMVC's page styles itself from the vendored TodoMVC style sheet; this
+   adds only its error line, under the new-todo field, of no height while
+   empty. */
+.todo-page .todo-error {
+  margin: 0;
+  padding: 0 16px 0 60px;
+  color: #b83f45;
+  font-size: 14px;
+}
+
+.todo-page .todo-error:not(:empty) {
+  padding-block: 8px;
+}

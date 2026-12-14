@@ -14,6 +14,7 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/longjob"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/scrolltabs"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/serversearch"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/todomvc"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/upload"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/wizard"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
@@ -44,5 +45,6 @@ func All(d Deps) []lab.Example {
 		browsersearch.New(cat),
 		scrolltabs.New(cat),
 		livelist.New(),
+		todomvc.New(),
 	}
 }

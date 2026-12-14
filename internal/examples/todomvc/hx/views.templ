@@ -1,0 +1,218 @@
+package hx
+
+import (
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/todos"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Filter is a route of the app, the URL's hash: which todos the list
+// shows.
+type Filter string
+
+// The routes of the app.
+const (
+	All       Filter = "#/"
+	Active    Filter = "#/active"
+	Completed Filter = "#/completed"
+)
+
+// ParseFilter returns the route that hash, such as "#/active", names. Any
+// hash the app does not route, the empty one included, is [All].
+func ParseFilter(hash string) Filter {
+	switch f := Filter(hash); f {
+	case Active, Completed:
+		return f
+	}
+	return All
+}
+
+// Shows reports whether the list shows td under f.
+func (f Filter) Shows(td todos.Todo) bool {
+	switch f {
+	case Active:
+		return !td.Completed
+	case Completed:
+		return td.Completed
+	}
+	return true
+}
+
+// Page is TodoMVC at base, showing list under the route #/: the new-todo
+// field, focused on load, an empty error line, the main section and the
+// footer. When it loads under another route, and whenever the route
+// changes, it asks base + "/todos" for the list under the route, which
+// htmx's HX-Current-URL header carries. Every answer goes to the list
+// unless its control says otherwise. The new-todo field's form posts the
+// field title to base + "/todos" and appends the answer to the list; an
+// add answered 200 resets the form, and one refused 409 puts the reason in
+// the error line. A submit while an add is in flight is dropped.
+templ Page(base string, list []todos.Todo) {
+	@lab.HTMXPage("TodoMVC", nil) {
+		<link rel="stylesheet" href="/static/vendor/todomvc/index.css"/>
+		<section class="todoapp todo-page" hx-get={ base + "/todos" } hx-trigger="load[location.hash.length > 2], hashchange from:window" hx-target:inherited="#todo-list" hx-swap:inherited="innerHTML swapEmpty:true">
+			<header class="header">
+				<h1>todos</h1>
+				<form hx-post={ base + "/todos" } hx-sync="drop" hx-swap="beforeend" hx-status:409="target:#todo-error swap:innerHTML" hx-on::after:request="ctx.response.status == 200 && this.reset()">
+					<input class="new-todo" name="title" placeholder="What needs to be done?" autofocus autocomplete="off"/>
+				</form>
+				<p id="todo-error" class="todo-error" role="status"></p>
+			</header>
+			@Main(base, list, All, false)
+			@Footer(base, list, All, false)
+		</section>
+		<footer class="info">
+			<p>Double-click to edit a todo</p>
+		</footer>
+	}
+}
+
+// Main is the main section under route f: the toggle-all box and the list
+// of the todos f shows. It is hidden while list is empty. With oob set it is
+// marked to replace the page's main section out of band.
+//
+// Each item's controls answer into the item, replacing it, or removing it
+// when the answer has no item. A double-click on a todo's label opens its
+// edit field, focused with the caret at its end. Enter ends the edit,
+// keeping the text, and Escape puts the title back; either moves focus to
+// the new-todo field. The edit field's blur closes it and, when its text
+// differs from the title, posts it as the field title.
+templ Main(base string, list []todos.Todo, f Filter, oob bool) {
+	<section
+		id="main"
+		class="main"
+		hidden?={ len(list) == 0 }
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		@ToggleAll(base, list, false)
+		<label for="toggle-all">Mark all as complete</label>
+		<ul
+			id="todo-list"
+			class="todo-list"
+			hx-target:inherited="closest li"
+			hx-swap:inherited="outerHTML swapEmpty:true"
+			hx-on:dblclick="if (event.target.tagName == 'LABEL') { let li = event.target.closest('li'); li.classList.add('editing'); let e = li.querySelector('.edit'); e.focus(); e.selectionStart = e.selectionEnd = e.value.length }"
+			hx-on:keydown="let e = event.target; if (e.classList.contains('edit') && (event.key == 'Enter' || event.key == 'Escape')) { event.preventDefault(); if (event.key == 'Escape') e.value = e.defaultValue; document.querySelector('.new-todo').focus() }"
+			hx-on:focusout="event.target.classList.contains('edit') && event.target.closest('li').classList.remove('editing')"
+		>
+			@Items(base, list, f)
+		</ul>
+	</section>
+}
+
+// ToggleAll is the toggle-all box, checked exactly when every todo of list
+// is completed. A click posts the state it asks for to base +
+// "/todos/all/completed?completed=true" or "false" and is prevented, so the
+// box shows the server's state, which the answer brings. With oob set it is
+// marked to replace the page's box out of band.
+templ ToggleAll(base string, list []todos.Todo, oob bool) {
+	<input
+		id="toggle-all"
+		class="toggle-all"
+		type="checkbox"
+		checked?={ allCompleted(list) }
+		hx-post={ base + "/todos/all/completed?completed=" + strconv.FormatBool(!allCompleted(list)) }
+		hx-trigger="click prevent"
+		if oob {
+			hx-swap-oob="true"
+		}
+	/>
+}
+
+// Items are the items of the todos of list that route f shows.
+templ Items(base string, list []todos.Todo, f Filter) {
+	for _, td := range list {
+		if f.Shows(td) {
+			@Item(base, td)
+		}
+	}
+}
+
+// Item is td's item. A click on its box posts the state it asks for to base
+// + "/todos/<id>/completed?completed=true" or "false" and is prevented, so
+// the box shows the server's state; its destroy button deletes base +
+// "/todos/<id>", and its edit field posts to base + "/todos/<id>/title".
+// The box has an id, by which htmx gives back its focus when the answer
+// replaces the item.
+templ Item(base string, td todos.Todo) {
+	<li
+		if td.Completed {
+			class="completed"
+		}
+	>
+		<div class="view">
+			<input class="toggle" type="checkbox" id={ "toggle-" + strconv.Itoa(td.ID) } checked?={ td.Completed } hx-post={ base + "/todos/" + strconv.Itoa(td.ID) + "/completed?completed=" + strconv.FormatBool(!td.Completed) } hx-trigger="click prevent"/>
+			<label>{ td.Title }</label>
+			<button class="destroy" hx-delete={ base + "/todos/" + strconv.Itoa(td.ID) }></button>
+		</div>
+		<input class="edit" value={ td.Title } name="title" hx-post={ base + "/todos/" + strconv.Itoa(td.ID) + "/title" } hx-trigger="blur[this.value != this.defaultValue]"/>
+	</li>
+}
+
+// Footer is the footer under route f: the counter, the routes' links and
+// "Clear completed", which deletes base + "/todos/completed". It is hidden
+// while list is empty, and "Clear completed" while no todo is completed.
+// With oob set it is marked to be morphed into the page's footer out of
+// band, so that focus on a link or the button stays.
+templ Footer(base string, list []todos.Todo, f Filter, oob bool) {
+	<footer
+		id="footer"
+		class="footer"
+		hidden?={ len(list) == 0 }
+		if oob {
+			hx-swap-oob="outerMorph"
+		}
+	>
+		<span class="todo-count"><strong>{ strconv.Itoa(active(list)) }</strong>{ " " + itemsLeft(active(list)) }</span>
+		<ul class="filters">
+			<li><a href="#/" if f == All { class="selected" }>All</a></li>
+			<li><a href="#/active" if f == Active { class="selected" }>Active</a></li>
+			<li><a href="#/completed" if f == Completed { class="selected" }>Completed</a></li>
+		</ul>
+		<button class="clear-completed" hidden?={ active(list) == len(list) } hx-delete={ base + "/todos/completed" }>Clear completed</button>
+	</footer>
+}
+
+// Changed is what the answer to an action carries out of band, list being
+// the todos after it and f the page's route: the whole main section when
+// whole is set, as when it shows or hides, and the toggle-all box
+// otherwise, then the footer.
+templ Changed(base string, list []todos.Todo, f Filter, whole bool) {
+	if whole {
+		@Main(base, list, f, true)
+	} else {
+		@ToggleAll(base, list, true)
+	}
+	@Footer(base, list, f, true)
+}
+
+// ErrorCleared empties the error line out of band, keeping its node.
+templ ErrorCleared() {
+	<p id="todo-error" hx-swap-oob="innerHTML"></p>
+}
+
+// active returns how many todos of list are not completed.
+func active(list []todos.Todo) int {
+	n := 0
+	for _, td := range list {
+		if !td.Completed {
+			n++
+		}
+	}
+	return n
+}
+
+// allCompleted reports whether list has todos and every one is completed.
+func allCompleted(list []todos.Todo) bool { return len(list) > 0 && active(list) == 0 }
+
+// itemsLeft returns the counter's words after the number n: "item left" or
+// "items left".
+func itemsLeft(n int) string {
+	if n == 1 {
+		return "item left"
+	}
+	return "items left"
+}
