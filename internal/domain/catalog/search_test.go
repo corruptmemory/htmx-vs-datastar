@@ -41,28 +41,29 @@ func TestSearchQueries(t *testing.T) {
 	sku := c.products[5].SKU
 	tests := []struct {
 		name, q   string
-		wantTotal int // -1: not fixed
+		query     string // the normalized query, written out by hand
+		wantTotal int    // -1: not fixed
 	}{
-		{"empty", "", 0},
-		{"spaces", "   ", 0},
-		{"upper", "WIDGET", -1},
-		{"spaced", "  widget  ", -1},
-		{"é", "é", 0},
-		{"dotted capital I", "İ", 0},
-		{"kelvin", "\u212a", 0},
-		{"nbsp", "\u00a0wid", 0},
-		{"bom", "\ufeffwid", 0},
-		{"tab", "wid\tget", -1},
-		{"controls and spaces", "\t  wid \x01 ", -1},
-		{"astral", strings.Repeat("\U0001F600", 150), 0},
-		{"control before the cut", strings.Repeat("a", 99) + "\x01bz", -1},
-		{"long", strings.Repeat("a", 150), -1},
-		{"sku", sku, 1},
-		{"a", "a", -1},
-		{"markup", `<b>&amp;"'`, 0},
-		{"apostrophe", "'s", -1},
-		{"none", "zzzz", 0},
-		{"across fields", "widget\x1fx", 0},
+		{"empty", "", "", 0},
+		{"spaces", "   ", "", 0},
+		{"upper", "WIDGET", "WIDGET", -1},
+		{"spaced", "  widget  ", "widget", -1},
+		{"é", "é", "é", 0},
+		{"dotted capital I", "İ", "İ", 0},
+		{"kelvin", "\u212a", "\u212a", 0},
+		{"nbsp", "\u00a0wid", "\u00a0wid", 0},
+		{"bom", "\ufeffwid", "\ufeffwid", 0},
+		{"tab", "wid\tget", "widget", -1},
+		{"controls and spaces", "\t  wid \x01 ", "wid", -1},
+		{"astral", strings.Repeat("\U0001F600", 150), strings.Repeat("\U0001F600", 100), 0},
+		{"control before the cut", strings.Repeat("a", 99) + "\x01bz", strings.Repeat("a", 99) + "b", -1},
+		{"long", strings.Repeat("a", 150), strings.Repeat("a", 100), -1},
+		{"sku", sku, sku, 1},
+		{"a", "a", "a", -1},
+		{"markup", `<b>&amp;"'`, `<b>&amp;"'`, 0},
+		{"apostrophe", "'s", "'s", -1},
+		{"none", "zzzz", "zzzz", 0},
+		{"across fields", "widget\x1fx", "widgetx", 0},
 	}
 	for _, size := range Sizes {
 		for _, tt := range tests {
@@ -70,6 +71,9 @@ func TestSearchQueries(t *testing.T) {
 				r := c.Search(tt.q, size)
 				if r.Size != size {
 					t.Errorf("Size %d, want %d", r.Size, size)
+				}
+				if r.Query != tt.query {
+					t.Errorf("Query %q, want %q", r.Query, tt.query)
 				}
 				if tt.wantTotal >= 0 && r.Total != tt.wantTotal {
 					t.Errorf("Total %d, want %d", r.Total, tt.wantTotal)
