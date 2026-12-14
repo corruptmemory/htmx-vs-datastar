@@ -331,6 +331,15 @@ func BenchmarkNew(b *testing.B) {
 	}
 }
 
+// BenchmarkIndexCategories builds the index of each category's products,
+// the part of [New] that [Catalog.Page] reads.
+func BenchmarkIndexCategories(b *testing.B) {
+	products := shared().products
+	for b.Loop() {
+		indexCategories(products)
+	}
+}
+
 func BenchmarkSearch(b *testing.B) {
 	c := shared()
 	for _, q := range []string{"a", "wid", "zzzz"} {

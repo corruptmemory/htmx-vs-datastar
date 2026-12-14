@@ -1,8 +1,8 @@
-// Package catalog is the product catalog behind the active-search examples:
-// 100,000 made-up products generated from a seed, the same list at three
-// sizes, a search over them and the packed form a browser downloads. A
-// [Catalog] never changes once made and is shared by every session. All data
-// is synthetic.
+// Package catalog is the product catalog behind the active-search and
+// infinite-scroll examples: 100,000 made-up products generated from a seed,
+// the same list at three sizes, a search over them, pages of each category's
+// products and the packed form a browser downloads. A [Catalog] never changes
+// once made and is shared by every session. All data is synthetic.
 package catalog
 
 import (
@@ -97,18 +97,19 @@ var (
 		"Craft", "Stationery", "Travel"}
 )
 
-// Catalog is the product list at all sizes, with each product's search text
-// and each size's packed body. It never changes once made and is safe for
-// concurrent use.
+// Catalog is the product list at all sizes, with each product's search text,
+// each size's packed body and each category's products. It never changes
+// once made and is safe for concurrent use.
 type Catalog struct {
-	products []Product
-	text     []string // search text of each product, parallel to products
-	packed   [len(Sizes)]Packed
+	products   []Product
+	text       []string // search text of each product, parallel to products
+	packed     [len(Sizes)]Packed
+	byCategory map[string][]int // indexes into products of each category's products, in order
 }
 
 // New generates the catalog from seed: the same seed gives the same
-// catalog. The products, their search text and the three packed bodies are
-// all built before it returns.
+// catalog. The products, their search text, the three packed bodies and the
+// index of each category's products are all built before it returns.
 func New(seed uint64) *Catalog {
 	r := rand.New(rand.NewPCG(seed, 0x9e3779b97f4a7c15))
 	c := &Catalog{
@@ -137,6 +138,7 @@ func New(seed uint64) *Catalog {
 	for i, size := range Sizes {
 		c.packed[i] = pack(c.products[:size])
 	}
+	c.byCategory = indexCategories(c.products)
 	return c
 }
 

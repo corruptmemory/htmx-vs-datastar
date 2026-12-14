@@ -351,9 +351,10 @@ headed "less the wait" leave it out.
 ### The catalog's benchmarks
 
 `BenchmarkNew` and `BenchmarkSearch` in `internal/domain/catalog`, on the catalog from seed 7:
-building the catalog, all three sizes, and searching 100,000 products for a query that matches
-most of them (`a`), some (`wid`) and none (`zzzz`). The run, which also gave 8b's
-`BenchmarkGzipPacked` figures:
+building the catalog, all three sizes and the index of each category's products that example 9
+pages through, and searching 100,000 products for a query that matches most of them (`a`), some
+(`wid`) and none (`zzzz`). 8b's `BenchmarkGzipPacked` figures come from another run of the same
+command:
 
 ```
 ./build.sh --test -run '^$' -bench 'BenchmarkNew|BenchmarkSearch|BenchmarkGzipPacked' -benchmem \
@@ -361,14 +362,15 @@ most of them (`a`), some (`wid`) and none (`zzzz`). The run, which also gave 8b'
 ```
 
 ```
-BenchmarkNew-20           	      19	  62053380 ns/op	66033066 B/op	  600024 allocs/op
-BenchmarkSearch/a-20      	    1663	    706345 ns/op	   15712 B/op	       7 allocs/op
-BenchmarkSearch/wid-20    	    1076	   1071645 ns/op	   15712 B/op	       7 allocs/op
-BenchmarkSearch/zzzz-20   	    1075	   1070840 ns/op	       0 B/op	       0 allocs/op
+BenchmarkNew-20           	      16	  65315618 ns/op	72519075 B/op	  600359 allocs/op
+BenchmarkSearch/a-20      	    1645	    698801 ns/op	   15712 B/op	       7 allocs/op
+BenchmarkSearch/wid-20    	    1107	   1067861 ns/op	   15712 B/op	       7 allocs/op
+BenchmarkSearch/zzzz-20   	    1106	   1067114 ns/op	       0 B/op	       0 allocs/op
 ```
 
-A search at 100,000 took 0.71 ms for `a` and 1.07 ms for `wid` and for `zzzz`, a small part of
-the 200 ms wait before each search.
+Building the catalog took 65 ms. `BenchmarkIndexCategories` times the category index alone, from
+the built products: 1.17 ms, 2,566,424 B and 323 allocations. A search at 100,000 took 0.70 ms
+for `a` and 1.07 ms for `wid` and for `zzzz`, a small part of the 200 ms wait before each search.
 
 ### Line counts
 
