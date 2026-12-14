@@ -278,12 +278,15 @@ func TestUpdates(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer stop()
-		if notified(ch) {
+		w, stopW := s.Watch(session.ID(s1))
+		defer stopW()
+		if notified(ch) || notified(w) {
 			t.Fatal("a notice before any change")
 		}
 		a := mustAdd(t, s, s1, "a")
 		b := mustAdd(t, s, s1, "b")
 		notified(ch)
+		notified(w)
 
 		changes := []struct {
 			name string
@@ -303,10 +306,16 @@ func TestUpdates(t *testing.T) {
 				t.Fatalf("%s: %v", c.name, err)
 			}
 			if !notified(ch) {
-				t.Errorf("%s: no notice", c.name)
+				t.Errorf("%s: no Updates notice", c.name)
 			}
 			if notified(ch) {
-				t.Errorf("%s: more than one notice", c.name)
+				t.Errorf("%s: more than one Updates notice", c.name)
+			}
+			if !notified(w) {
+				t.Errorf("%s: no Watch notice", c.name)
+			}
+			if notified(w) {
+				t.Errorf("%s: more than one Watch notice", c.name)
 			}
 		}
 
@@ -316,6 +325,7 @@ func TestUpdates(t *testing.T) {
 			t.Fatal(err)
 		}
 		notified(ch)
+		notified(w)
 		for name, err := range map[string]error{
 			"unknown id":         s.SetCompleted(session.ID(s1), 99, true),
 			"already completed":  s.SetCompleted(session.ID(s1), c.ID, true),
@@ -328,14 +338,14 @@ func TestUpdates(t *testing.T) {
 		if _, err := s.Add(session.ID(s1), " "); err == nil {
 			t.Error("empty Add succeeded")
 		}
-		if notified(ch) {
+		if notified(ch) || notified(w) {
 			t.Error("a refused or unchanged call notified")
 		}
 
 		// Another session's change does not notify.
 		mustAdd(t, s, s2, "other")
 		s.Reset(session.ID(s2))
-		if notified(ch) {
+		if notified(ch) || notified(w) {
 			t.Error("another session's change notified")
 		}
 
