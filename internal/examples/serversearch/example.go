@@ -9,8 +9,6 @@ import (
 
 	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/catalog"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/serversearch/ds"
-	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/serversearch/dsraw"
-	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/serversearch/dssdk"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/serversearch/hx"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
 )
@@ -22,14 +20,15 @@ var notes string
 const slug = "serversearch"
 
 // New returns active search on the server, whose columns all search cat,
-// which is read-only and is each column's state. Its Close is nil: the
-// catalog runs nothing. New panics when a column's embedded source files
-// cannot be read, which only a broken build causes.
+// which is read-only and is each column's state. Both Datastar columns are
+// served by the one handler of package ds, since neither needs the SDK. Its
+// Close is nil: the catalog runs nothing. New panics when a column's
+// embedded source files cannot be read, which only a broken build causes.
 func New(cat *catalog.Catalog) lab.Example {
 	base := func(col lab.Column) string { return "/x/" + slug + "/" + string(col) }
 
 	const dir = "internal/examples/" + slug + "/"
-	views := lab.Package{FS: ds.Files, Dir: dir + "ds"}
+	datastar := lab.Package{FS: ds.Files, Dir: dir + "ds"}
 	domain := []string{"internal/domain/catalog"}
 	return lab.Example{
 		Slug:   slug,
@@ -40,15 +39,15 @@ func New(cat *catalog.Catalog) lab.Example {
 		Notes:  notes,
 		Impls: map[lab.Column]lab.Impl{
 			lab.DSSDK: {
-				Handler: dssdk.New(base(lab.DSSDK), cat),
+				Handler: ds.New(base(lab.DSSDK), cat, string(lab.DSSDK)),
 				State:   cat,
-				Sources: lab.MustSources(views, lab.Package{FS: dssdk.Files, Dir: dir + "dssdk"}),
+				Sources: lab.MustSources(datastar),
 				Domain:  domain,
 			},
 			lab.DSRaw: {
-				Handler: dsraw.New(base(lab.DSRaw), cat),
+				Handler: ds.New(base(lab.DSRaw), cat, string(lab.DSRaw)),
 				State:   cat,
-				Sources: lab.MustSources(views, lab.Package{FS: dsraw.Files, Dir: dir + "dsraw"}),
+				Sources: lab.MustSources(datastar),
 				Domain:  domain,
 			},
 			lab.HTMX: {

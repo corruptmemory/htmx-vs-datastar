@@ -1,4 +1,4 @@
-package dsraw
+package ds
 
 import (
 	"context"
@@ -16,10 +16,14 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
 )
 
-const base = "/x/serversearch/ds-raw"
+// base and column are where the tests serve the handler: the ds-sdk column.
+const (
+	base   = "/x/serversearch/ds-sdk"
+	column = "ds-sdk"
+)
 
 func TestPage(t *testing.T) {
-	rec := serve(New(base, searchtest.Catalog()), "/")
+	rec := serve(New(base, searchtest.Catalog(), column), "/")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET / = %d, want 200", rec.Code)
 	}
@@ -58,7 +62,7 @@ func TestSearch(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			want := cat.Search(tt.q, tt.size)
-			status, rows := search(t, form(tt.q, strconv.Itoa(tt.size)))
+			status, rows := ask(t, form(tt.q, strconv.Itoa(tt.size)))
 			if w := html.EscapeString(searchtest.Status(want)); status != w {
 				t.Errorf("status %q, want %q", status, w)
 			}
@@ -80,7 +84,7 @@ func TestSearch(t *testing.T) {
 }
 
 func TestSearchEscapes(t *testing.T) {
-	status, rows := search(t, form(`<b>&amp;"'`, "1000"))
+	status, rows := ask(t, form(`<b>&amp;"'`, "1000"))
 	if want := "No products match “&lt;b&gt;&amp;amp;&#34;&#39;”."; status != want {
 		t.Errorf("status %q, want %q", status, want)
 	}
@@ -92,7 +96,7 @@ func TestSearchEscapes(t *testing.T) {
 	if brand == "" {
 		t.Fatal("no brand holds an ampersand")
 	}
-	_, rows = search(t, form(strings.ToLower(spelled), strconv.Itoa(catalog.DefaultSize)))
+	_, rows = ask(t, form(strings.ToLower(spelled), strconv.Itoa(catalog.DefaultSize)))
 	got := searchtest.ParseRows(rows)
 	if len(got) == 0 {
 		t.Fatalf("searching %q found no rows", spelled)
@@ -129,7 +133,7 @@ func TestSearchHandMade(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			status, rows := search(t, tt.query)
+			status, rows := ask(t, tt.query)
 			if status != html.EscapeString(tt.status) || rows != "" {
 				t.Errorf("status %.120q and rows %.80q, want %.120q and none", status, rows, tt.status)
 			}
@@ -138,27 +142,31 @@ func TestSearchHandMade(t *testing.T) {
 }
 
 // TestWriteFailureLogged breaks the answer's write, for the page and a
-// search: one log line names the example, column and path, and none when
-// the client has gone.
+// search, in each Datastar column: one log line names the example, the
+// column the handler was given and the path, and none when the client has
+// gone.
 func TestWriteFailureLogged(t *testing.T) {
 	cat := searchtest.Catalog()
 	buf := ssetest.CaptureLog(t)
-	for _, path := range []string{"/", "/search?" + form("wid", "1000")} {
-		buf.Reset()
-		New(base, cat).ServeHTTP(ssetest.FailWrite{ResponseWriter: httptest.NewRecorder()}, httptest.NewRequestWithContext(t.Context(), "GET", path, nil))
-		name := path
-		if i := strings.IndexByte(name, '?'); i >= 0 {
-			name = name[:i]
-		}
-		if n := strings.Count(buf.String(), "\n"); n != 1 || !strings.Contains(buf.String(), "serversearch ds-raw "+name) {
-			t.Errorf("%s, live context: log %q, want one line naming serversearch ds-raw %s", path, buf.String(), name)
-		}
-		buf.Reset()
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		New(base, cat).ServeHTTP(ssetest.FailWrite{ResponseWriter: httptest.NewRecorder()}, httptest.NewRequestWithContext(ctx, "GET", path, nil))
-		if buf.Len() != 0 {
-			t.Errorf("%s, canceled context: log %q, want none", path, buf.String())
+	for _, col := range []string{"ds-sdk", "ds-raw"} {
+		h := New("/x/serversearch/"+col, cat, col)
+		for _, path := range []string{"/", "/search?" + form("wid", "1000")} {
+			buf.Reset()
+			h.ServeHTTP(ssetest.FailWrite{ResponseWriter: httptest.NewRecorder()}, httptest.NewRequestWithContext(t.Context(), "GET", path, nil))
+			name := path
+			if i := strings.IndexByte(name, '?'); i >= 0 {
+				name = name[:i]
+			}
+			if n := strings.Count(buf.String(), "\n"); n != 1 || !strings.Contains(buf.String(), "serversearch "+col+" "+name+":") {
+				t.Errorf("%s %s, live context: log %q, want one line naming serversearch %s %s", col, path, buf.String(), col, name)
+			}
+			buf.Reset()
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			h.ServeHTTP(ssetest.FailWrite{ResponseWriter: httptest.NewRecorder()}, httptest.NewRequestWithContext(ctx, "GET", path, nil))
+			if buf.Len() != 0 {
+				t.Errorf("%s %s, canceled context: log %q, want none", col, path, buf.String())
+			}
 		}
 	}
 }
@@ -173,11 +181,11 @@ func form(q, size string) string {
 // status line, each patched by its id.
 var answerRE = regexp.MustCompile(`(?s)^<tbody id="rows">(.*)</tbody><p id="status" role="status">(.*)</p>$`)
 
-// search serves GET /search with the query string query, as the page's form
+// ask serves GET /search with the query string query, as the page's form
 // sends it, and returns the status line's HTML and the rows' HTML.
-func search(t *testing.T, query string) (status, rows string) {
+func ask(t *testing.T, query string) (status, rows string) {
 	t.Helper()
-	return parse(t, serve(New(base, searchtest.Catalog()), "/search?"+query))
+	return parse(t, serve(New(base, searchtest.Catalog(), column), "/search?"+query))
 }
 
 // parse returns the status line's HTML and the rows' HTML of rec, failing t

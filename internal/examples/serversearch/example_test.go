@@ -2,6 +2,7 @@ package serversearch
 
 import (
 	"html"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -24,9 +25,9 @@ func TestExample(t *testing.T) {
 		sharedDirs []string // the directories of its shared sources
 		search     string   // what the page's search field asks for
 	}{
-		{lab.DSSDK, []string{dir + "ds/views.templ", dir + "dssdk/handlers.go"}, nil,
+		{lab.DSSDK, []string{dir + "ds/handlers.go", dir + "ds/views.templ"}, nil,
 			`@get('/x/serversearch/ds-sdk/search', {contentType: 'form'})`},
-		{lab.DSRaw, []string{dir + "ds/views.templ", dir + "dsraw/handlers.go"}, nil,
+		{lab.DSRaw, []string{dir + "ds/handlers.go", dir + "ds/views.templ"}, nil,
 			`@get('/x/serversearch/ds-raw/search', {contentType: 'form'})`},
 		{lab.HTMX, []string{dir + "hx/handlers.go", dir + "hx/views.templ"}, nil,
 			`hx-get="/x/serversearch/htmx/search"`},
@@ -84,6 +85,21 @@ func TestExample(t *testing.T) {
 		}
 		if !slices.Equal(sharedDirs, tt.sharedDirs) {
 			t.Errorf("%s: shared sources from %q, want %q", tt.col, sharedDirs, tt.sharedDirs)
+		}
+	}
+
+	// Both Datastar columns are served by the one handler: the same request
+	// gets the same answer from each, and each page differs from the other
+	// only in the column's name.
+	sdk, raw := ex.Impls[lab.DSSDK].Handler, ex.Impls[lab.DSRaw].Handler
+	for _, path := range []string{"/", "/search?q=wid&size=1000", "/search?q=%3Cb%3E&size=10000", "/search?q=&size=5", "/search"} {
+		s, r := httptest.NewRecorder(), httptest.NewRecorder()
+		sdk.ServeHTTP(s, httptest.NewRequest("GET", path, nil))
+		raw.ServeHTTP(r, httptest.NewRequest("GET", path, nil))
+		if s.Code != http.StatusOK || r.Code != s.Code || r.Header().Get("Content-Type") != s.Header().Get("Content-Type") ||
+			strings.ReplaceAll(r.Body.String(), "ds-raw", "ds-sdk") != s.Body.String() {
+			t.Errorf("GET %s: ds-sdk %d %q %.120q, ds-raw %d %q %.120q, want the same answer", path,
+				s.Code, s.Header().Get("Content-Type"), s.Body.String(), r.Code, r.Header().Get("Content-Type"), r.Body.String())
 		}
 	}
 

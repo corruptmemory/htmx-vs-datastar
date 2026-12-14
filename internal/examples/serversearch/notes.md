@@ -10,7 +10,9 @@ All three pages share the same shape: a form holding the field (`name="q"`) and 
 (`name="size"`, 100,000 chosen), a "Searching…" line inside it, the status line
 `<p id="status" role="status">` and a table whose body is `<tbody id="rows">`. Each request sends
 the form's two fields as the query string, `q=wid&size=100000`. Each answer is 200 `text/html`. The
-results' styles are in `components.css`, for 8b to share.
+results' styles are in `components.css`, for 8b to share. Both Datastar columns are served by one
+handler, `ds.New` beside the Datastar views, since neither needs the SDK (One Datastar handler,
+below); the source panel shows the same two files in each.
 
 ## Configuration
 
@@ -18,7 +20,8 @@ results' styles are in `components.css`, for 8b to share.
 offer, a size that is not a number and a missing size all search at 100,000; a query is cut to 100
 characters (the catalog's `NormalizeQuery`), so a 10,000-character query echoes 100 in the
 no-match line. Signals sent in place of the fields (`datastar={"q":"wid","size":1000}`) are ignored
-and get the prompt at 100,000. Nothing answers 400 or 500 (`TestSearchHandMade` in each column).
+and get the prompt at 100,000. Nothing answers 400 or 500 (`TestSearchHandMade` in `ds` and
+`hx`).
 The status line keeps its element through every answer in every column, so a screen reader
 announces each new line: a property set on it in the browser was still there after a count, a new
 size, a cleared field, a no-match line and Enter, with `role="status"` still on it (Findings).
@@ -263,17 +266,25 @@ the 200 ms wait before each search.
 From the source panel. Every column also uses `internal/domain/catalog`, which the panel names
 without counting.
 
-- **ds-sdk:** 105 lines (`ds/views.templ` 78, `dssdk/handlers.go` 27), nothing shared.
-- **ds-raw:** 105 lines (`ds/views.templ` 78, `dsraw/handlers.go` 27), nothing shared.
+- **ds-sdk and ds-raw:** the same 104 lines (`ds/handlers.go` 26, `ds/views.templ` 78), nothing
+  shared.
 - **htmx:** 107 lines (`hx/handlers.go` 26, `hx/views.templ` 81).
 
-### The SDK against the standard library
+### One Datastar handler
 
-- The two Datastar handlers are the same code. The requests carry a form's fields and the answers
-  are HTML, and datastar-go v1.2.2 reads signals and writes event streams only, so the SDK column
-  imports nothing from it.
-- `TestSDKAndRawAnswerAlike` sends both columns matches, most of the catalog, a no-match with
-  markup, the empty query, a size not offered, no fields and signals in place of fields: every
-  answer has the same status, Content-Type and body, with no `datastar-*` header, and the pages
-  differ only in the column's name. A failed write of an answer is logged, unless the client has
-  gone (`TestWriteFailureLogged` in each column).
+Both Datastar columns are served by `ds.New`, in the example's `ds` package beside the views; each
+column passes its own name, which the handler's log lines carry.
+
+- The handler reads the form's two fields from the query string and answers HTML. Neither needs
+  datastar-go v1.2.2, which reads signals and writes event streams: there is nothing for an SDK
+  column to call, and a copy of the handler in each column would differ only in that name.
+- The forms that would give the SDK work were measured heavier (The forms tried). Signals in, the
+  way of Datastar's own example, cost 66, 105 and 105 B more gzip off and 210, 249 and 249 B more
+  gzip on, at 100,000, 1,000 and 10,000. An event stream out cost 48 B more an answer, 183 B more
+  with gzip over the 6 answers at 100,000.
+- So "the SDK against the standard library" has nothing to compare in this example.
+- `TestExample` sends both columns the page, matches, a no-match with markup, a size not offered
+  and a search with no fields: every answer has the same status, Content-Type and body, the pages
+  differing only in the column's name, and both columns list the same own files. A failed write of
+  an answer is logged with the column's name, unless the client has gone (`TestWriteFailureLogged`
+  in `ds`, run for both names, and in `hx`).
