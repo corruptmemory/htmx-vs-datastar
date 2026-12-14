@@ -18,6 +18,25 @@
 //   - in an htmx pane (data-library="htmx"), requesting: the elements that
 //     carry htmx's request class (htmx-request unless htmx.config.requestClass
 //     says otherwise) while their request is in flight, each described.
+//
+// When the pane's iframe carries data-timing, pane.js also times each
+// keystroke in a text field (a text or search input, or a textarea) to its
+// results drawn, and posts {lab: "timing", column, ms} for each sample, or
+// the same with ms: null for a keystroke that gave none. The clock starts at
+// the timeStamp of the keystroke's input event, one the browser sent, not a
+// script. It stops when a task, posted from the first frame callback once
+// the mode's moment has come, runs, so a sample includes that frame's paint.
+// The moment, by data-timing:
+//
+//   - "answered": at least one request has started since the keystroke, and
+//     every request started since then has ended. Requests already in flight
+//     at the keystroke do not count. A Datastar pane learns a request's start
+//     and end from the datastar-fetch events "started" and "finished", an
+//     htmx pane from htmx:before:request and htmx:finally:request;
+//   - "frame": the keystroke's handlers have run.
+//
+// A keystroke gives no sample when another keystroke comes before its clock
+// stops, or when its clock has not stopped 5 s after it.
 "use strict";
 
 (() => {
@@ -150,4 +169,176 @@
   }
   window.addEventListener("popstate", schedule);
   schedule(); // the state on load
+
+  // --- Keystroke timing (see above).
+
+  const keystrokeTimeout = 5000; // ms before a keystroke's clock gives up
+
+  // isTextField reports whether el is a field whose keystrokes are timed.
+  function isTextField(el) {
+    return (
+      el instanceof HTMLTextAreaElement ||
+      (el instanceof HTMLInputElement && (el.type === "text" || el.type === "search"))
+    );
+  }
+
+  // afterPaint runs fn in a task posted from the next frame callback, once
+  // that frame has been painted.
+  const painted = [];
+  let paintChannel = null;
+  function afterPaint(fn) {
+    if (paintChannel === null) {
+      paintChannel = new MessageChannel();
+      paintChannel.port1.onmessage = () => painted.shift()();
+    }
+    requestAnimationFrame(() => {
+      painted.push(fn);
+      paintChannel.port2.postMessage(null);
+    });
+  }
+
+  // datastarRequests follows a Datastar pane's requests through the
+  // datastar-fetch events on document: "started" before a fetch action's
+  // request, "finished" in a finally once its answer is processed or it is
+  // aborted. They are not always paired (an action with no URL sends
+  // "finished" alone; a contentType 'form' action whose form is invalid
+  // sends "started" alone), and they name the element whose action it is
+  // (detail.el), not the request. So requests are counted per element, never
+  // below zero, and an element's "finished" ends first those of its requests
+  // that were in flight at the keystroke. An aborted request's "finished"
+  // comes after the "started" of the request that aborted it. changed is
+  // called after each "finished".
+  function datastarRequests(changed) {
+    // decrement takes one from counts' count of el, if it has one.
+    const decrement = (counts, el) => {
+      const n = counts.get(el) ?? 0;
+      if (n > 1) {
+        counts.set(el, n - 1);
+      } else {
+        counts.delete(el);
+      }
+    };
+    const inflight = new Map(); // element → its requests in flight
+    let before = new Map(); // element → how many of them were in flight at the keystroke
+    let started = false; // whether a request has started since the keystroke
+    document.addEventListener("datastar-fetch", (e) => {
+      const { type, el } = e.detail;
+      const n = inflight.get(el) ?? 0;
+      if (type === "started") {
+        inflight.set(el, n + 1);
+        started = true;
+      } else if (type === "finished" && n > 0) {
+        decrement(inflight, el);
+        decrement(before, el);
+        changed();
+      }
+    });
+    return {
+      keystroke() {
+        before = new Map(inflight);
+        started = false;
+      },
+      done() {
+        if (!started) {
+          return false;
+        }
+        for (const [el, n] of inflight) {
+          if (n > (before.get(el) ?? 0)) {
+            return false;
+          }
+        }
+        return true;
+      },
+    };
+  }
+
+  // htmxRequests follows an htmx pane's requests through the events htmx
+  // dispatches on the requesting element, which bubble to document:
+  // htmx:before:request just before the fetch, and htmx:finally:request in a
+  // finally after the swap, for an aborted request too. Both carry the
+  // request's context (detail.ctx), which pairs them; a finally whose
+  // request never sent before:request ends nothing. htmx.config.metaCharacter,
+  // when set, replaces the colons in the names. changed is called after each
+  // request started since the keystroke ends.
+  function htmxRequests(changed) {
+    const meta = window.htmx?.config?.metaCharacter;
+    const name = (n) => (meta ? n.replace(/:/g, meta) : n);
+    const fresh = new Set(); // contexts of the requests started since the keystroke, not yet ended
+    let started = false;
+    document.addEventListener(name("htmx:before:request"), (e) => {
+      fresh.add(e.detail.ctx);
+      started = true;
+    });
+    document.addEventListener(name("htmx:finally:request"), (e) => {
+      if (fresh.delete(e.detail.ctx)) {
+        changed();
+      }
+    });
+    return {
+      keystroke() {
+        fresh.clear();
+        started = false;
+      },
+      done: () => started && fresh.size === 0,
+    };
+  }
+
+  // moments holds, for each timing mode, a function that returns what tells
+  // a clock its moment has come: keystroke() is called at each keystroke,
+  // once its clock has started, and done() says whether the moment has come.
+  // A moment that may have come calls check.
+  const moments = {
+    answered: () => (library === "datastar" ? datastarRequests : htmxRequests)(check),
+    frame: () => ({ keystroke: check, done: () => true }),
+  };
+
+  let clock = null; // the keystroke being timed: {start, timer, painting}
+  let moment = null;
+
+  // stop stops the clock and posts its sample, ms, or null for none.
+  function stop(ms) {
+    clearTimeout(clock.timer);
+    clock = null;
+    window.parent.postMessage({ lab: "timing", column, ms }, location.origin);
+  }
+
+  // check stops the clock after the next paint, if its moment has come and
+  // still holds then: a request may start in between, and its end calls
+  // check again.
+  function check() {
+    const c = clock;
+    if (c === null || c.painting || !moment.done()) {
+      return;
+    }
+    c.painting = true;
+    afterPaint(() => {
+      c.painting = false;
+      if (clock === c && moment.done()) {
+        stop(performance.now() - c.start);
+      }
+    });
+  }
+
+  const mode = window.frameElement?.dataset.timing;
+  if (mode && !moments[mode]) {
+    console.error(`pane.js: unknown timing mode "${mode}"; keystrokes are not timed`);
+  } else if (mode) {
+    moment = moments[mode]();
+    // In the capture phase, so the clock starts before any handler of the
+    // page sees the keystroke and starts a request.
+    window.addEventListener(
+      "input",
+      (e) => {
+        if (!e.isTrusted || !isTextField(e.target)) {
+          return;
+        }
+        if (clock !== null) {
+          stop(null);
+        }
+        clock = { start: e.timeStamp, timer: setTimeout(() => stop(null), keystrokeTimeout), painting: false };
+        moment.keystroke();
+      },
+      true,
+    );
+  }
 })();

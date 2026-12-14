@@ -5,6 +5,12 @@
 // It shows the client state each pane posts (see pane.js), posts the
 // latency and gzip prefs, resets the example and reloads its panes, kills
 // its open streams, and switches the source panels' tabs.
+// In an example that times keystrokes, it keeps the timings each pane posts
+// (see pane.js) since the last Reset, and shows them in the column's timing
+// line, #timing-<column>: "keystroke → drawn: last 236 ms · median 241 ms of
+// 14 · 0 without a sample", the last sample, the median of the samples, their
+// number and the number of keystrokes that gave none. Reset empties them and
+// puts back the line's first text.
 "use strict";
 
 (() => {
@@ -262,16 +268,85 @@
     return lines.join("\n");
   }
 
+  // showClientState shows a pane's client state in its column's panel.
+  function showClientState(msg) {
+    document.getElementById("client-" + msg.column).textContent = describeClient(msg.state);
+  }
+
+  // --- Keystroke timings, posted by each pane's pane.js when its iframe
+  // carries data-timing.
+
+  const timings = {}; // per column: {samples, misses}
+  const timingText = {}; // per column: its timing line's first text
+
+  // median returns the median of the numbers xs, which is not empty.
+  function median(xs) {
+    const s = xs.toSorted((a, b) => a - b);
+    const mid = s.length >> 1;
+    return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+
+  function showTiming(col) {
+    const { samples, misses } = timings[col];
+    const line = document.getElementById("timing-" + col);
+    const without = `${misses} without a sample`;
+    if (samples.length > 0) {
+      const ms = (x) => Math.round(x) + " ms";
+      line.textContent =
+        `keystroke → drawn: last ${ms(samples.at(-1))} · median ${ms(median(samples))} of ${samples.length} · ${without}`;
+    } else if (misses > 0) {
+      line.textContent = `keystroke → drawn: no sample · ${without}`;
+    } else {
+      line.textContent = timingText[col];
+    }
+  }
+
+  // addTiming keeps a pane's timing: a sample of ms milliseconds, or a
+  // keystroke that gave none when ms is null.
+  function addTiming(msg) {
+    const t = timings[msg.column];
+    if (!t) {
+      return; // the example times nothing
+    }
+    if (msg.ms === null) {
+      t.misses++;
+    } else if (Number.isFinite(msg.ms)) {
+      t.samples.push(msg.ms);
+    } else {
+      return;
+    }
+    showTiming(msg.column);
+  }
+
+  // clearTimings empties every column's timings.
+  function clearTimings() {
+    for (const col in timings) {
+      timings[col] = { samples: [], misses: 0 };
+      showTiming(col);
+    }
+  }
+
+  for (const col of columns) {
+    const line = document.getElementById("timing-" + col);
+    if (line) {
+      timingText[col] = line.textContent;
+      timings[col] = { samples: [], misses: 0 };
+    }
+  }
+
+  // messages holds, by its lab field, what to do with a pane's message.
+  const messages = { "client-state": showClientState, timing: addTiming };
+
   window.addEventListener("message", (e) => {
     const msg = e.data;
-    if (e.origin !== location.origin || !msg || msg.lab !== "client-state" || !columns.includes(msg.column)) {
+    if (e.origin !== location.origin || !msg || !Object.hasOwn(messages, msg.lab) || !columns.includes(msg.column)) {
       return;
     }
     const frame = document.querySelector(`#pane-${msg.column} iframe`);
     if (e.source !== frame.contentWindow) {
       return;
     }
-    document.getElementById("client-" + msg.column).textContent = describeClient(msg.state);
+    messages[msg.lab](msg);
   });
 
   // --- Controls.
@@ -311,6 +386,7 @@
   async function reset() {
     await post("/lab/reset/" + encodeURIComponent(slug));
     clearWire();
+    clearTimings();
     for (const col of columns) {
       document.getElementById("client-" + col).textContent = "";
     }

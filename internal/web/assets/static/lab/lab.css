@@ -200,6 +200,13 @@ body.compare {
   border: 0;
 }
 
+.timing {
+  margin: 0;
+  font-family: var(--lab-mono);
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+
 /* --- Panels --- */
 
 .panel {

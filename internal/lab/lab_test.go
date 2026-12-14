@@ -2,6 +2,7 @@ package lab
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -208,6 +209,33 @@ func TestNewRejects(t *testing.T) {
 			}
 			if l != nil {
 				t.Errorf("New returned a lab with its error")
+			}
+		})
+	}
+}
+
+func TestValidateTiming(t *testing.T) {
+	tests := []struct {
+		timing  Timing
+		wantErr string // empty for none
+	}{
+		{NoTiming, ""},
+		{UntilAnswered, ""},
+		{UntilNextFrame, ""},
+		{"soon", `example "demo" has an unknown timing "soon"`},
+	}
+	for _, tt := range tests {
+		t.Run(cmp.Or(string(tt.timing), "none"), func(t *testing.T) {
+			ex, _ := testExample("demo", nil, nil)
+			ex.Timing = tt.timing
+			err := ex.validate()
+			switch {
+			case tt.wantErr == "" && err != nil:
+				t.Errorf("validate() = %v, want nil", err)
+			case tt.wantErr != "" && err == nil:
+				t.Errorf("validate() = nil, want an error containing %q", tt.wantErr)
+			case tt.wantErr != "" && !strings.Contains(err.Error(), tt.wantErr):
+				t.Errorf("validate() = %q, want it to contain %q", err, tt.wantErr)
 			}
 		})
 	}

@@ -38,6 +38,9 @@ func TestExample(t *testing.T) {
 	if ex.Slug != "serversearch" || ex.Number != "8a" || ex.Title != "Active search, on the server" || ex.Group != lab.Probes {
 		t.Errorf("got slug %q, number %q, title %q, group %q", ex.Slug, ex.Number, ex.Title, ex.Group)
 	}
+	if ex.Timing != lab.UntilAnswered {
+		t.Errorf("timing %q, want %q: a keystroke is timed until its search is answered", ex.Timing, lab.UntilAnswered)
+	}
 	if want := "Search up to 100,000 made-up products as you type; the server finds the matches and answers with HTML."; ex.Lede != want {
 		t.Errorf("lede %q, want %q", ex.Lede, want)
 	}

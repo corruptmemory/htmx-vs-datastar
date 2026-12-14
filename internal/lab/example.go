@@ -43,6 +43,39 @@ type Impl struct {
 	Domain []string
 }
 
+// Timing says whether, and until when, each pane of an example times a
+// keystroke. A pane's clock starts at the input event of a keystroke in a
+// text field (a text or search input, or a textarea). It stops when a task
+// posted from the first frame callback after the mode's moment runs, so a
+// sample includes that frame's paint. A keystroke gives no sample when
+// another comes before its clock stops, or when its clock has not stopped
+// 5 s after it. The lab's static/lab/pane.js measures, and the comparison
+// page shows each column's last sample, their median and number, and the
+// keystrokes that gave none.
+type Timing string
+
+const (
+	// NoTiming times nothing.
+	NoTiming Timing = ""
+	// UntilAnswered times a keystroke until the requests it led to have
+	// ended: at least one request has started since the keystroke, and
+	// every request started since then has ended, as the pane's library
+	// reports them. A keystroke that leads to no request gives no sample.
+	UntilAnswered Timing = "answered"
+	// UntilNextFrame times a keystroke until its handlers ran: the next
+	// frame after the input event.
+	UntilNextFrame Timing = "frame"
+)
+
+// known reports whether t is one of the [Timing] constants.
+func (t Timing) known() bool {
+	switch t {
+	case NoTiming, UntilAnswered, UntilNextFrame:
+		return true
+	}
+	return false
+}
+
 // Example is one example of the lab, implemented once per column.
 type Example struct {
 	// Slug names the example in its URLs, /x/{slug}: lowercase letters,
@@ -60,17 +93,25 @@ type Example struct {
 	Notes string
 	// Impls holds one implementation for each of [Columns], and no others.
 	Impls map[Column]Impl
+	// Timing, when set, has the comparison page show, under each pane, the
+	// time from the pane's last keystroke in a text field to its results
+	// drawn, measured in the pane.
+	Timing Timing
 	// Close, when not nil, stops whatever the example runs, such as its
 	// columns' state actors. [Lab.Close] calls it once.
 	Close func()
 }
 
 // validate reports the first thing wrong with ex: a slug that is not
-// lowercase letters, digits and hyphens, a column missing from Impls or not
-// one of [Columns], or a column without a handler or state.
+// lowercase letters, digits and hyphens, a timing that is not one of the
+// [Timing] constants, a column missing from Impls or not one of [Columns],
+// or a column without a handler or state.
 func (ex Example) validate() error {
 	if !validSlug(ex.Slug) {
 		return fmt.Errorf("lab: example slug %q is not lowercase letters, digits and hyphens", ex.Slug)
+	}
+	if !ex.Timing.known() {
+		return fmt.Errorf("lab: example %q has an unknown timing %q", ex.Slug, ex.Timing)
 	}
 	for _, col := range Columns {
 		impl, ok := ex.Impls[col]

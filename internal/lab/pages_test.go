@@ -2,6 +2,7 @@ package lab
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"net/http"
 	"regexp"
@@ -266,6 +267,47 @@ func TestCompareRendersPanes(t *testing.T) {
 				t.Errorf("ds-sdk source text missing or not escaped")
 			}
 			assertInOrder(t, paneSection(t, body, HTMX), "views.templ", "handlers.go", "templ Page()", "package hx")
+		})
+	}
+}
+
+// iframeTag matches an iframe's start tag.
+var iframeTag = regexp.MustCompile(`<iframe[^>]*>`)
+
+func TestCompareTiming(t *testing.T) {
+	tests := []struct {
+		timing Timing
+		want   string // the iframes' data-timing; empty for no attribute and no timing line
+	}{
+		{NoTiming, ""},
+		{UntilAnswered, "answered"},
+		{UntilNextFrame, "frame"},
+	}
+	for _, tt := range tests {
+		t.Run(cmp.Or(string(tt.timing), "none"), func(t *testing.T) {
+			ex, _ := testExample("demo", nil, nil)
+			ex.Timing = tt.timing
+			r := newPagesLab(t, Config{}, ex)
+			code, body := get(t, r, "/x/demo", sess1)
+			if code != http.StatusOK {
+				t.Fatalf("GET /x/demo = %d, want 200", code)
+			}
+			if tt.want == "" {
+				for _, s := range []string{"data-timing", `id="timing-`, "keystroke"} {
+					if strings.Contains(body, s) {
+						t.Errorf("page without timing contains %q", s)
+					}
+				}
+				return
+			}
+			for _, col := range Columns {
+				pane := paneSection(t, body, col)
+				frame := iframeTag.FindString(pane)
+				if want := `data-timing="` + tt.want + `"`; !strings.Contains(frame, want) {
+					t.Errorf("%s iframe %q lacks %s", col, frame, want)
+				}
+				assertInOrder(t, pane, "<iframe", `id="timing-`+string(col)+`"`, "keystroke → drawn", `id="wire-`+string(col)+`"`)
+			}
 		})
 	}
 }

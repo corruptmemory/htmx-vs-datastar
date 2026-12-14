@@ -38,6 +38,7 @@ func New(cat *catalog.Catalog) lab.Example {
 		Lede:   "Search up to 100,000 made-up products as you type; the server finds the matches and answers with HTML.",
 		Group:  lab.Probes,
 		Notes:  notes,
+		Timing: lab.UntilAnswered,
 		Impls: map[lab.Column]lab.Impl{
 			lab.DSSDK: {
 				Handler: ds.New(base(lab.DSSDK), cat, string(lab.DSSDK)),

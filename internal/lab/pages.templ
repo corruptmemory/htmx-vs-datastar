@@ -48,6 +48,10 @@ func sourceCounts(sources []Source) string {
 	return fmt.Sprintf("%d lines", own)
 }
 
+// noTimingYet is a timing line's text until the pane's first keystroke is
+// timed; compare.js puts it back on Reset.
+const noTimingYet = "keystroke → drawn: no keystroke timed yet"
+
 // colID returns the id of the element named kind in column col's pane, such
 // as "wire-ds-sdk".
 func colID(kind string, col Column) string { return kind + "-" + string(col) }
@@ -136,7 +140,7 @@ templ Compare(ex Example, prefs Prefs, notes string) {
 			<p class="lede compare-lede">{ ex.Lede }</p>
 			<main class="panes">
 				for _, col := range Columns {
-					@pane(ex.Slug, col, ex.Impls[col])
+					@pane(ex.Slug, col, ex.Impls[col], ex.Timing)
 				}
 			</main>
 			if notes != "" {
@@ -152,8 +156,10 @@ templ Compare(ex Example, prefs Prefs, notes string) {
 // pane is column col of example slug, implemented by impl, on its comparison
 // page: a heading with a toggle that hides the pane, the column's page in an
 // iframe, and its panels. The ids of the panels the page's script fills end
-// in the column's name.
-templ pane(slug string, col Column, impl Impl) {
+// in the column's name. With a timing other than [NoTiming], the iframe
+// carries it in data-timing for the pane's script, and a timing line under
+// it shows the pane's keystroke timings.
+templ pane(slug string, col Column, impl Impl, timing Timing) {
 	<section class="pane" id={ colID("pane", col) } data-column={ string(col) }>
 		<header class="pane-head">
 			<h2>{ col.Label() }</h2>
@@ -163,8 +169,17 @@ templ pane(slug string, col Column, impl Impl) {
 			</label>
 		</header>
 		<div class="frame">
-			<iframe src={ templ.URL(panePath(slug, col) + "/") } title={ col.Label() }></iframe>
+			<iframe
+				src={ templ.URL(panePath(slug, col) + "/") }
+				title={ col.Label() }
+				if timing != NoTiming {
+					data-timing={ string(timing) }
+				}
+			></iframe>
 		</div>
+		if timing != NoTiming {
+			<p id={ colID("timing", col) } class="timing">{ noTimingYet }</p>
+		}
 		<section class="panel">
 			<h3>wire <span id={ colID("totals", col) } class="totals"></span></h3>
 			<ol id={ colID("wire", col) } class="wire"></ol>
