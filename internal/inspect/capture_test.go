@@ -366,6 +366,21 @@ func TestHeldStatusKeepsTrailers(t *testing.T) {
 	}
 }
 
+// TestHeldStatusKeepsDeclaredTrailers covers a header named in the Trailer
+// header and set after a held WriteHeader: net/http sends it as a trailer.
+func TestHeldStatusKeepsDeclaredTrailers(t *testing.T) {
+	v, enc := sameAsBare(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Trailer", "X-Check")
+		w.WriteHeader(http.StatusOK)
+		w.Header().Set("X-Check", "ok")
+		io.WriteString(w, "hi")
+	})
+	if got := v.trailer.Get("X-Check"); got != "ok" || v.header.Get("X-Check") != "" || v.body != "hi" || enc != "gzip" {
+		t.Errorf("trailer X-Check %q, header X-Check %q, body %q, encoding %q; want ok, none, hi, gzip",
+			got, v.header.Get("X-Check"), v.body, enc)
+	}
+}
+
 // TestHeldStatusInformational covers a 1xx status while a status is held:
 // net/http logs it as superfluous, since the status is decided.
 func TestHeldStatusInformational(t *testing.T) {
@@ -581,6 +596,33 @@ func TestCaptureStreamEvents(t *testing.T) {
 	}
 	if got, err := sse.ParseAll(rec.Body.Bytes()); err != nil || !reflect.DeepEqual(got, testEvents) {
 		t.Errorf("client events = %+v, %v; want %+v", got, err, testEvents)
+	}
+}
+
+// TestCaptureTruncatesEvents covers an event whose data is longer than the
+// body limit: the client gets all of it, and the entry the limit's worth.
+func TestCaptureTruncatesEvents(t *testing.T) {
+	const limit = 1024
+	sent := sse.Event{Name: "datastar-patch-elements", Data: strings.Repeat("0123456789abcdef", 3*limit/16)}
+	rec, entries := capture(t, Options{BodyLimit: limit}, func(w http.ResponseWriter, r *http.Request) {
+		sw, err := sse.NewWriter(w, r)
+		if err != nil {
+			t.Fatalf("NewWriter: %v", err)
+		}
+		if err := sw.Send(sent); err != nil {
+			t.Fatalf("Send: %v", err)
+		}
+	}, newRequest(http.MethodGet, "/stream", nil))
+	if got, want := rec.Body.String(), string(sent.Bytes()); got != want {
+		t.Errorf("client got %d bytes, want the %d sent unchanged", len(got), len(want))
+	}
+	if want := []Kind{KindExchange, KindEvent, KindEnd}; !reflect.DeepEqual(kinds(entries), want) {
+		t.Fatalf("kinds = %v, want %v", kinds(entries), want)
+	}
+	got := entries[1].Event
+	if got.Name != sent.Name || got.Data != sent.Data[:limit] || got.Size != len(sent.Data) {
+		t.Errorf("recorded event %q with %d bytes of data, Size %d; want %q with the first %d, Size %d",
+			got.Name, len(got.Data), got.Size, sent.Name, limit, len(sent.Data))
 	}
 }
 

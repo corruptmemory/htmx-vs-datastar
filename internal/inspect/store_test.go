@@ -2,6 +2,7 @@ package inspect
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"testing"
 	"testing/synctest"
@@ -239,33 +240,52 @@ func TestStoreClose(t *testing.T) {
 	})
 }
 
+// TestEntryJSON covers an event entry's JSON: every field of the entry, and
+// the event's size only when its data was cut.
 func TestEntryJSON(t *testing.T) {
-	e := entryFor("s1", "demo", "htmx")
-	e.Kind = KindEvent
-	e.Event = &sse.Event{Name: "tick", Data: "1"}
-	b, err := json.Marshal(e)
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name      string
+		ev        sse.Event
+		eventKeys []string
+		size      any // the event's size, nil when absent
+	}{
+		{"uncut event", sse.Event{Name: "tick", Data: "1"}, []string{"data", "name"}, nil},
+		{"cut event", sse.Event{Name: "tick", Data: "12", Size: 100_000}, []string{"data", "name", "size"}, 100_000.0},
 	}
-	var got map[string]any
-	if err := json.Unmarshal(b, &got); err != nil {
-		t.Fatal(err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := entryFor("s1", "demo", "htmx")
+			e.Kind = KindEvent
+			e.Event = &tt.ev
+			b, err := json.Marshal(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(b, &got); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"at", "elapsedMs", "event", "headers", "kind", "method", "pane", "path", "proto",
+				"query", "rawBytes", "req", "reqBody", "respBody", "respType", "seq", "status", "wireBytes"}
+			if keys := sortedKeys(got); !slices.Equal(keys, want) {
+				t.Errorf("keys = %v, want %v", keys, want)
+			}
+			pane := got["pane"].(map[string]any)
+			if pane["example"] != "demo" || pane["column"] != "htmx" {
+				t.Errorf("pane = %v", pane)
+			}
+			if body := got["respBody"].(map[string]any); len(body) != 3 || body["truncated"] != false {
+				t.Errorf("respBody = %v, want text, size and truncated", body)
+			}
+			ev := got["event"].(map[string]any)
+			if keys := sortedKeys(ev); !slices.Equal(keys, tt.eventKeys) || ev["size"] != tt.size {
+				t.Errorf("event = %v, want keys %v and size %v", ev, tt.eventKeys, tt.size)
+			}
+		})
 	}
-	var keys []string
-	for k := range got {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	want := []string{"at", "elapsedMs", "event", "headers", "kind", "method", "pane", "path", "proto",
-		"query", "rawBytes", "req", "reqBody", "respBody", "respType", "seq", "status", "wireBytes"}
-	if !slices.Equal(keys, want) {
-		t.Errorf("keys = %v, want %v", keys, want)
-	}
-	pane := got["pane"].(map[string]any)
-	if pane["example"] != "demo" || pane["column"] != "htmx" {
-		t.Errorf("pane = %v", pane)
-	}
-	if body := got["respBody"].(map[string]any); len(body) != 3 || body["truncated"] != false {
-		t.Errorf("respBody = %v, want text, size and truncated", body)
-	}
+}
+
+// sortedKeys returns the keys of m, sorted.
+func sortedKeys(m map[string]any) []string {
+	return slices.Sorted(maps.Keys(m))
 }

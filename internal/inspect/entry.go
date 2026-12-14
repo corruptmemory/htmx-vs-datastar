@@ -89,7 +89,8 @@ type Entry struct {
 	// RespBody is the response body of a response that is not an event
 	// stream.
 	RespBody Body `json:"respBody"`
-	// Event is the server-sent event of a [KindEvent] entry.
+	// Event is the server-sent event of a [KindEvent] entry. Data longer than
+	// the capture's body limit is cut, and Size then gives its full length.
 	Event *sse.Event `json:"event,omitempty"`
 	// ElapsedMs is the time from the request's arrival to At, in
 	// milliseconds.

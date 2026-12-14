@@ -21,8 +21,9 @@ var nextReq atomic.Uint64
 type Options struct {
 	// Pane is the example and column whose traffic is recorded.
 	Pane Pane
-	// BodyLimit is the most bytes of a request or response body recorded.
-	// A longer body is recorded truncated, with its full size.
+	// BodyLimit is the most bytes of a request or response body, or of an
+	// event's data, recorded. A longer body is recorded truncated, with its
+	// full size; longer data is cut, with its full size in the event's Size.
 	BodyLimit int
 	// Gzip reports whether the response to a request may be compressed;
 	// nil means never. A response is compressed only when Gzip allows it,
@@ -65,6 +66,7 @@ func Capture(st *Store, o Options) func(http.Handler) http.Handler {
 				rc:       http.NewResponseController(w),
 				respBody: bodyBuffer{limit: o.BodyLimit},
 				reqBody:  &requestBody{buf: bodyBuffer{limit: o.BodyLimit}},
+				splitter: sse.Splitter{Limit: o.BodyLimit},
 				base: Entry{
 					Session: session.From(r.Context()),
 					Pane:    o.Pane,
@@ -219,10 +221,11 @@ func (cw *captureWriter) Header() http.Header { return cw.wire.w.Header() }
 // its bytes as the server would; a flush, or the handler's return, sends a
 // held status untyped. Any other status is sent at once. As on the server's
 // own writer, the header is fixed here: a held status is sent with the header
-// as it stood at this call, so a header set later is not sent, except one set
-// with [http.TrailerPrefix], which goes out as a trailer. When the
-// status is sent, the response becomes an event stream or not, and
-// compressed or not, and a stream's exchange entry is recorded.
+// as it stood at this call, so a header set later is not sent, except as a
+// trailer: one set with [http.TrailerPrefix], or named in the Trailer header
+// as it stood at this call. When the status is sent, the response becomes an
+// event stream or not, and compressed or not, and a stream's exchange entry
+// is recorded.
 //
 // A status given after the first is superfluous and goes to the server's
 // writer, which logs it. One given while the first is held goes there just
@@ -250,27 +253,37 @@ func (cw *captureWriter) WriteHeader(code int) {
 }
 
 // release sends the held status with the header as it stood when the status
-// was given, plus any header set with [http.TrailerPrefix] since, which the
-// server sends as a trailer, and typ as its Content-Type unless typ is "",
-// compressing it as [captureWriter.sendHeader] does when compress is set. It
-// then passes each status given while this one was held to the server's
+// was given, and typ as its Content-Type unless typ is "", compressing it as
+// [captureWriter.sendHeader] does when compress is set. Headers set since for
+// the server to send as trailers, with [http.TrailerPrefix] or under a name
+// the held header's Trailer declares, are put back once the status is sent.
+// It then passes each status given while this one was held to the server's
 // writer, which logs it as superfluous.
 func (cw *captureWriter) release(typ string, compress bool) {
 	h := cw.Header()
+	declared := map[string]bool{}
+	for _, v := range cw.heldHeader.Values("Trailer") {
+		for name := range strings.SplitSeq(v, ",") {
+			declared[http.CanonicalHeaderKey(strings.TrimSpace(name))] = true
+		}
+	}
 	trailers := http.Header{}
 	for name, values := range h {
-		if strings.HasPrefix(name, http.TrailerPrefix) {
+		if strings.HasPrefix(name, http.TrailerPrefix) || declared[name] {
 			trailers[name] = values
 		}
 	}
 	clear(h)
 	maps.Copy(h, cw.heldHeader)
-	maps.Copy(h, trailers)
 	if typ != "" {
 		h.Set("Content-Type", typ)
 	}
 	cw.held, cw.heldHeader = false, nil
 	cw.sendHeader(compress)
+	for name := range declared {
+		delete(h, name)
+	}
+	maps.Copy(h, trailers)
 	for _, code := range cw.superfluous {
 		cw.wire.w.WriteHeader(code)
 	}

@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func TestEventBytes(t *testing.T) {
@@ -51,6 +53,74 @@ func TestSplitterAtEveryBoundary(t *testing.T) {
 	}
 }
 
+// heldBytes returns the bytes s holds of its current line and of its current
+// event's data.
+func (s *Splitter) heldBytes() int { return len(s.line.b) + len(s.data.b) }
+
+func TestSplitterLimit(t *testing.T) {
+	const limit = 1024
+	big := strings.Repeat("x", 100_000)
+	threeLines := strings.Repeat("y", 500) + "\n" + strings.Repeat("y", 500) + "\n" + strings.Repeat("y", 500)
+	mega := strings.Repeat("z", 1<<20)
+	// "€" is three bytes; these put it across byte 1,024 of the data.
+	euroAt1022 := strings.Repeat("a", 1022) + "€" + strings.Repeat("b", 100)
+	euroAt1023 := strings.Repeat("a", 1023) + "€" + strings.Repeat("b", 100)
+	tests := []struct {
+		name     string
+		limit    int
+		in       string // the stream up to the blank line that ends its one event
+		piece    int    // bytes per Feed; 0 for one Feed
+		wantData string
+		wantSize int
+	}{
+		{"one long data line", limit, "data: " + big, 0, big[:limit], len(big)},
+		{"three data lines", limit, "data: " + strings.ReplaceAll(threeLines, "\n", "\ndata: "), 0,
+			threeLines[:limit], len(threeLines)},
+		{"a 1 MB line in 4 KB pieces", limit, "data: " + mega, 4096, mega[:limit], len(mega)},
+		{"a long comment line", limit, ": " + big + "\ndata: x", 4096, "x", 0},
+		{"a long event name", limit, "event: " + big + "\ndata: x", 4096, "x", 0},
+		{"a character across the limit at 1,022", limit, "data: " + euroAt1022, 0,
+			euroAt1022[:1022], len(euroAt1022)},
+		{"a character across the limit at 1,023", limit, "data: " + euroAt1023, 0,
+			euroAt1023[:1023], len(euroAt1023)},
+		{"no limit", 0, "data: " + big, 4096, big, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := Splitter{Limit: tt.limit}
+			var got []Event
+			feed := func(p string) {
+				got = append(got, s.Feed([]byte(p))...)
+				if tt.limit > 0 && s.heldBytes() > tt.limit {
+					t.Fatalf("the splitter holds %d bytes of line and data, want at most %d", s.heldBytes(), tt.limit)
+				}
+			}
+			for p := tt.in; p != ""; {
+				n := len(p)
+				if tt.piece > 0 {
+					n = min(n, tt.piece)
+				}
+				feed(p[:n])
+				p = p[n:]
+			}
+			feed("\n\n")
+			if len(got) != 1 {
+				t.Fatalf("got %d events, want 1", len(got))
+			}
+			e := got[0]
+			if e.Data != tt.wantData || e.Size != tt.wantSize {
+				t.Errorf("Data has %d bytes, Size %d; want %d bytes, Size %d", len(e.Data), e.Size, len(tt.wantData), tt.wantSize)
+			}
+			if !utf8.ValidString(e.Data) {
+				t.Errorf("Data is not valid UTF-8: it ends in %q", e.Data[max(0, len(e.Data)-4):])
+			}
+			if tt.limit > 0 && len(e.Name) > tt.limit {
+				t.Errorf("Name has %d bytes, more than the limit", len(e.Name))
+			}
+		})
+	}
+}
+
 func TestParseAll(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -64,6 +134,9 @@ func TestParseAll(t *testing.T) {
 		{"comment-only block", ": hi\n\ndata: y\n\n", []Event{{Data: "y"}}, false},
 		{"unknown field and no space", "foo: bar\ndata:z\n\n", []Event{{Data: "z"}}, false},
 		{"only one space stripped", "data:  z\n\n", []Event{{Data: " z"}}, false},
+		{"fields with no colon", "data\r\ndata: x\r\nevent\r\n\r\n", []Event{{Data: "\nx"}}, false},
+		{"every field in crlf", "event: tick\r\nid: 7\r\nretry: 25\r\ndata:\r\n\r\n",
+			[]Event{{Name: "tick", ID: "7", Retry: 25 * time.Millisecond}}, false},
 		{"empty", "", nil, false},
 	}
 	for _, tt := range tests {

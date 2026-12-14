@@ -36,7 +36,7 @@ type labSettings struct {
 // inspectSettings bounds what the request inspector records.
 type inspectSettings struct {
 	BodyLimitBytes int `toml:"body_limit_bytes" doc:"Largest request or response body the inspector records, in bytes (at least 1024)."`
-	Entries        int `toml:"entries" doc:"Number of exchanges the inspector keeps (at least 10)."`
+	Entries        int `toml:"entries" doc:"Number of wire entries the inspector keeps for each session, example and column (at least 10)."`
 }
 
 // fileConfig mirrors settings with pointer fields, so a key absent from the file keeps its
