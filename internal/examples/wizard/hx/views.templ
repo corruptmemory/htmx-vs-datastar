@@ -18,21 +18,28 @@ templ Page(base string, n int, d wizard.Draft) {
 			.wiz-test .htmx-request .busy { display: inline; }
 		</style>
 		<main class="wiz-page">
-			@Wizard(base, n, d, nil, "")
+			@Wizard(base, n, d, nil, "", false)
 		</main>
 	}
 }
 
 // Wizard is step n of the wizard, its fields holding d and their messages
-// from ve, and on step 3 the result line holding conn. The step's form posts
-// its fields to base + "/step/<n>", and Back posts to base + "/back"; each
-// answer is morphed into #wizard. On step 3, Test connection posts the form
-// to base + "/test" and puts the answer in #conn-result; while the test is
-// in flight its button carries htmx's request class and is disabled.
-templ Wizard(base string, n int, d wizard.Draft, ve *wizard.ValidationError, conn string) {
+// from ve, and on step 3 the result line holding conn. With focus set, its
+// heading is marked autofocus, which htmx focuses once the step is swapped
+// in. The step's form posts its fields to base + "/step/<n>", and Back
+// posts to base + "/back"; each answer is morphed into #wizard. On step 3,
+// Test connection posts the form to base + "/test" and puts the answer in
+// #conn-result; while the test is in flight its button carries htmx's
+// request class and is disabled.
+templ Wizard(base string, n int, d wizard.Draft, ve *wizard.ValidationError, conn string, focus bool) {
 	<div id="wizard">
 		<form id={ "step-" + strconv.Itoa(n) } class="wiz-step" novalidate hx-post={ base + "/step/" + strconv.Itoa(n) } hx-target="#wizard" hx-swap="outerMorph">
-			<h2>{ heading(n) }</h2>
+			<h2
+				if focus {
+					tabindex="-1"
+					autofocus
+				}
+			>{ heading(n) }</h2>
 			if n < wizard.Steps {
 				@Fields(n, d, ve, false)
 			}

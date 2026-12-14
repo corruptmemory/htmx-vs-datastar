@@ -96,7 +96,7 @@ templ Section(base string, p users.Page, msg string) {
 			</thead>
 			<tbody>
 				for _, u := range p.Users {
-					@Row(base, u)
+					@Row(base, u, false)
 				}
 				if len(p.Users) == 0 {
 					<tr><td colspan="7">No users match.</td></tr>
@@ -124,8 +124,9 @@ templ sortHeader(base string, q users.Query, f users.Field, label string) {
 }
 
 // Row shows u, with its checkbox bound to the selection and its Edit and
-// Delete buttons. Its id is "user-" and u's ID.
-templ Row(base string, u users.User) {
+// Delete buttons. Its id is "user-" and u's ID. With focus set, Edit takes
+// focus once patched in.
+templ Row(base string, u users.User, focus bool) {
 	<tr id={ rowID(u) }>
 		<td><input type="checkbox" data-bind={ "selected." + key(u) } aria-label={ "Select " + u.Name }/></td>
 		<td>{ u.Name }</td>
@@ -133,7 +134,12 @@ templ Row(base string, u users.User) {
 		<td>{ string(u.Role) }</td>
 		@fixedCells(u)
 		<td>
-			<button data-on:click={ "@get('" + userURL(base, u) + "/edit')" }>Edit</button>
+			<button
+				data-on:click={ "@get('" + userURL(base, u) + "/edit')" }
+				if focus {
+					data-init="el.focus()"
+				}
+			>Edit</button>
 			<button data-on:click={ "confirm(" + jsString("Delete "+u.Name+"?") + ") && @delete('" + userURL(base, u) + "')" }>Delete</button>
 		</td>
 	</tr>
@@ -141,7 +147,8 @@ templ Row(base string, u users.User) {
 
 // EditRow shows u for editing: inputs bound to u's edit signals, each
 // field's message from ve beside it, and Save and Cancel buttons. ve is nil
-// before a save has failed.
+// before a save has failed; while it is, the name field takes focus once
+// patched in.
 templ EditRow(base string, u users.User, ve *users.ValidationError) {
 	<tr id={ rowID(u) } class="users-editing">
 		<td></td>
@@ -149,6 +156,9 @@ templ EditRow(base string, u users.User, ve *users.ValidationError) {
 			<input
 				data-bind={ "edit." + key(u) + ".name" }
 				aria-label="Name"
+				if ve == nil {
+					data-init="el.focus()"
+				}
 				if errFor(ve, "name") != "" {
 					aria-invalid="true"
 				}

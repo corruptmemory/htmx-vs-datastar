@@ -103,7 +103,7 @@ templ Section(base string, p users.Page, msg string) {
 			</thead>
 			<tbody hx-include:inherited="#filters, #query">
 				for _, u := range p.Users {
-					@Row(base, u)
+					@Row(base, u, false)
 				}
 				if len(p.Users) == 0 {
 					<tr><td colspan="7">No users match.</td></tr>
@@ -154,8 +154,9 @@ templ link(base string, q users.Query, label, class string) {
 }
 
 // Row shows u, with its checkbox and its Edit and Delete buttons. Its id is
-// "user-" and u's ID.
-templ Row(base string, u users.User) {
+// "user-" and u's ID. With focus set, Edit is marked autofocus, which htmx
+// focuses once the row is swapped in.
+templ Row(base string, u users.User, focus bool) {
 	<tr id={ rowID(u) }>
 		<td><input type="checkbox" name="id" value={ strconv.Itoa(u.ID) } aria-label={ "Select " + u.Name }/></td>
 		<td>{ u.Name }</td>
@@ -163,7 +164,7 @@ templ Row(base string, u users.User) {
 		<td>{ string(u.Role) }</td>
 		@fixedCells(u)
 		<td>
-			<button hx-get={ userURL(base, u) + "/edit" } hx-target="closest tr">Edit</button>
+			<button hx-get={ userURL(base, u) + "/edit" } hx-target="closest tr" autofocus?={ focus }>Edit</button>
 			<button hx-delete={ userURL(base, u) } hx-confirm={ "Delete " + u.Name + "?" }>Delete</button>
 		</td>
 	</tr>
@@ -172,7 +173,8 @@ templ Row(base string, u users.User) {
 // EditRow shows u for editing: inputs holding e, each field's message from
 // ve beside it, and Save and Cancel buttons. ve is nil before a save has
 // failed. Save sends q, the table's query, in its address, since the row's
-// role field has the name of the filter's.
+// role field has the name of the filter's. Before a failed save, the name
+// field is marked autofocus, which htmx focuses once the row is swapped in.
 templ EditRow(base string, u users.User, e users.Edit, ve *users.ValidationError, q users.Query) {
 	<tr id={ rowID(u) } class="users-editing">
 		<td></td>
@@ -181,6 +183,7 @@ templ EditRow(base string, u users.User, e users.Edit, ve *users.ValidationError
 				name="name"
 				value={ e.Name }
 				aria-label="Name"
+				autofocus?={ ve == nil }
 				if errFor(ve, "name") != "" {
 					aria-invalid="true"
 				}

@@ -30,12 +30,13 @@ import (
 //     signals, the table is at the query of the address's other
 //     parameters, and nothing is pushed.
 //   - GET /users/{id}/edit patches the user's edit signals with its fields,
-//     then the user's row as an edit row.
-//   - GET /users/{id} patches the user's display row and removes its edit
-//     signals.
+//     then the user's row as an edit row, whose name field takes focus.
+//   - GET /users/{id} patches the user's display row, whose Edit takes
+//     focus, and removes its edit signals.
 //   - PUT /users/{id} saves the user's edit signals, patches the display
-//     row and removes them, or, when they are invalid, answers text/html,
-//     the edit row with the messages, which Datastar patches by its id.
+//     row, whose Edit takes focus, and removes them, or, when they are
+//     invalid, answers text/html, the edit row with the messages, which
+//     Datastar patches by its id.
 //   - DELETE /users/{id} deletes the user and patches the table with a
 //     message.
 //   - POST /bulk/activate and POST /bulk/deactivate set the selected users
@@ -226,9 +227,10 @@ func patchTable(sse *datastar.ServerSentEventGenerator, base string, p users.Pag
 	return sse.PatchElementTempl(ds.Section(base, p, msg), datastar.WithModeReplace())
 }
 
-// closeRow patches u's display row, then removes u's edit signals.
+// closeRow patches u's display row, whose Edit takes focus, then removes
+// u's edit signals.
 func closeRow(sse *datastar.ServerSentEventGenerator, base string, u users.User) error {
-	if err := sse.PatchElementTempl(ds.Row(base, u)); err != nil {
+	if err := sse.PatchElementTempl(ds.Row(base, u, true)); err != nil {
 		return err
 	}
 	return sse.MarshalAndPatchSignals(ds.Edited(u))

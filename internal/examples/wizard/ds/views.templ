@@ -14,11 +14,13 @@ import (
 // number. Back changes the signal in the browser; Next posts the signals to
 // base + "/next", Test connection to base + "/test", and Create to base +
 // "/create". While a test is in flight the signal _testing is true, and the
-// Test connection button is disabled and reads "Testing…".
+// Test connection button is disabled and reads "Testing…". Each patch that
+// changes step, from Back or from an answer, focuses the heading of the
+// step it shows.
 templ Page(base, signals string) {
 	@lab.DatastarPage("Setup wizard") {
 		<main class="wiz-page" data-signals={ signals }>
-			<div id="wizard">
+			<div id="wizard" data-on-signal-patch="patch.step && el.querySelector('#step-' + $step + ' h2').focus()">
 				@step(1, base+"/next") {
 					@Fields(1, nil)
 					@nav(1)
@@ -53,7 +55,7 @@ templ Page(base, signals string) {
 
 // step is the form of step n, shown while the signal step is n, which posts
 // the signals to url. The steps after the first start hidden, so none shows
-// before Datastar has applied data-show.
+// before Datastar has applied data-show. Its heading can take focus.
 templ step(n int, url string) {
 	<form
 		id={ "step-" + strconv.Itoa(n) }
@@ -65,7 +67,7 @@ templ step(n int, url string) {
 		}
 		data-on:submit={ "@post('" + url + "')" }
 	>
-		<h2>{ heading(n) }</h2>
+		<h2 tabindex="-1">{ heading(n) }</h2>
 		{ children... }
 	</form>
 }

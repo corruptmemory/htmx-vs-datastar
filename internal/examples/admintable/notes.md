@@ -74,6 +74,11 @@ patch mode of the table (below); the rest are the choices the pattern needed.
   `edit` signals. The order is not needed: a table answer removes `selected` and `edit` while
   their inputs are still bound, and with the removal first, Save and Cancel left the same rows and
   signals, with no console errors, in a build not kept.
+- Focus: the edit row's name field carries `data-init="el.focus()"`, and so does Edit in the
+  display row that Save and Cancel patch in. `data-init` runs "when an element is patched into the
+  DOM" ([attributes](https://data-star.dev/reference/attributes), `data-init`). The table's rows
+  carry none, and neither does a failed save's edit row: the morph would leave its unchanged
+  `data-init` alone, and focus stays on Save. Each row answer carries the 23 B (Findings).
 - A failed save answers 200 `text/html`: the edit row with its messages, which Datastar morphs
   into the row with its id, as it does a `datastar-patch-elements` event
   ([actions reference](https://data-star.dev/reference/actions), "Response Handling"; read from
@@ -120,6 +125,12 @@ patch mode of the table (below); the rest are the choices the pattern needed.
 - Save carries the query in its URL (`hx-put="…/users/55?q=an"`), with `hx-include="closest tr"`
   for the row's own fields. The edit row's role field is named `role`, as the filter's is, so
   including the filter form would send two `role` values.
+- Focus: an edit row that opens marks its name field `autofocus`, and the display row that Save
+  and Cancel answer with marks Edit. After settling, htmx 4 focuses the first `[autofocus]` in what
+  it swapped in (read from source, `htmx.org@4.0.2 dist/htmx.js:1196-1200`, `:1503-1508`); the live
+  demo of htmx's edit-in-place pattern marks its form's name field the same way
+  ([edit in place](https://four.htmx.org/patterns/edit-in-place)). The table's rows and a failed
+  save's edit row carry none. Each row answer carries the 10 B (Findings).
 - A failed save answers 422 with the edit row; htmx 4 swaps every status but 204 and 304
   (`htmx.org@4.0.2 dist/htmx.js:203`), so no setting is needed.
 - The URL: `GET /rows` answers with `HX-Push-Url` (`hx/handlers.go:78`). On Back, htmx asks for the
@@ -289,6 +300,37 @@ ds-sdk), and htmx's Back, a whole page, was the largest answer, 1,889 B.
   Not adopted: an answer of one body needs no stream, and Datastar's docs list `text/html` among
   the answers an action handles (Configuration). The other answers each carry two kinds of patch
   and stay streams.
+
+### Focus after Edit, Save and Cancel
+
+Checked in headless Brave at 0 ms of latency, gzip on and off, with the keyboard alone, Tab, Enter
+and typing, after one programmatic focus on the first row's Edit (user 102): Edit; type " Q" at the
+end of the name and Save; Edit; Cancel; Edit; replace Email with "bad" and Save; Cancel, in htmx
+after a second programmatic focus on Email, since the failed save left focus on `<body>`. After
+each answer the check read `document.activeElement` in each pane. In all three panes, each Edit put focus on the row's Name
+field, and each Save and Cancel on the row's Edit. Without the change, htmx left focus on `<body>`
+each time; Datastar's morph kept it on the element pressed, which became Save after Edit, Delete
+after Cancel, and Edit after Save.
+
+Bytes, from the same check, gzip off / gzip on; with gzip off each answer was its raw size:
+
+| answer | ds-sdk | ds-raw | htmx |
+|---|---|---|---|
+| Edit | 800 / 429, 23 / 11 more | 798 / 427, 23 / 12 more | 637 / 317, 10 / 6 more |
+| Save | 602 / 409, 23 / 14 more | 600 / 407, 23 / 15 more | 423 / 262, 10 / 9 more |
+| Cancel | 602 / 409, 23 / 14 more | 600 / 407, 23 / 15 more | 423 / 262, 10 / 9 more |
+| Save, bad email | 686 / 333, unchanged | 686 / 331, unchanged | 704 / 348, unchanged (422) |
+
+The page did not change in any column: its rows carry no focus.
+
+- **Datastar, not adopted: `autofocus` in place of `data-init="el.focus()"`.** Built in both
+  Datastar columns: 13 B less on each row answer (6 to 8 B with gzip), but no focus moved: after
+  Edit it stayed on the element pressed, morphed into Save, and after Cancel on the one morphed into
+  Delete. Datastar has no focus code, and the browser acts on `autofocus` when a page loads.
+- **Known gaps.** A failed save leaves focus on Save in Datastar, whose morph keeps it, and on
+  `<body>` in htmx, whose swap replaces the row; neither marks the invalid field. Delete replaces
+  the table, and focus was on `<body>` after it in all three panes, as after the table answers
+  (Configuration).
 
 ### Typing while a request is in flight
 

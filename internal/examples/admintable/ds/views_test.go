@@ -135,7 +135,7 @@ func TestFilterChangesAskForPageOne(t *testing.T) {
 
 func TestDeleteConfirmationNamesTheUser(t *testing.T) {
 	u := users.User{ID: 7, Name: `Ada "Q" O'Neil`, Email: "ada@example.com", Role: users.RoleAdmin, Created: time.Unix(0, 0)}
-	controls := attrs(render(t, Row(base, u)), "data-on:click")
+	controls := attrs(render(t, Row(base, u, false)), "data-on:click")
 	if len(controls) != 2 {
 		t.Fatalf("%d row buttons, want Edit and Delete", len(controls))
 	}
@@ -149,5 +149,16 @@ func TestDeleteConfirmationNamesTheUser(t *testing.T) {
 	}
 	if accepted, _ := click(t, del, nil, true); accepted.request != "@delete('"+base+"/users/7')" {
 		t.Errorf("an accepted confirmation sent %q, want a delete of the user", accepted.request)
+	}
+}
+
+// TestTableFocusesNothing checks that the table, on the page and in every
+// answer that patches it, focuses no element: only a single row's answer
+// moves focus.
+func TestTableFocusesNothing(t *testing.T) {
+	u := users.User{ID: 7, Name: "Ada Rowan", Email: "ada@example.com", Role: users.RoleAdmin, Created: time.Unix(0, 0)}
+	body := render(t, Section(base, users.Page{Users: []users.User{u}, Page: 1, Pages: 1}, ""))
+	if !strings.Contains(body, `<tr id="user-7">`) || strings.Contains(body, "data-init") {
+		t.Errorf("table %q, want user 7's row and no data-init", body)
 	}
 }

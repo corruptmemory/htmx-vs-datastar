@@ -76,7 +76,7 @@ func TestFilterAsksForPageOne(t *testing.T) {
 
 func TestDeleteConfirmationNamesTheUser(t *testing.T) {
 	u := users.User{ID: 7, Name: `Ada "Q" O'Neil`, Email: "ada@example.com", Role: users.RoleAdmin, Created: time.Unix(0, 0)}
-	body := render(t, Row(base, u))
+	body := render(t, Row(base, u, false))
 	m := regexp.MustCompile(`<button hx-delete="([^"]*)" hx-confirm="([^"]*)">`).FindStringSubmatch(body)
 	if m == nil {
 		t.Fatalf("no Delete button with a confirmation: %s", body)
@@ -86,5 +86,16 @@ func TestDeleteConfirmationNamesTheUser(t *testing.T) {
 	}
 	if m[1] != base+"/users/7" {
 		t.Errorf("Delete asks %q, want a delete of the user", m[1])
+	}
+}
+
+// TestTableMarksNoFocus checks that the table, on the page and in every
+// answer that swaps it, marks no element autofocus: only a single row's
+// answer moves focus.
+func TestTableMarksNoFocus(t *testing.T) {
+	u := users.User{ID: 7, Name: "Ada Rowan", Email: "ada@example.com", Role: users.RoleAdmin, Created: time.Unix(0, 0)}
+	body := render(t, Section(base, users.Page{Users: []users.User{u}, Page: 1, Pages: 1}, ""))
+	if !strings.Contains(body, `<tr id="user-7">`) || strings.Contains(body, "autofocus") {
+		t.Errorf("table %q, want user 7's row and no autofocus", body)
 	}
 }

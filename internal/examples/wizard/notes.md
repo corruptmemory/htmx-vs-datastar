@@ -80,6 +80,16 @@ text changes for a screen reader to announce the change. In the browser a proper
   stream could aim the text with an event of its own, at about 141 B of framing for the two events
   against the element's 38 B of tags (counted).
 - Create's success patches `#wizard` with the done view, in the default mode.
+- Focus after a step change: `#wizard` carries `data-on-signal-patch="patch.step &&
+  el.querySelector('#step-' + $step + ' h2').focus()"`, and each step's heading `tabindex="-1"`,
+  without which a heading takes no focus. The attribute "Runs an expression whenever any signals
+  are patched", with the patch in `patch` ([attributes](https://data-star.dev/reference/attributes),
+  `data-on-signal-patch`). A patch holds only the signals whose value changed (read from source,
+  `datastar@v1.0.5 library/src/engine/signals.ts:268`, `:695-697`), so `patch.step` is set when the
+  shown step changes, by Back in the browser or by an answer, and not by a failing Next on the shown
+  step, whose field's `data-init` takes focus. Datastar sends the event after the batch's effects,
+  `data-show` among them, have run (`signals.ts:78-82`), so the step is shown when its heading is
+  focused. No answer carries a byte of it; the page carries 144 B (Findings).
 - Answers: Datastar patches a `text/html` answer as elements, each by its id, and an
   `application/json` answer as signals, as it does the events of a stream
   ([actions reference](https://data-star.dev/reference/actions), "Response Handling"; read from
@@ -144,7 +154,17 @@ text changes for a screen reader to announce the change. In the browser a proper
   "db.example.comx" with focus still on Host and after moving to Port; with the form's values, it
   reverted after moving to Port; with `outerHTML`, it reverted in both cases.
 - Focus: the first invalid field carries `autofocus`, which htmx 4 focuses after each swap, out of
-  band too (`htmx.org@4.0.2 dist/htmx.js:1196-1200`).
+  band too (`htmx.org@4.0.2 dist/htmx.js:1196-1200`). An answer that shows another step with no
+  message marks that step's heading `tabindex="-1" autofocus`: a good Next, Back, and Create with
+  an untested connection, which shows step 3 again. After settling, htmx focuses the first
+  `[autofocus]` in what it swapped in, for `outerMorph` the morphed `#wizard` (`:1440-1442`,
+  `:1503-1508`), and the morph removes attributes the answer does not carry (`:2219-2226`), so a
+  heading marked by one answer is plain again after the next. The page's own step and an answer
+  that keeps the step, such as the untested Next on step 3, leave the heading plain: the browser
+  applies `autofocus` itself when a page loads, and the untested Next leaves focus on Next. The
+  live demo of htmx's edit-in-place pattern marks its form's field the same way
+  ([edit in place](https://four.htmx.org/patterns/edit-in-place)). The two attributes cost 24 B in
+  each answer that changes step (Findings).
 - A failing step answers 422 with the failing step, its messages and the draft. htmx 4.0.2 swaps
   every response but 204 and 304 (`config.noSwap`, `htmx.org@4.0.2 dist/htmx.js:203`), so the 422
   lands in `#wizard`.
@@ -287,6 +307,48 @@ and every pane behaved the same.
   with events in Datastar: 605 B in ds-sdk and 603 B in ds-raw (381 B and 379 B with gzip), and
   478 B in htmx (251 B), 422.
 
+### Focus after a step change
+
+Checked in headless Brave at 0 ms of latency, gzip on and off, with the keyboard alone, Tab, Enter
+and typing, after one programmatic focus on Workspace name: Next on the empty step 1; fill in step 1
+and press Enter in Email; Next on step 2; type a host on step 3 and Back; Back; Next from the
+button; Next; Next on step 3 untested; Test; Next; Back from step 4; Next; Create. After each answer
+the check read `document.activeElement` in each pane. In all three panes, every good Next and every
+Back put focus on the new step's heading ("Step 2 of 4: Preferences" and the others); the failing
+Next left it on Workspace name and the untested Next on Next. Without the change, every good Next
+and Back left it on `<body>`, in all three panes: the button pressed is hidden in Datastar and
+replaced in htmx.
+
+Bytes, from the same check, gzip off / gzip on; with gzip off each answer was its raw size:
+
+| answer | ds-sdk | ds-raw | htmx |
+|---|---|---|---|
+| page | 4,509 / 1,323, 144 / 59 more | 4,509 / 1,323, 144 / 59 more | 1,336 / 590, unchanged |
+| Next on step 1 | 485 / 284, unchanged | 483 / 282, unchanged | 1,284 / 502, 24 / 18 more |
+| Next on step 2 | 10 / 35, unchanged | 10 / 35, unchanged | 1,054 / 452, 24 / 17 more |
+| Back to step 1 | none | none | 679 / 332, 24 / 16 more |
+| Next on step 3, tested | 457 / 281, unchanged | 455 / 279, unchanged | 632 / 346, 24 / 16 more |
+| the page and 13 answers | 8,095 / 3,475, 144 / 59 more | 8,085 / 3,465, 144 / 59 more | 12,788 / 5,690, 216 / 149 more |
+
+The other answers, a failing or untested Next, Test and Create, did not change in any column.
+
+- **Datastar, not adopted: `data-on-signal-patch-filter="{include: /^step$/}"`,** the docs' way to
+  watch one signal, in place of the `patch.step &&` guard. Built in both Datastar columns: the same
+  focus in every step of the check, and 36 B more on the page, 17 B with gzip.
+- **Datastar, not built: `data-effect`,** which reruns when a signal it reads changes, but also
+  "Executes an expression on page load" ([attributes](https://data-star.dev/reference/attributes),
+  `data-effect`), so it would take focus to step 1's heading as the page loads.
+- **htmx, not adopted: one handler on the page,** `hx-on::before:swap` keeping the form's id and
+  `hx-on::after:settle` focusing the heading when the form changed, with `tabindex="-1"` on every
+  heading and no `autofocus`; htmx fires `htmx:after:settle` just before its autofocus pass
+  (`htmx.org@4.0.2 dist/htmx.js:1502-1508`). Built: the same focus in every step of the check; the
+  page 180 B more (88 B with gzip), each answer that changes step 10 B less, each failing or
+  untested Next 14 B more, and the page and 13 answers 12,906 B (5,737 B) against 12,788 B
+  (5,690 B). The notes' sequence reloads the page once, which would pay the handler again
+  (counted).
+- **Known gaps.** Test connection disables its button while the test runs, and Create replaces
+  the step with the done view; after each, focus was on `<body>` in all three panes.
+
 ### Lighter markup: two adopted, the others not
 
 Raw bytes unless stated; "counted" means worked out from the answers above, not run. The adopted
@@ -398,8 +460,10 @@ without counting.
   the result line would keep the last result without `swapEmpty:true`.
 - **Where the draft lives decides what a reload keeps.** Datastar's draft is gone with the page;
   htmx's survives, but only as last sent by Next or Back.
-- **Focus after a good Next or Back** fell to `<body>` in all three panes: the button pressed is
-  hidden in Datastar and replaced in htmx. No column moves focus to the new step.
+- **Focus after a step change needs a target in every column.** The button pressed is hidden in
+  Datastar and replaced in htmx, so without one focus falls to `<body>`. Datastar names the
+  heading once, in the page, and its answers carry nothing; htmx names it in each answer that
+  changes step, 24 B, as its edit-in-place demo marks the field it focuses.
 - **A failing step answers 422 in htmx,** which the browser logs as an error in the console;
   Datastar answers 200, which it does not.
 - No column keeps a workaround.

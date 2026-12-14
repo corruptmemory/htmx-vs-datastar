@@ -80,7 +80,7 @@ func TestHXMarkup(t *testing.T) {
 				`<p id="workspace-error" class="wiz-error"></p>`,
 				`<div class="wiz-nav"><button class="button">Next</button></div></form></div>`,
 			},
-			not: []string{"Back", "aria-invalid", "autofocus"},
+			not: []string{"Back", "aria-invalid", "autofocus", "tabindex"},
 		},
 		{
 			step: 2,
@@ -566,10 +566,14 @@ func checkFields(t *testing.T, body string, step int, msgs map[string]string, fo
 			t.Errorf("%s: tag %s, want autofocus: %t", f, tag, f == focused)
 		}
 	}
-	if want := min(len(msgs), 1); strings.Count(body, "autofocus") != want {
-		t.Errorf("autofocus appears %d times, want %d", strings.Count(body, "autofocus"), want)
+	if got, want := len(focusedControl.FindAllString(body, -1)), min(len(msgs), 1); got != want {
+		t.Errorf("autofocus is on %d fields, want %d", got, want)
 	}
 }
+
+// focusedControl matches the opening tag of a form control marked
+// autofocus.
+var focusedControl = regexp.MustCompile(`<(?:input|select) [^>]*autofocus`)
 
 // fieldTag returns the opening tag of the form control whose id is id in
 // body, or "" when there is none.
@@ -648,6 +652,68 @@ func TestHXClosedDesk503(t *testing.T) {
 			if rec.Code != http.StatusServiceUnavailable {
 				t.Errorf("POST %s = %d %.80q, want 503", tt.path, rec.Code, rec.Body.String())
 			}
+		})
+	}
+}
+
+// TestHXFocusAfterAStepChange checks where each answer to a step's form or
+// Back sends focus. An answer that shows another step than the form's marks
+// that step's heading autofocus, which htmx focuses once the answer is
+// swapped in, and tabindex="-1", without which a heading takes no focus. An
+// answer that keeps the form's step leaves the heading alone, so focus stays
+// on the control pressed, and one where a field failed marks the first
+// invalid field instead.
+func TestHXFocusAfterAStepChange(t *testing.T) {
+	tests := []struct {
+		name   string
+		draft  int  // the draft's step before the request, 0 for no draft
+		tested bool // whether the connection is tested first
+		path   string
+		form   url.Values
+		status int
+		shows  int  // the step the answer shows
+		focus  bool // whether its heading takes focus
+	}{
+		{"Next on step 1", 0, false, "/step/1", valid[1], http.StatusOK, 2, true},
+		{"Next on step 2", 2, false, "/step/2", valid[2], http.StatusOK, 3, true},
+		{"Next on step 3, tested", 3, true, "/step/3", valid[3], http.StatusOK, 4, true},
+		{"Back from step 2", 2, false, "/back", valid[2], http.StatusOK, 1, true},
+		{"Back from step 3", 3, false, "/back", valid[3], http.StatusOK, 2, true},
+		{"Back from step 4", 4, false, "/back", nil, http.StatusOK, 3, true},
+		{"Create, untested", 4, false, "/step/4", nil, http.StatusUnprocessableEntity, 3, true},
+		{"Next on step 3, untested", 3, false, "/step/3", valid[3], http.StatusUnprocessableEntity, 3, false},
+		{"Next on step 1, invalid", 0, false, "/step/1", form(1, url.Values{"email": {""}}), http.StatusUnprocessableEntity, 1, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				desk := wizard.NewDesk(clock.System{}, 1)
+				defer desk.Close()
+				h := New(base, desk)
+				if tt.tested {
+					serve(h, request(t.Context(), "POST", "/test", form(3, nil)))
+				}
+				if tt.draft > 0 {
+					saveDraft(t, desk, tt.draft, validDraft)
+				}
+				rec := serve(h, request(t.Context(), "POST", tt.path, tt.form))
+				body := html.UnescapeString(rec.Body.String())
+				if want := `<div id="wizard"><form id="step-` + strconv.Itoa(tt.shows) + `"`; rec.Code != tt.status || !strings.HasPrefix(body, want) {
+					t.Fatalf("POST %s = %d %.80q, want %d and step %d", tt.path, rec.Code, body, tt.status, tt.shows)
+				}
+				h2 := `<h2>`
+				if tt.focus {
+					h2 = `<h2 tabindex="-1" autofocus>`
+				}
+				if want := h2 + heading(tt.shows) + `</h2>`; !strings.Contains(body, want) {
+					t.Errorf("answer lacks %s: %.300q", want, body)
+				}
+				// htmx focuses the first [autofocus] in what it swaps in, so
+				// the heading is the only one when it takes focus.
+				if n := strings.Count(body, "autofocus"); tt.focus && n != 1 {
+					t.Errorf("autofocus appears %d times, want once, on the heading", n)
+				}
+			})
 		})
 	}
 }

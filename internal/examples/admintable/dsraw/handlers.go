@@ -31,12 +31,13 @@ import (
 //     signals, the table is at the query of the address's other
 //     parameters, and nothing is pushed.
 //   - GET /users/{id}/edit patches the user's edit signals with its fields,
-//     then the user's row as an edit row.
-//   - GET /users/{id} patches the user's display row and removes its edit
-//     signals.
+//     then the user's row as an edit row, whose name field takes focus.
+//   - GET /users/{id} patches the user's display row, whose Edit takes
+//     focus, and removes its edit signals.
 //   - PUT /users/{id} saves the user's edit signals, patches the display
-//     row and removes them, or, when they are invalid, answers text/html,
-//     the edit row with the messages, which Datastar patches by its id.
+//     row, whose Edit takes focus, and removes them, or, when they are
+//     invalid, answers text/html, the edit row with the messages, which
+//     Datastar patches by its id.
 //   - DELETE /users/{id} deletes the user and patches the table with a
 //     message.
 //   - POST /bulk/activate and POST /bulk/deactivate set the selected users
@@ -66,13 +67,14 @@ func New(base string, store *users.Store) http.Handler {
 		}
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 	}
-	// closeRow answers with u's display row, then removes u's edit signals.
+	// closeRow answers with u's display row, whose Edit takes focus, then
+	// removes u's edit signals.
 	closeRow := func(w http.ResponseWriter, r *http.Request, u users.User) {
 		stream, ok := newStream(w, r)
 		if !ok {
 			return
 		}
-		err := patchElement(r.Context(), stream, ds.Row(base, u))
+		err := patchElement(r.Context(), stream, ds.Row(base, u, true))
 		if err == nil {
 			err = stream.PatchSignals(ds.Edited(u))
 		}

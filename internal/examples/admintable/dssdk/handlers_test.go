@@ -260,6 +260,8 @@ func TestEditSaveCancel(t *testing.T) {
 				t.Errorf("edit row lacks %s", s)
 			}
 		}
+		// The first field takes focus once patched in.
+		focusOn(t, "edit row", row, `<input data-bind="edit.u5.name" aria-label="Name" data-init="el.focus()">`)
 
 		// User 7's row is open for editing too; its signals are its own.
 		other := `"u7":{"name":"Other Name","email":"other@example.com","role":"admin"}`
@@ -277,6 +279,10 @@ func TestEditSaveCancel(t *testing.T) {
 		if n := strings.Count(row, `aria-invalid="true"`); n != 2 {
 			t.Errorf("bad save: %d fields marked invalid, want 2", n)
 		}
+		// Only an edit row that opens focuses its first field.
+		if strings.Contains(row, "data-init") {
+			t.Errorf("bad save: row has data-init: %q", row)
+		}
 		if got, _ := store.Get(sess, 5); got != u {
 			t.Errorf("bad save changed the user to %+v", got)
 		}
@@ -293,6 +299,7 @@ func TestEditSaveCancel(t *testing.T) {
 		if want := `signals {"edit":{"u5":null}}`; events[1].Data != want {
 			t.Errorf("good save: event 1 %q, want %q", events[1].Data, want)
 		}
+		focusOn(t, "good save", row, editButton)
 		if got, _ := store.Get(sess, 5); got.Name != "Ada Quill" || got.Email != "ada.quill@example.com" || got.Role != users.RoleAdmin {
 			t.Errorf("after the save: %+v", got)
 		}
@@ -303,8 +310,9 @@ func TestEditSaveCancel(t *testing.T) {
 		events = stream(t, h, "GET", "/users/5", "")
 		if len(events) != 2 || !strings.Contains(events[0].Data, `elements <tr id="user-5"`) || strings.Contains(events[0].Data, "edit.u5") ||
 			events[1].Data != `signals {"edit":{"u5":null}}` {
-			t.Errorf("cancel: %+v, want the display row, then user 5's edit signals removed", events)
+			t.Fatalf("cancel: %+v, want the display row, then user 5's edit signals removed", events)
 		}
+		focusOn(t, "cancel", html.UnescapeString(events[0].Data), editButton)
 	})
 }
 
@@ -463,6 +471,23 @@ func TestStreamSetupFailure(t *testing.T) {
 		}()
 		New(base, store).ServeHTTP(ssetest.NoFlush{ResponseWriter: httptest.NewRecorder()}, request(t.Context(), "GET", "/rows", ""))
 	})
+}
+
+// editButton is the Edit button of user 5's display row, which takes focus
+// once patched in: as a new element, or as a morphed one that gains the
+// attribute.
+const editButton = `<button data-on:click="@get('` + base + `/users/5/edit')" data-init="el.focus()">Edit</button>`
+
+// focusOn fails t unless row, the answer named what, holds tag and focuses
+// nothing else.
+func focusOn(t *testing.T, what, row, tag string) {
+	t.Helper()
+	if !strings.Contains(row, tag) {
+		t.Errorf("%s: row lacks %s: %q", what, tag, row)
+	}
+	if n := strings.Count(row, "data-init"); n != 1 {
+		t.Errorf("%s: data-init appears %d times, want once", what, n)
+	}
 }
 
 // inOrder fails t unless body holds a row for each of us, in order, or,

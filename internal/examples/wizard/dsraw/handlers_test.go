@@ -66,11 +66,11 @@ func TestWizardMarkup(t *testing.T) {
 	body := html.UnescapeString(rec.Body.String())
 	for _, s := range []string{
 		`data-signals="{"step":1,"workspace":"","email":"","timeZone":"UTC","theme":"system","digest":true,"host":"","port":"5432"}"`,
-		`<div id="wizard">`,
-		`<form id="step-1" class="wiz-step" novalidate data-show="$step == 1" data-on:submit="@post('` + base + `/next')"><h2>Step 1 of 4: Account</h2>`,
-		`<form id="step-2" class="wiz-step" novalidate data-show="$step == 2" style="display: none" data-on:submit="@post('` + base + `/next')"><h2>Step 2 of 4: Preferences</h2>`,
-		`<form id="step-3" class="wiz-step" novalidate data-show="$step == 3" style="display: none" data-on:submit="@post('` + base + `/next')"><h2>Step 3 of 4: Connection</h2>`,
-		`<form id="step-4" class="wiz-step" novalidate data-show="$step == 4" style="display: none" data-on:submit="@post('` + base + `/create')"><h2>Step 4 of 4: Review</h2>`,
+		`<div id="wizard" data-on-signal-patch="patch.step && el.querySelector('#step-' + $step + ' h2').focus()">`,
+		`<form id="step-1" class="wiz-step" novalidate data-show="$step == 1" data-on:submit="@post('` + base + `/next')"><h2 tabindex="-1">Step 1 of 4: Account</h2>`,
+		`<form id="step-2" class="wiz-step" novalidate data-show="$step == 2" style="display: none" data-on:submit="@post('` + base + `/next')"><h2 tabindex="-1">Step 2 of 4: Preferences</h2>`,
+		`<form id="step-3" class="wiz-step" novalidate data-show="$step == 3" style="display: none" data-on:submit="@post('` + base + `/next')"><h2 tabindex="-1">Step 3 of 4: Connection</h2>`,
+		`<form id="step-4" class="wiz-step" novalidate data-show="$step == 4" style="display: none" data-on:submit="@post('` + base + `/create')"><h2 tabindex="-1">Step 4 of 4: Review</h2>`,
 		`<div id="step-1-fields" class="wiz-fields">`,
 		`<input id="workspace" required data-bind:workspace>`,
 		`<input id="email" type="email" required data-bind:email>`,
@@ -600,4 +600,91 @@ func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, r)
 	return rec
+}
+
+// TestStepChangeFocusesHeading checks the two halves of focus after a step
+// change. The page's #wizard, on a signal patch that changes step, focuses
+// the heading of the step now shown, and each heading takes focus with
+// tabindex="-1"; Back changes step in the browser. Every answer that moves
+// the wizard to another step patches step, and an answer that keeps the
+// step patches none, so focus stays on the control pressed.
+func TestStepChangeFocusesHeading(t *testing.T) {
+	desk := wizard.NewDesk(clock.System{}, 1)
+	defer desk.Close()
+	page := html.UnescapeString(serve(New(base, desk), request(t.Context(), "GET", "/", "")).Body.String())
+	for _, s := range []string{
+		`<div id="wizard" data-on-signal-patch="patch.step && el.querySelector('#step-' + $step + ' h2').focus()">`,
+		`<button type="button" class="button" data-on:click="$step = $step - 1">Back</button>`,
+	} {
+		if !strings.Contains(page, s) {
+			t.Errorf("page lacks %s", s)
+		}
+	}
+	for n := 1; n <= wizard.Steps; n++ {
+		if h2 := regexp.MustCompile(`<form id="step-` + strconv.Itoa(n) + `"[^>]*><h2 tabindex="-1">`); !h2.MatchString(page) {
+			t.Errorf("step %d's heading takes no focus", n)
+		}
+	}
+
+	tests := []struct {
+		name    string
+		tested  bool // whether the connection is tested first
+		path    string
+		signals string
+		step    int // the step the answer patches, 0 for none
+	}{
+		{"Next on step 1", false, "/next", signals(1, nil), 2},
+		{"Next on step 2", false, "/next", signals(2, nil), 3},
+		{"Next on step 3, tested", true, "/next", signals(3, nil), 4},
+		{"Create, untested", false, "/create", signals(4, nil), 3},
+		{"Next on step 3, untested", false, "/next", signals(3, nil), 0},
+		{"Test", false, "/test", signals(3, nil), 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				desk := wizard.NewDesk(clock.System{}, 1)
+				defer desk.Close()
+				h := New(base, desk)
+				if tt.tested {
+					plain(t, h, "/test", signals(3, nil), "text/html")
+				}
+				rec := serve(h, request(t.Context(), "POST", tt.path, tt.signals))
+				if got := stepPatched(t, rec); got != tt.step {
+					t.Errorf("POST %s patches step %d, want %d", tt.path, got, tt.step)
+				}
+			})
+		})
+	}
+}
+
+// stepPatched returns the step that rec's answer patches: from its JSON
+// body, or from a signals event of its stream, or 0 when it patches none.
+func stepPatched(t *testing.T, rec *httptest.ResponseRecorder) int {
+	t.Helper()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d %q, want 200", rec.Code, rec.Body.String())
+	}
+	var data []string
+	switch ct := rec.Header().Get("Content-Type"); {
+	case strings.HasPrefix(ct, "application/json"):
+		data = []string{rec.Body.String()}
+	case strings.HasPrefix(ct, "text/event-stream"):
+		for _, e := range ssetest.Parse(t, rec.Body.Bytes()) {
+			if s, ok := strings.CutPrefix(e.Data, "signals "); ok && e.Name == "datastar-patch-signals" {
+				data = append(data, s)
+			}
+		}
+	}
+	step := 0
+	for _, d := range data {
+		var sig struct{ Step int }
+		if err := json.Unmarshal([]byte(d), &sig); err != nil {
+			t.Fatalf("signals %q: %v", d, err)
+		}
+		if sig.Step != 0 {
+			step = sig.Step
+		}
+	}
+	return step
 }

@@ -197,11 +197,13 @@ func TestEditSaveCancel(t *testing.T) {
 				t.Errorf("edit row lacks %s", s)
 			}
 		}
+		focusOn(t, "edit row", row, `<input name="name" value="`+u.Name+`" aria-label="Name" autofocus>`)
 
 		row = body(t, h, "PUT", "/users/5?q=ada", "name=Ada+Quill&email=ada.quill%40example.com&role=admin", http.StatusOK)
 		if !strings.HasPrefix(row, `<tr id="user-5"`) || !strings.Contains(row, "Ada Quill") || strings.Contains(row, `name="name"`) {
 			t.Errorf("save: %q, want the display row with the new name", row)
 		}
+		focusOn(t, "save", row, editButton)
 		if got, _ := store.Get(sess, 5); got.Name != "Ada Quill" || got.Role != users.RoleAdmin {
 			t.Errorf("after the save: %+v", got)
 		}
@@ -210,6 +212,7 @@ func TestEditSaveCancel(t *testing.T) {
 		if !strings.HasPrefix(row, `<tr id="user-5"`) || strings.Contains(row, `name="name"`) {
 			t.Errorf("cancel: %q, want the display row", row)
 		}
+		focusOn(t, "cancel", row, editButton)
 	})
 }
 
@@ -227,6 +230,10 @@ func TestPutInvalid422(t *testing.T) {
 		}
 		if n := strings.Count(row, `aria-invalid="true"`); n != 2 {
 			t.Errorf("%d fields marked invalid, want 2", n)
+		}
+		// Only an edit row that opens marks its first field autofocus.
+		if strings.Contains(row, "autofocus") {
+			t.Errorf("invalid save: row marks autofocus: %q", row)
 		}
 		if got, _ := store.Get(sess, 5); got != u {
 			t.Errorf("an invalid save changed the user to %+v", got)
@@ -344,6 +351,22 @@ func TestStoreClosed(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// editButton is the Edit button of user 5's display row, marked autofocus,
+// which htmx focuses once the row is swapped in.
+const editButton = `<button hx-get="` + base + `/users/5/edit" hx-target="closest tr" autofocus>Edit</button>`
+
+// focusOn fails t unless row, the answer named what, holds tag and marks
+// nothing else autofocus.
+func focusOn(t *testing.T, what, row, tag string) {
+	t.Helper()
+	if !strings.Contains(row, tag) {
+		t.Errorf("%s: row lacks %s: %q", what, tag, row)
+	}
+	if n := strings.Count(row, "autofocus"); n != 1 {
+		t.Errorf("%s: autofocus appears %d times, want once", what, n)
 	}
 }
 

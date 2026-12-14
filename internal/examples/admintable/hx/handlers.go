@@ -24,11 +24,12 @@ import (
 //   - GET /rows answers with the table at the query in the address, and
 //     pushes that query's address onto the browser's history.
 //   - GET /users/{id}/edit answers with the user's edit row, whose Save
-//     carries the query in the address.
-//   - GET /users/{id} answers with the user's display row.
+//     carries the query in the address and whose name field takes focus.
+//   - GET /users/{id} answers with the user's display row, whose Edit takes
+//     focus.
 //   - PUT /users/{id} saves the form fields name, email and role and
-//     answers with the display row, or, when they are invalid, 422 with the
-//     edit row and the messages.
+//     answers with the display row, whose Edit takes focus, or, when they
+//     are invalid, 422 with the edit row and the messages.
 //   - DELETE /users/{id} deletes the user and answers with the table and a
 //     message.
 //   - POST /bulk/activate and POST /bulk/deactivate set the users in the
@@ -94,7 +95,7 @@ func New(base string, store *users.Store) http.Handler {
 			fail(w, r, r.URL.Query(), err)
 			return
 		}
-		templ.Handler(Row(base, u)).ServeHTTP(w, r)
+		templ.Handler(Row(base, u, true)).ServeHTTP(w, r)
 	})
 	mux.HandleFunc("PUT /users/{id}", func(w http.ResponseWriter, r *http.Request) {
 		v := r.URL.Query()
@@ -116,7 +117,7 @@ func New(base string, store *users.Store) http.Handler {
 			fail(w, r, v, err)
 			return
 		}
-		templ.Handler(Row(base, u)).ServeHTTP(w, r)
+		templ.Handler(Row(base, u, true)).ServeHTTP(w, r)
 	})
 	mux.HandleFunc("DELETE /users/{id}", func(w http.ResponseWriter, r *http.Request) {
 		v := r.URL.Query()

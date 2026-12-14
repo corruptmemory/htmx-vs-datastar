@@ -36,6 +36,10 @@ import (
 //     is answered at once, 422, with no result and step 3's fields and their
 //     messages out of band.
 //
+// An answer of /step or /back that shows another step than the form's
+// focuses that step's heading, unless a field failed: then the first invalid
+// field takes focus.
+//
 // A step whose number is not from 1 to 4 is answered 404. A test or
 // creation that cannot finish, because the request ended first or the desk
 // is closed, is answered 503.
@@ -75,11 +79,12 @@ func New(base string, desk *wizard.Desk) http.Handler {
 		switch {
 		case errors.As(err, &ve):
 			if keep(ve.Step) {
-				render(w, r, http.StatusUnprocessableEntity, Wizard(base, ve.Step, d, ve, ""))
+				render(w, r, http.StatusUnprocessableEntity, Wizard(base, ve.Step, d, ve, "", false))
 			}
 		case errors.Is(err, wizard.ErrNotTested):
+			// From step 3 the form stays, and focus with it, on Next.
 			if keep(3) {
-				render(w, r, http.StatusUnprocessableEntity, Wizard(base, 3, d, nil, notTested))
+				render(w, r, http.StatusUnprocessableEntity, Wizard(base, 3, d, nil, notTested, n != 3))
 			}
 		case err != nil:
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
@@ -87,7 +92,7 @@ func New(base string, desk *wizard.Desk) http.Handler {
 			render(w, r, http.StatusOK, Done(base, ws))
 		default:
 			if keep(n + 1) {
-				render(w, r, http.StatusOK, Wizard(base, n+1, d, nil, ""))
+				render(w, r, http.StatusOK, Wizard(base, n+1, d, nil, "", true))
 			}
 		}
 	})
@@ -109,7 +114,7 @@ func New(base string, desk *wizard.Desk) http.Handler {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		render(w, r, http.StatusOK, Wizard(base, n, d, nil, ""))
+		render(w, r, http.StatusOK, Wizard(base, n, d, nil, "", true))
 	})
 	mux.HandleFunc("POST /test", func(w http.ResponseWriter, r *http.Request) {
 		sess := session.From(r.Context())
