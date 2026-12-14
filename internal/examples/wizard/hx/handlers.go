@@ -57,14 +57,17 @@ func New(base string, desk *wizard.Desk) http.Handler {
 		}
 		sess := session.From(r.Context())
 		d, _, err := desk.MergeStep(sess, n, formFields(n, r))
+		if err != nil { // the desk is closed
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
 		var ws wizard.Workspace
-		switch ve := wizard.Check(n+1, d); {
-		case err != nil: // the desk is closed
-		case n == wizard.Steps:
+		if n == wizard.Steps {
+			// Create checks every step and the test itself.
 			ws, err = desk.Create(sess, d)
-		case ve != nil:
+		} else if ve := wizard.Check(n+1, d); ve != nil {
 			err = ve
-		case n == 3 && !desk.Tested(sess, d.Host, d.Port):
+		} else if n == 3 && !desk.Tested(sess, d.Host, d.Port) {
 			err = wizard.ErrNotTested
 		}
 		// keep makes step the draft's, or answers 503 when the desk is closed.
@@ -86,7 +89,7 @@ func New(base string, desk *wizard.Desk) http.Handler {
 			if keep(3) {
 				render(w, r, http.StatusUnprocessableEntity, Wizard(base, 3, d, nil, notTested, n != 3))
 			}
-		case err != nil:
+		case err != nil: // the desk closed before Create
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case n == wizard.Steps:
 			render(w, r, http.StatusOK, Done(base, ws))

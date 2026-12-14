@@ -203,12 +203,12 @@ Create in htmx. Datastar patches nothing for a non-200 answer (read from source,
 
 ### The sequence
 
-Reset, then in each pane in turn: Next on the empty step 1, twice; fill in Acme Ops and
-ada@example.com and Next; on step 2 choose Europe/Berlin and dark, untick the digest, and Next; on
-step 3 type "zzz" in Host and Back; on step 2 choose light and Back; Next, Next; on step 3 type
-db.invalid and Next; Test; type db.example.com and Test; reload the pane; in the Datastar panes
-fill in step 1 again and Next twice; type db.example.com on step 3 and Next; Create. In all three
-panes:
+The notes' standard sequence. Reset, then in each pane in turn: Next on the empty step 1, twice;
+fill in Acme Ops and ada@example.com and Next; on step 2 choose Europe/Berlin and dark, untick the
+digest, and Next; on step 3 type "zzz" in Host and Back; on step 2 choose light and Back; Next,
+Next; on step 3 type db.invalid and Next; Test; type db.example.com and Test; reload the pane; in
+the Datastar panes fill in step 1 again and Next twice; type db.example.com on step 3 and Next;
+Create. In all three panes:
 
 - both empty Nexts showed both messages on step 1, marked both fields invalid and focused
   Workspace name;
@@ -377,8 +377,8 @@ The other answers, a failing or untested Next, Test and Create, did not change i
 Raw bytes unless stated; "counted" means worked out from the answers above, not run. Each adopted
 change, and each one built and not adopted, was measured against the build before it on the same
 day, in all three panes, gzip off and on, with every check of the sequence coming out the same.
-"Lighter" counts the page, the requests and the answers of the sequence above; when gzip off and on
-disagree, gzip on decides.
+"Lighter" counts the page, the requests and the answers of the standard sequence (The sequence), not
+the focus check's; when gzip off and on disagree, gzip on decides.
 
 - **htmx, adopted: the Test button's defaults.** `hx-include="closest form"` and
   `hx-indicator="this"` repeat what htmx does without them (Configuration), and cost 46 B wherever
@@ -412,17 +412,17 @@ disagree, gzip on decides.
   each such answer, against the modifier's 15 B for each render of step 3 (counted). Not adopted:
   the modifier keeps the answer to one shape for every test.
 - **htmx, not adopted: `hx-target:inherited` and `hx-swap:inherited` on the form,** which htmx 4
-  reads for the form and its descendants (`htmx.org@4.0.2 dist/htmx.js:288-300`), so that Back
-  drops its own `hx-target` and `hx-swap`. The docs offer inheritance "to avoid code duplication"
+  reads for the form and its descendants (`htmx.org@4.0.2 dist/htmx.js:288-300`), so that Back drops
+  its own `hx-target` and `hx-swap`. The docs offer inheritance "to avoid code duplication"
   ([docs](https://four.htmx.org/docs), "Attribute Inheritance"). Built, with
   `hx-target:inherited="#wizard" hx-swap:inherited="outerMorph"` on the form: every check of the
   sequence and of the second run came out the same, focus included. Steps 2 to 4 were 21 B smaller
   and step 1 20 B larger, gzip off, but with gzip on every answer that renders a step grew, by 2 B
   to 11 B, and the page by 7 B; the Tests and Create, which render none, did not change. Next on
   step 1 answered 1,263 B (504 B) against 1,284 B (502 B), the reload at step 3 1,723 B (743 B)
-  against 1,744 B (732 B). Over the sequence the page and answers came to 88 B less gzip off and
-  75 B more gzip on; the requests were unchanged. Not adopted: gzip on decides, and
-  with it the column is heavier.
+  against 1,744 B (732 B). Over the standard sequence the page and answers came to 88 B less gzip
+  off and 75 B more gzip on; the requests were unchanged. Not adopted: gzip on decides, and with it
+  the column is heavier.
 - **Datastar: clearing only what a failure marks.** A good Next from step 1 or 3 morphs the step's
   whole fields block in. Patching just its two inputs and two message lines, by id, in one event
   would save 184 B from step 1 and 167 B from step 3 (counted from the measured events). Not
@@ -434,7 +434,7 @@ disagree, gzip on decides.
   the page's five actions (counted). Datastar's docs write `@post('/endpoint')`, so the columns
   keep the quotes, as earlier examples do.
 - **Datastar: event streams for three of the plain answers,** the way both columns answered before:
-  the same patches as events. Measured in the sequence above on the same build before the change,
+  the same patches as events. Measured in the standard sequence on the same build before the change,
   gzip off and on: a good Next from step 2 was 57 B in ds-sdk and 56 B in ds-raw (92 B and 91 B)
   against 10 B (35 B) as JSON; the Test of db.invalid 533 B and 531 B (302 B and 301 B) against
   435 B (231 B), and of db.example.com 520 B and 518 B (344 B and 342 B) against 422 B (224 B);
@@ -462,7 +462,7 @@ without counting.
   nothing shared in the repository.
 - **ds-raw:** 324 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dsraw/handlers.go` 164) + 196
   shared (`internal/dsraw` 85, `internal/sse` 111).
-- **htmx:** 272 lines (`hx/handlers.go` 129, `hx/views.templ` 143, the `<style>` rules included).
+- **htmx:** 274 lines (`hx/handlers.go` 131, `hx/views.templ` 143, the `<style>` rules included).
 
 ### The SDK against the standard library
 
@@ -499,14 +499,14 @@ without counting.
 - **Where the draft lives decides what a reload keeps.** Datastar's draft is gone with the page;
   htmx's survives, but only as last sent by Next or Back.
 - **Focus after a step change needs a target in every column.** The button pressed is hidden in
-  Datastar and replaced in htmx, so without one focus falls to `<body>`. Datastar names the
-  heading once, in the page, 144 B (59 B with gzip) at every page load, and its answers carry
-  nothing; htmx names it in each answer that changes step, 24 B (15 to 18 B with gzip), as its
-  edit-in-place demo marks the field it focuses. Over the standard sequence, whose bytes are under
-  Requests and bytes for the sequence, with 2 page loads and 7 htmx answers that change step, that
-  comes to 288 B in each Datastar column against 168 B in htmx with gzip off, and 118 B against
-  118 B with gzip on (counted from the figures of Focus after a step change, each htmx answer
-  matched to the same kind of answer there).
+  Datastar and replaced in htmx, so without one focus falls to `<body>`. Datastar names the heading
+  once, in the page, 144 B (59 B with gzip) at every page load, and its answers carry nothing; htmx
+  names it in each answer that changes step, 24 B (15 to 18 B with gzip), as its edit-in-place demo
+  marks the field it focuses. Over the standard sequence (The sequence), not the focus check's,
+  whose bytes are under Requests and bytes for the sequence, with 2 page loads and 7 htmx answers
+  that change step, that comes to 288 B in each Datastar column against 168 B in htmx with gzip off,
+  and 118 B against 118 B with gzip on (counted from the figures of Focus after a step change, each
+  htmx answer matched to the same kind of answer there).
 - **A failing step answers 422 in htmx,** which the browser logs as an error in the console;
   Datastar answers 200, which it does not.
 - No column keeps a workaround.
