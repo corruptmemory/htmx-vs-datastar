@@ -250,14 +250,14 @@ which the panel names without counting.
 
 - **ds-sdk:** 139 lines (`ds/views.templ` 60, `dssdk/handlers.go` 79), nothing shared in the
   repository; datastar-go's package holds 995 lines of code outside the panel.
-- **ds-raw:** 150 lines (`ds/views.templ` 60, `dsraw/handlers.go` 90) + 196 shared
-  (`internal/dsraw` 85, `internal/sse` 111). Of the shared lines this example uses 71 of
-  `internal/dsraw` (all but `PatchSignals` and `ExecuteScript`) and the 57 of `internal/sse` that
+- **ds-raw:** 150 lines (`ds/views.templ` 60, `dsraw/handlers.go` 90) + 146 shared
+  (`internal/dsraw` 85, `internal/sse` 61). Of the shared lines this example uses 71 of
+  `internal/dsraw` (all but `PatchSignals` and `ExecuteScript`) and all 61 of `internal/sse`, which
   write events. Its handler is 11 lines longer than ds-sdk's, all in `/watch`: it renders each
   panel to a string before sending it, and answers 500 when the stream cannot start. `POST /start`
   is the same code in both columns.
-- **htmx:** 210 lines (`hx/handlers.go` 121, `hx/views.templ` 89) + 111 shared (`internal/sse`), of
-  which it uses the same 57 as ds-raw. Its extra lines carry the poll mode: the `/progress` route,
+- **htmx:** 210 lines (`hx/handlers.go` 121, `hx/views.templ` 89) + 61 shared (`internal/sse`), of
+  which it uses the same 61 as ds-raw. Its extra lines carry the poll mode: the `/progress` route,
   the mode in every route and the switch.
 
 ### Kill streams

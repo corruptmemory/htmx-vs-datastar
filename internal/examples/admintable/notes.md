@@ -402,8 +402,8 @@ without counting.
 
 - **ds-sdk:** 441 lines (`ds/signals.go` 57, `ds/views.templ` 204, `dssdk/handlers.go` 180),
   nothing shared in the repository.
-- **ds-raw:** 474 lines (`ds/signals.go` 57, `ds/views.templ` 204, `dsraw/handlers.go` 213) + 196
-  shared (`internal/dsraw` 85, `internal/sse` 111). It uses every function of `internal/dsraw`.
+- **ds-raw:** 474 lines (`ds/signals.go` 57, `ds/views.templ` 204, `dsraw/handlers.go` 213) + 146
+  shared (`internal/dsraw` 85, `internal/sse` 61). It uses every function of `internal/dsraw`.
   Its handler is 33 lines longer than ds-sdk's: it renders each element to a string before sending
   it, and answers 500 when a stream cannot start. The failed save is the same code in both
   columns.

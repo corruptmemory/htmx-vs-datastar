@@ -330,8 +330,8 @@ counting.
 
 - **ds-sdk:** 122 lines (`ds/signals.go` 35, `ds/views.templ` 33, `dssdk/handlers.go` 54) + 29
   shared (`sales-chart.js`).
-- **ds-raw:** 122 lines (`ds/signals.go` 35, `ds/views.templ` 33, `dsraw/handlers.go` 54) + 225
-  shared (`internal/dsraw` 85, `internal/sse` 111, `sales-chart.js` 29). Of the shared lines it
+- **ds-raw:** 122 lines (`ds/signals.go` 35, `ds/views.templ` 33, `dsraw/handlers.go` 54) + 175
+  shared (`internal/dsraw` 85, `internal/sse` 61, `sales-chart.js` 29). Of the shared lines it
   uses 49: `ReadSignals`, 20 of `internal/dsraw`, and `sales-chart.js`; nothing of `internal/sse`.
 - **htmx:** 101 lines (`hx/handlers.go` 38, `hx/views.templ` 63) + 29 shared (`sales-chart.js`).
 - `ds/signals.go` is Datastar's signal model, the page's signals and the answers' patches; htmx

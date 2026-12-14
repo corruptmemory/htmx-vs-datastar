@@ -336,9 +336,9 @@ From the source panel. Every column also uses `internal/domain/jobs` and
 
 - **ds-sdk:** 208 lines (`ds/views.templ` 93, `dssdk/handlers.go` 115), nothing shared in the
   repository.
-- **ds-raw:** 219 lines (`ds/views.templ` 93, `dsraw/handlers.go` 126) + 196 shared
-  (`internal/dsraw` 85, `internal/sse` 111).
-- **htmx:** 235 lines (`hx/handlers.go` 125, `hx/views.templ` 110) + 111 shared (`internal/sse`).
+- **ds-raw:** 219 lines (`ds/views.templ` 93, `dsraw/handlers.go` 126) + 146 shared
+  (`internal/dsraw` 85, `internal/sse` 61).
+- **htmx:** 235 lines (`hx/handlers.go` 125, `hx/views.templ` 110) + 61 shared (`internal/sse`).
 
 Each column reads the file and turns errors into messages in its own two small functions, `read`
 and `problem`, the same in all three.

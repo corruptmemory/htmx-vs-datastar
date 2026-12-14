@@ -193,14 +193,13 @@ panel names without counting.
 
 - **ds-sdk:** 99 lines (`ds/views.templ` 55, `dssdk/handlers.go` 44), nothing shared in the
   repository. It relies on datastar-go, whose package holds 995 lines of code outside the panel.
-- **ds-raw:** 113 lines (`ds/views.templ` 55, `dsraw/handlers.go` 58) + 196 shared
-  (`internal/dsraw` 85, `internal/sse` 111). Of the shared lines this example uses 51 of
-  `internal/dsraw` (all but `ReadSignals`, `PatchSignals` and `ExecuteScript`) and 57 of
-  `internal/sse` (the writer, not the splitter and parser the wire inspector uses). Its handler is
-  14 lines longer than ds-sdk's: it renders each view to a string before sending it, and answers
-  500 when the stream cannot start.
-- **htmx:** 125 lines (`hx/handlers.go` 58, `hx/views.templ` 67) + 111 shared (`internal/sse`), of
-  which it uses the same 57 as ds-raw. Its views hold a card and the stream's message, the same
+- **ds-raw:** 113 lines (`ds/views.templ` 55, `dsraw/handlers.go` 58) + 146 shared
+  (`internal/dsraw` 85, `internal/sse` 61). Of the shared lines this example uses 51 of
+  `internal/dsraw` (all but `ReadSignals`, `PatchSignals` and `ExecuteScript`) and all 61 of
+  `internal/sse`. Its handler is 14 lines longer than ds-sdk's: it renders each view to a string
+  before sending it, and answers 500 when the stream cannot start.
+- **htmx:** 125 lines (`hx/handlers.go` 58, `hx/views.templ` 67) + 61 shared (`internal/sse`), of
+  which it uses the same 61 as ds-raw. Its views hold a card and the stream's message, the same
   card with `hx-swap-oob`, as two templates over one private one.
 
 ### Kill streams
@@ -267,7 +266,7 @@ Read from source, datastar-go v1.2.2, with what the lab showed:
   (`datastar/sse.go:20`, `:55`, `:148-149`). Here one goroutine, the handler's, writes each stream
   (`dssdk/handlers.go:25-48`), so the lock is never contended.
 - Neither the SDK nor `internal/dsraw` handles a `\r` in the HTML: both split it on `\n` alone
-  (`datastar/elements.go:131-136`; `internal/dsraw/dsraw.go:85`, `internal/sse/sse.go:44`), and a
+  (`datastar/elements.go:131-136`; `internal/dsraw/dsraw.go:85`, `internal/sse/sse.go:47`), and a
   client ends an event-stream line at a lone `\r` too: the
   [event-stream format](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream)
   separates lines by CRLF, LF or a lone CR, and both libraries' parsers split there (Datastar

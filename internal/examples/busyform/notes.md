@@ -340,8 +340,8 @@ without counting.
 
 - **ds-sdk:** 136 lines (`ds/signals.go` 11, `ds/views.templ` 73, `dssdk/handlers.go` 52),
   nothing shared in the repository.
-- **ds-raw:** 148 lines (`ds/signals.go` 11, `ds/views.templ` 73, `dsraw/handlers.go` 64) + 196
-  shared (`internal/dsraw` 85, `internal/sse` 111).
+- **ds-raw:** 148 lines (`ds/signals.go` 11, `ds/views.templ` 73, `dsraw/handlers.go` 64) + 146
+  shared (`internal/dsraw` 85, `internal/sse` 61).
 - **htmx:** 129 lines (`hx/handlers.go` 34, `hx/views.templ` 95, the `<style>` rules included).
 
 ### The SDK against the standard library
