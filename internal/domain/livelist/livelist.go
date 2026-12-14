@@ -35,10 +35,10 @@ var (
 
 // Item is one entry of the list.
 type Item struct {
-	ID   int
-	Text string
-	Done bool
-	By   string // the user who added it
+	ID   int    `json:"id"`
+	Text string `json:"text"`
+	Done bool   `json:"done"`
+	By   string `json:"by"` // the user who added it
 }
 
 // View is the list as a page shows it.
@@ -112,13 +112,15 @@ func New() *List {
 	return l
 }
 
-// restart puts the starting items back.
+// restart puts the starting items back, with ids 1 to 3. The next id never
+// falls, so no item added later takes an id an earlier one had, and a stale
+// request cannot reach a different item.
 func (st *state) restart() {
-	st.items, st.nextID = nil, 1
-	for _, text := range startItems {
-		st.items = append(st.items, Item{ID: st.nextID, Text: text, By: DefaultUser})
-		st.nextID++
+	st.items = nil
+	for i, text := range startItems {
+		st.items = append(st.items, Item{ID: i + 1, Text: text, By: DefaultUser})
 	}
+	st.nextID = max(st.nextID, len(startItems)+1)
 }
 
 func (st *state) view() View {

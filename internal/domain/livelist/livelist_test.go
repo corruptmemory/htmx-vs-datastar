@@ -237,6 +237,7 @@ func TestReset(t *testing.T) {
 		defer stopWatch()
 		notified(sub)
 		l.Add("extra", "Bea")
+		l.Add("more", "Bea") // ids 4 and 5
 		l.SetDone(1, true)
 		l.Delete(2)
 		notified(sub)
@@ -249,8 +250,16 @@ func TestReset(t *testing.T) {
 		if len(v.Items) != 3 || v.Items[0] != (Item{1, "Book the meeting room", false, "Ada"}) || v.Connected != 1 {
 			t.Errorf("View after Reset = %+v", v)
 		}
-		if it, _ := l.Add("again", "Ada"); it.ID != 4 {
-			t.Errorf("id after Reset = %d, want 4", it.ID)
+		if it, _ := l.Add("again", "Ada"); it.ID != 6 {
+			t.Errorf("id after Reset = %d, want 6", it.ID)
+		}
+		for _, id := range []int{4, 5} {
+			if err := l.SetDone(id, true); !errors.Is(err, ErrNotFound) {
+				t.Errorf("SetDone(%d) after Reset = %v, want ErrNotFound", id, err)
+			}
+			if err := l.Delete(id); !errors.Is(err, ErrNotFound) {
+				t.Errorf("Delete(%d) after Reset = %v, want ErrNotFound", id, err)
+			}
 		}
 	})
 }
@@ -269,7 +278,7 @@ func TestSnapshot(t *testing.T) {
 		if string(a) != string(b) {
 			t.Errorf("snapshots differ: %s / %s", a, b)
 		}
-		for _, want := range []string{"Water the plants", `"connected":1`, "shared by every session"} {
+		for _, want := range []string{`"items":[{"id":1,"text":"Book the meeting room","done":false,"by":"Ada"}`, "Water the plants", `"connected":1`, `"scope":"This list is shared by every session."`} {
 			if !strings.Contains(string(a), want) {
 				t.Errorf("snapshot %s lacks %q", a, want)
 			}
