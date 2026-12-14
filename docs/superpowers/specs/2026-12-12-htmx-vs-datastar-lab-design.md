@@ -34,7 +34,9 @@ by handlers written with the SDK and once by handlers written with the standard 
   three live implementations side by side, each with inspectors for the wire and for state.
 - For every example, three implementations of the same behaviour:
   - **ds-sdk**: Datastar, Go handlers using `github.com/starfederation/datastar-go`.
-  - **ds-raw**: Datastar, the same page, Go handlers using the standard library only.
+  - **ds-raw**: Datastar, the same page, Go handlers using the standard library only. Where an
+    example's Datastar columns do no server-side Datastar work, both share one handler with no SDK,
+    as 8a and 8b do.
   - **htmx**: htmx 4, Go handlers using the standard library (htmx has no Go SDK).
 - Inspectors that make the comparison visible without the browser's dev tools: every request and
   response of each pane (server-sent events included, one entry per event), the server's state for
@@ -175,6 +177,8 @@ once. Everything Datastar-specific in `dsraw` (event names, the `elements`/`sele
 lines, reading signals from the `datastar` query parameter or the JSON body, the
 `Datastar-Request` header) is written in the example or in one small shared helper package,
 `internal/dsraw`. The difference between the ds-sdk and ds-raw columns is then what the SDK buys.
+Where an example's Datastar columns do no server-side Datastar work (no signals read, no events
+sent), both share one handler with no SDK, in the example's `ds` package, as 8a and 8b do.
 
 **Counting shared code (a design call).** A shared package is counted once, not per example. Each
 column's source panel shows the example's own lines plus the shared packages it uses as a separate
@@ -338,7 +342,9 @@ Notes on these:
   the expected fragment or events. A small test helper parses SSE frames.
 - **SDK against raw:** for each Datastar example, the ds-sdk and ds-raw handlers, given the same
   signals and state, must produce equivalent events (same event types, same patched elements and
-  signals, ignoring formatting the SDK chooses). This keeps the ds-raw column honest.
+  signals, ignoring formatting the SDK chooses). This keeps the ds-raw column honest. Where an
+  example's Datastar columns do no server-side Datastar work, both share one handler with no SDK,
+  as 8a and 8b do, and the test checks that both columns serve it alike.
 - **Inspector:** the bytes the client receives equal the bytes recorded (within the body limit);
   events split correctly; flushing still works through the wrapper; a slow subscriber never blocks
   a response.
