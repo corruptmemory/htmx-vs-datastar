@@ -11,14 +11,35 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
 )
 
-// TestWatchFailureLogged breaks the stream after its headers: one log line
-// names the example, column and path, and none when the client has gone.
+// TestWatchFailureLogged breaks the stream at its first event, the panel
+// with no job, and at a later update of a running job, after the panel and
+// one update: each time one log line names the example, column and path, and
+// none when the client has gone.
 func TestWatchFailureLogged(t *testing.T) {
-	runner := jobs.NewRunner(clock.System{}, 1)
-	defer runner.Close()
-	ssetest.CheckStreamFailure(t, New(base, runner), func(ctx context.Context) *http.Request {
-		return request(ctx, "GET", "/watch", "")
-	}, "longjob", "htmx", "/watch")
+	tests := []struct {
+		name  string
+		start bool // whether a job runs before the stream opens
+		sent  int  // the events sent before the stream breaks
+	}{
+		{"panel", false, 0},
+		{"later update", true, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				runner := jobs.NewRunner(clock.System{}, 1)
+				defer runner.Close()
+				if tt.start {
+					if _, err := runner.Start(sess, jobs.Spec{Steps: jobs.DefaultSteps}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				ssetest.CheckStreamFailureAfter(t, New(base, runner), tt.sent, func(ctx context.Context) *http.Request {
+					return request(ctx, "GET", "/watch", "")
+				}, "longjob", "htmx", "/watch")
+			})
+		})
+	}
 }
 
 // TestClosedRunner sends each action to a closed runner, with a live

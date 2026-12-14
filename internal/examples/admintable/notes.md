@@ -132,10 +132,17 @@ patch mode of the table (below); the rest are the choices the pattern needed.
   and Cancel answer with marks Edit. After settling, htmx 4 focuses the first `[autofocus]` in what
   it swapped in (read from source, `htmx.org@4.0.2 dist/htmx.js:1196-1200`, `:1503-1508`); the live
   demo of htmx's edit-in-place pattern marks its form's name field the same way
-  ([edit in place](https://four.htmx.org/patterns/edit-in-place)). The table's rows and a failed
-  save's edit row carry none. Each row answer carries the 10 B (Findings).
-- A failed save answers 422 with the edit row; htmx 4 swaps every status but 204 and 304
-  (`htmx.org@4.0.2 dist/htmx.js:203`), so no setting is needed.
+  ([edit in place](https://four.htmx.org/patterns/edit-in-place)). The table's rows carry none,
+  and neither does a failed save's edit row: htmx also focuses an `[autofocus]` in a row it
+  morphs (`:1441-1443`). Each row answer carries the 10 B (Findings).
+- A failed save answers 422 with the edit row and `HX-Reswap: outerMorph`, which "overrides the
+  swap style used when inserting the response"
+  ([HX-Reswap](https://four.htmx.org/reference/headers/HX-Reswap/)), here the `outerHTML` that
+  `<main>` sets. That swap replaced the row and left focus on `<body>`. `outerMorph` "Morphs
+  entire element, preserving state and focus"
+  ([hx-swap](https://four.htmx.org/reference/attributes/hx-swap/)): the row keeps its elements, and
+  focus stays on Save, where Datastar's morph keeps it (Findings). htmx 4 swaps every status but
+  204 and 304 (`htmx.org@4.0.2 dist/htmx.js:203`), so the 422 needs no setting.
 - The URL: `GET /rows` answers with `HX-Push-Url` (`hx/handlers.go:78`). On Back, htmx asks for the
   URL itself with `HX-History-Restore-Request: true` and swaps the body
   (`htmx.org@4.0.2 dist/htmx.js:1633-1672`), so `GET /` answers the whole page.
@@ -167,8 +174,8 @@ patches nothing for a non-200 answer (read from source,
   the two `PUT`s 394 B and 416 B of JSON and the bulk `POST` 325 B.
 - **Browser, htmx:** the URL and the form fields. The client panel showed `q` and `role`; the
   hidden inputs hold only what differs from the default. The sequence's URLs carried 4 to 22
-  characters of query (`q=an&role=&page=1`), the `PUT` 63 B of form fields and the bulk `POST`
-  29 B (`q=&role=&id=361&id=106&id=144`).
+  characters of query (`q=an&role=&page=1`), the two `PUT`s 36 B and 60 B of form fields and the
+  bulk `POST` 30 B (`q=an&role=&id=55&id=250&id=440`).
 
 ### Requests and bytes for the sequence
 
@@ -186,7 +193,11 @@ Bytes per answer, gzip off / gzip on, as the wire panel counts them (response bo
 one run in headless Brave at 0 ms of latency. With gzip on, a sequence's total varies by a few
 bytes between runs of the same build (ds-sdk 13,961 B and 13,964 B on the build before the table
 requests were filtered, htmx 13,164 B to 13,184 B). Each comparison below sets a variant against
-a baseline measured on the same build, so its figures carry that spread.
+a baseline measured on the same build, so its figures carry that spread. The htmx column was
+measured again by the same steps once its failed save answered with `HX-Reswap` (Configuration),
+three runs on that build and three on the one before it: with gzip off the page and every answer
+came out as below, and with gzip on each was within 3 B of it, the page 1,829 B and the 11 requests
+13,181 B in all six runs.
 
 | step | ds-sdk | ds-raw | htmx |
 |---|---|---|---|
@@ -324,12 +335,15 @@ ds-sdk), and htmx's Back, a whole page, was the largest answer, 1,891 B.
 
 Checked in headless Brave at 0 ms of latency, gzip on and off, with the keyboard alone, Tab, Enter
 and typing, after one programmatic focus on the first row's Edit (user 102): Edit; type " Q" at the
-end of the name and Save; Edit; Cancel; Edit; replace Email with "bad" and Save; Cancel, in htmx
-after a second programmatic focus on Email, since the failed save left focus on `<body>`. After
-each answer the check read `document.activeElement` in each pane. In all three panes, each Edit
-put focus on the row's Name field, and each Save and Cancel on the row's Edit. Without the change,
-htmx left focus on `<body>` each time; Datastar's morph kept it on the element pressed, which
-became Save after Edit, Delete after Cancel, and Edit after Save.
+end of the name and Save; Edit; Cancel; Edit; replace Email with "bad" and Save; Cancel. After each
+answer the check read `document.activeElement` in each pane. In all three panes, each Edit put focus
+on the row's Name field, each Save and Cancel on the row's Edit, and the failed save left it on
+Save. Without the focus markup, htmx left focus on `<body>` each time; Datastar's morph kept it on
+the element pressed, which became Save after Edit, Delete after Cancel, and Edit after Save. Before
+htmx's failed save answered with `HX-Reswap`, it too left focus on `<body>`, and the Tab that
+followed went to a checkbox in another row. In a second check, two failed saves in a row kept the
+row and its Save as the same elements, a property set on each before the first still on it, with
+focus on Save, in all three panes; a valid save then showed the display row, focus on Edit.
 
 Bytes, from the same check, gzip off / gzip on; with gzip off each answer was its raw size:
 
@@ -346,10 +360,16 @@ The page did not change in any column: its rows carry no focus.
   Datastar columns: 13 B less on each row answer (6 to 8 B with gzip), but no focus moved: after
   Edit it stayed on the element pressed, morphed into Save, and after Cancel on the one morphed into
   Delete. Datastar has no focus code, and the browser acts on `autofocus` when a page loads.
-- **Known gaps.** A failed save leaves focus on Save in Datastar, whose morph keeps it, and on
-  `<body>` in htmx, whose swap replaces the row; neither marks the invalid field. Delete replaces
-  the table, and focus was on `<body>` after it in all three panes, as after the table answers
-  (Configuration).
+- **htmx, not adopted: `autofocus` on Save.** Built: a failed save's edit row marked Save
+  `autofocus`, which htmx focuses after the swap, as it does Edit (Configuration). Focus ended on
+  Save in the check above, gzip off and on, but the answer grew by the 10 B: 714 / 354 against
+  704 / 348 there, and 712 / 353 against 702 / 345 in the sequence, whose 11 requests came to
+  80,184 B and 13,189 B against 80,174 B and 13,181 B. `HX-Reswap` adds nothing to the body; its
+  header, 19 characters of name and value, is not counted, since the wire panel counts response
+  bodies. Adopted for that, and because the morph leaves focus where it was, as Datastar's does,
+  where `autofocus` moves it to Save.
+- Delete replaces the table, and focus was on `<body>` after it in all three panes, as after the
+  table answers (Configuration). No column moves focus to the invalid field after a failed save.
 
 ### Typing while a request is in flight
 
@@ -407,7 +427,7 @@ without counting.
   Its handler is 33 lines longer than ds-sdk's: it renders each element to a string before sending
   it, and answers 500 when a stream cannot start. The failed save is the same code in both
   columns.
-- **htmx:** 351 lines (`hx/handlers.go` 130, `hx/views.templ` 221).
+- **htmx:** 352 lines (`hx/handlers.go` 131, `hx/views.templ` 221).
 - Datastar's views hold what the server does with the signals: their type, the selected IDs, and
   the signals to patch after a table, an edit and a save. htmx gets the same from form fields.
 

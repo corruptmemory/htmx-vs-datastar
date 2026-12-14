@@ -89,6 +89,36 @@ func TestDeleteConfirmationNamesTheUser(t *testing.T) {
 	}
 }
 
+// TestEditRowFocus checks the elements of an edit row marked autofocus,
+// which htmx focuses once it swaps or morphs the row in: the name field alone
+// when the row opens, and none after a failed save, whose morph leaves focus
+// where it was.
+func TestEditRowFocus(t *testing.T) {
+	u := users.User{ID: 7, Name: "Ada Rowan", Email: "ada@example.com", Role: users.RoleAdmin, Created: time.Unix(0, 0)}
+	e := users.Edit{Name: u.Name, Email: "bad", Role: string(u.Role)}
+	failed := &users.ValidationError{Errors: []users.FieldError{{Field: "email", Message: "Enter an email address like name@example.com."}}}
+	tests := []struct {
+		name string
+		ve   *users.ValidationError
+		want string // the element marked autofocus, or "" for none
+	}{
+		{"opened", nil, `<input name="name" value="Ada Rowan" aria-label="Name" autofocus>`},
+		{"failed save", failed, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			row := render(t, EditRow(base, u, e, tt.ve, users.Query{}))
+			n := strings.Count(row, "autofocus")
+			switch {
+			case tt.want == "" && n != 0:
+				t.Errorf("autofocus appears %d times, want none: %q", n, row)
+			case tt.want != "" && (n != 1 || !strings.Contains(row, tt.want)):
+				t.Errorf("autofocus appears %d times, want once, on %s: %q", n, tt.want, row)
+			}
+		})
+	}
+}
+
 // TestTableMarksNoFocus checks that the table, on the page and in every
 // answer that swaps it, marks no element autofocus: only a single row's
 // answer moves focus.

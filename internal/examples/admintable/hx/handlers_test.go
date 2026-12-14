@@ -216,12 +216,22 @@ func TestEditSaveCancel(t *testing.T) {
 	})
 }
 
+// TestPutInvalid422 checks a failed save's answer: 422 with the edit row and
+// its messages, which HX-Reswap has htmx morph into the row, keeping the
+// focused Save, and nothing in it marked autofocus.
 func TestPutInvalid422(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := users.NewStore(clock.System{}, 1)
 		defer store.Close()
 		u, _ := store.Get(sess, 5)
-		row := body(t, New(base, store), "PUT", "/users/5?sort=role", "name=&email=x&role=viewer", http.StatusUnprocessableEntity)
+		rec := serve(New(base, store), request(t.Context(), "PUT", "/users/5?sort=role", "name=&email=x&role=viewer"))
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("PUT = %d %q, want 422", rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("HX-Reswap"); got != "outerMorph" {
+			t.Errorf("HX-Reswap %q, want outerMorph", got)
+		}
+		row := html.UnescapeString(rec.Body.String())
 		for _, s := range []string{`<tr id="user-5"`, "Enter a name.", "Enter an email address like name@example.com.",
 			`name="email" value="x"`, `hx-put="` + base + `/users/5?sort=role"`} {
 			if !strings.Contains(row, s) {
@@ -231,7 +241,6 @@ func TestPutInvalid422(t *testing.T) {
 		if n := strings.Count(row, `aria-invalid="true"`); n != 2 {
 			t.Errorf("%d fields marked invalid, want 2", n)
 		}
-		// Only an edit row that opens marks its first field autofocus.
 		if strings.Contains(row, "autofocus") {
 			t.Errorf("invalid save: row marks autofocus: %q", row)
 		}

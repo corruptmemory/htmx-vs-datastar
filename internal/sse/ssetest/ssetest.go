@@ -1,8 +1,8 @@
 // Package ssetest helps test handlers that answer with server-sent events:
 // it serves a stream for a while and returns its events, parses a recorded
-// stream, offers a ResponseWriter on which no stream can start and one on
-// which a started stream fails, and checks that a handler logs a failed
-// stream once.
+// stream, offers ResponseWriters on which no stream can start, on which a
+// started stream fails at once and on which it fails after some writes, and
+// checks that a handler logs a failed stream once.
 package ssetest
 
 import (
@@ -77,6 +77,31 @@ func (FailWrite) Write([]byte) (int, error) { return 0, ErrBroken }
 // [http.ResponseController] flushes.
 func (f FailWrite) Unwrap() http.ResponseWriter { return f.ResponseWriter }
 
+// FailAfter is a ResponseWriter that flushes, passes its first Writes writes
+// through and fails every later write with [ErrBroken], so a stream sends
+// that many events and then breaks, as one does when the client goes away
+// partway through. Package sse's writer and datastar-go each send an event in
+// one write. A FailAfter is for one goroutine.
+type FailAfter struct {
+	http.ResponseWriter
+	// Writes is how many more writes pass through.
+	Writes int
+}
+
+// Write passes p through while f.Writes is above zero, counting it down, and
+// fails with [ErrBroken] once it is zero.
+func (f *FailAfter) Write(p []byte) (int, error) {
+	if f.Writes <= 0 {
+		return 0, ErrBroken
+	}
+	f.Writes--
+	return f.ResponseWriter.Write(p)
+}
+
+// Unwrap returns the underlying ResponseWriter, which a
+// [http.ResponseController] flushes.
+func (f *FailAfter) Unwrap() http.ResponseWriter { return f.ResponseWriter }
+
 // CaptureLog points the standard logger at a buffer until t ends, then
 // restores its output and flags. It returns the buffer. Tests that capture
 // the standard logger must not run in parallel.
@@ -94,22 +119,50 @@ func CaptureLog(t testing.TB) *bytes.Buffer {
 }
 
 // CheckStreamFailure checks how h reports a stream that breaks after it
-// started. It serves the request that newRequest makes twice, on a
-// [FailWrite]. While the request's context is live, h must start an event
-// stream and log exactly one line, which holds every string in want. With the
-// context canceled before the request, h must log nothing: the client has
-// gone, which is not a failure. It must not be used in parallel tests.
+// started, at its first event: it is [CheckStreamFailureAfter] with n of
+// zero, whose writer fails every write as a [FailWrite] does.
 func CheckStreamFailure(t *testing.T, h http.Handler, newRequest func(ctx context.Context) *http.Request, want ...string) {
+	t.Helper()
+	CheckStreamFailureAfter(t, h, 0, newRequest, want...)
+}
+
+// CheckStreamFailureAfter checks how h reports a stream that breaks once it
+// has sent n events. It serves the request that newRequest makes twice, on a
+// [FailAfter] that passes n writes. While the request's context is live, h
+// must start an event stream, send n events, log exactly one line, which
+// holds every string in want, and return within a minute. With the context
+// canceled before the request, h must log nothing: the client has gone,
+// which is not a failure. A stream whose events wait on timers needs a
+// testing/synctest bubble, where time passes as soon as every goroutine in
+// the bubble is waiting. It must not be used in parallel tests.
+func CheckStreamFailureAfter(t *testing.T, h http.Handler, n int, newRequest func(ctx context.Context) *http.Request, want ...string) {
 	t.Helper()
 	buf := CaptureLog(t)
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(FailWrite{rec}, newRequest(t.Context()))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r := newRequest(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.ServeHTTP(&FailAfter{ResponseWriter: rec, Writes: n}, r)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Minute):
+		cancel()
+		<-done
+		t.Error("live context: the handler went on for a minute after its stream broke")
+	}
 	if got := rec.Header().Get("Content-Type"); got != "text/event-stream" {
 		t.Errorf("live context: Content-Type %q, want text/event-stream: no stream started", got)
 	}
-	if n := strings.Count(buf.String(), "\n"); n != 1 {
-		t.Errorf("live context: log has %d lines, want exactly 1: %q", n, buf.String())
+	if got := len(Parse(t, rec.Body.Bytes())); got != n {
+		t.Errorf("live context: %d events sent before the break, want %d", got, n)
+	}
+	if lines := strings.Count(buf.String(), "\n"); lines != 1 {
+		t.Errorf("live context: log has %d lines, want exactly 1: %q", lines, buf.String())
 	}
 	for _, w := range want {
 		if !strings.Contains(buf.String(), w) {
@@ -118,9 +171,9 @@ func CheckStreamFailure(t *testing.T, h http.Handler, newRequest func(ctx contex
 	}
 
 	buf.Reset()
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	h.ServeHTTP(FailWrite{httptest.NewRecorder()}, newRequest(ctx))
+	gone, cancelGone := context.WithCancel(t.Context())
+	cancelGone()
+	h.ServeHTTP(&FailAfter{ResponseWriter: httptest.NewRecorder(), Writes: n}, newRequest(gone))
 	if buf.Len() != 0 {
 		t.Errorf("canceled context: log %q, want none", buf.String())
 	}

@@ -63,10 +63,7 @@ example does not stage.
 Observed in the lab in headless Brave over HTTP/2, with latency at 0 ms. Statements read from
 source rather than seen say so and cite the file and line. KB means 1,024 B.
 
-**A closed store.** The feed has no action to refuse: after it is closed, `/stream` sends its first
-message and ends in every column. A 503 would patch nothing in Datastar (read from source,
-`library/src/plugins/actions/fetch.ts:594-607`), and htmx 4 would swap its text body into the
-target, since `noSwap` is only 204 and 304 (`htmx.org@4.0.2 dist/htmx.js:203`, `:2272-2285`).
+**A closed store.** A closed feed's `/stream` sends its first message and ends, in every column.
 
 ### Where the state lived
 

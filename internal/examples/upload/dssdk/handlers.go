@@ -148,10 +148,10 @@ func problem(err error) string {
 	return ""
 }
 
-// logStream logs err, a failure to write to r's event stream, unless r's
-// context is done: a client that has gone is no failure.
+// logStream logs err, a failure to write to r's event stream, unless err is
+// nil or r's context is done: a client that has gone is no failure.
 func logStream(r *http.Request, err error) {
-	if r.Context().Err() == nil {
+	if err != nil && r.Context().Err() == nil {
 		log.Printf("upload ds-sdk %s: stream: %v", r.URL.Path, err)
 	}
 }

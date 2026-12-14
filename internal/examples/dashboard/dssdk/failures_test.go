@@ -12,16 +12,29 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
 )
 
-// TestStreamFailureLogged breaks the stream after its headers: one log line
-// names the example, column and path, and none when the client has gone.
+// TestStreamFailureLogged breaks the stream at its first event, the
+// snapshot, and at a later update, after the snapshot and one update: each
+// time one log line names the example, column and path, and none when the
+// client has gone.
 func TestStreamFailureLogged(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		feed := metrics.NewFeed(clock.System{}, 1, metrics.DefaultSpecs)
-		defer feed.Close()
-		ssetest.CheckStreamFailure(t, New(base, feed), func(ctx context.Context) *http.Request {
-			return httptest.NewRequestWithContext(ctx, "GET", "/stream", nil)
-		}, "dashboard", "ds-sdk", "/stream")
-	})
+	tests := []struct {
+		name string
+		sent int // the events sent before the stream breaks
+	}{
+		{"snapshot", 0},
+		{"later update", 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				feed := metrics.NewFeed(clock.System{}, 1, metrics.DefaultSpecs)
+				defer feed.Close()
+				ssetest.CheckStreamFailureAfter(t, New(base, feed), tt.sent, func(ctx context.Context) *http.Request {
+					return httptest.NewRequestWithContext(ctx, "GET", "/stream", nil)
+				}, "dashboard", "ds-sdk", "/stream")
+			})
+		})
+	}
 }
 
 // TestStreamOnClosedFeed opens the stream of a closed feed: it sends the

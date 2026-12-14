@@ -1,9 +1,11 @@
 package ssetest
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -66,5 +68,28 @@ func TestNoFlush(t *testing.T) {
 	err := http.NewResponseController(NoFlush{httptest.NewRecorder()}).Flush()
 	if err == nil {
 		t.Error("a NoFlush flushed")
+	}
+}
+
+// TestFailAfter sends three events through package sse's writer on a
+// FailAfter: the first Writes reach the recorder and the rest fail.
+func TestFailAfter(t *testing.T) {
+	for _, writes := range []int{0, 1, 2} {
+		t.Run(strconv.Itoa(writes), func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			stream, err := sse.NewWriter(&FailAfter{ResponseWriter: rec, Writes: writes}, httptest.NewRequest("GET", "/watch", nil))
+			if err != nil {
+				t.Fatalf("NewWriter: %v", err)
+			}
+			for i := range 3 {
+				err := stream.Send(sse.Event{Data: "x"})
+				if broken := i >= writes; broken != errors.Is(err, ErrBroken) || (!broken && err != nil) {
+					t.Errorf("event %d: Send = %v, want ErrBroken %t", i+1, err, broken)
+				}
+			}
+			if got := len(Parse(t, rec.Body.Bytes())); got != writes {
+				t.Errorf("%d events reached the recorder, want %d", got, writes)
+			}
+		})
 	}
 }

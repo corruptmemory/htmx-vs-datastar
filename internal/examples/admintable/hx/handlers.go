@@ -29,7 +29,8 @@ import (
 //     focus.
 //   - PUT /users/{id} saves the form fields name, email and role and
 //     answers with the display row, whose Edit takes focus, or, when they
-//     are invalid, 422 with the edit row and the messages.
+//     are invalid, 422 with the edit row and the messages, which htmx
+//     morphs into the row, as HX-Reswap asks, so focus stays where it was.
 //   - DELETE /users/{id} deletes the user and answers with the table and a
 //     message.
 //   - POST /bulk/activate and POST /bulk/deactivate set the users in the
@@ -110,6 +111,8 @@ func New(base string, store *users.Store) http.Handler {
 				fail(w, r, v, err)
 				return
 			}
+			// A morph keeps the row's elements, and focus with them.
+			w.Header().Set("HX-Reswap", "outerMorph")
 			templ.Handler(EditRow(base, u, e, ve, users.ParseQuery(v)), templ.WithStatus(http.StatusUnprocessableEntity)).ServeHTTP(w, r)
 			return
 		}
