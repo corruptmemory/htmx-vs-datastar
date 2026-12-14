@@ -332,6 +332,21 @@ body.compare {
   text-overflow: ellipsis;
 }
 
+/* In a narrow pane an exchange's response type gives way first, then its
+   path, down to the width compare.js gives it (its first 8 characters and
+   an ellipsis); the status, the sizes and the time stay whole. The type is
+   in the exchange's details too. */
+.wire .type {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wire .type::after {
+  content: " ·";
+}
+
 /* A stream's events and its end sit under its exchange. */
 .wire .event,
 .wire .end {

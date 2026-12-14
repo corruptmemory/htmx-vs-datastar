@@ -131,13 +131,17 @@
     const summary = el("summary");
     const type = (entry.respType || "").split(";")[0];
     const bytes = isStream(entry) ? "stream" : sizes(entry.wireBytes, entry.rawBytes);
+    const path = el("span", "path", target(entry));
+    // A narrow pane cuts the path, but never below its first 8 characters.
+    path.style.minWidth = Math.min(path.textContent.length, 8) + "ch";
     summary.append(
       el("span", "req", "#" + entry.req),
       el("span", "method", entry.method),
-      el("span", "path", target(entry)),
+      path,
       el("span", "meta", entry.proto),
       el("span", statusClass(entry.status), entry.status || "–"),
-      el("span", "meta", [type, bytes, entry.elapsedMs + " ms"].filter(Boolean).join(" · ")),
+      ...(type ? [el("span", "meta type", type)] : []),
+      el("span", "meta", bytes + " · " + entry.elapsedMs + " ms"),
     );
     summary.title = entry.path + (entry.query ? "?" + entry.query : "");
     details.append(summary);
