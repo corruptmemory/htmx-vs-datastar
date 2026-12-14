@@ -5,6 +5,7 @@ package sales
 import (
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
@@ -130,6 +131,8 @@ func (b *Book) ParseRange(from, to string) (time.Time, time.Time, error) {
 // Range returns the figures of the days from through to, both included. It
 // fails with a [*RangeError] when they are out of order or outside the book.
 func (b *Book) Range(from, to time.Time) (Series, error) {
+	// Truncate counts from the zero time, which is midnight UTC, so on a UTC
+	// time it gives midnight UTC of the same date.
 	from, to = from.UTC().Truncate(24*time.Hour), to.UTC().Truncate(24*time.Hour)
 	f, t, err := b.ParseRange(from.Format(dateLayout), to.Format(dateLayout))
 	if err != nil {
@@ -164,7 +167,7 @@ func (b *Book) Snapshot(sess session.ID) any {
 		"days":     Days,
 		"first":    b.first.Format(dateLayout),
 		"last":     b.Last().Format(dateLayout),
-		"channels": Channels,
+		"channels": slices.Clone(Channels),
 		"units":    units,
 		"dollars":  dollars,
 	}

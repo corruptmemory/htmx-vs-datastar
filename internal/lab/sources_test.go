@@ -103,6 +103,9 @@ func TestEndsInComment(t *testing.T) {
 		{"templ open html comment", SourceTempl, "<!-- a\n<p>hi</p>\n", true},
 		{"js glob in a string", SourceJS, "const g = \"src/*.js\";\n", false},
 		{"js opener in a multi-line template literal", SourceJS, "const t = `a\n/* b`;\n", true},
+		{"templ opener in a single-quoted attribute", SourceTempl, "<p class='a/*b'>hi</p>\n", true},
+		{"templ opener in a double-quoted attribute", SourceTempl, "<p class=\"a/*b\">hi</p>\n", false},
+		{"js opener after an escaped backtick", SourceJS, "const t = `a\\`/*b`;\n", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

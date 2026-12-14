@@ -219,7 +219,8 @@ func (cw *captureWriter) Header() http.Header { return cw.wire.w.Header() }
 // its bytes as the server would; a flush, or the handler's return, sends a
 // held status untyped. Any other status is sent at once. As on the server's
 // own writer, the header is fixed here: a held status is sent with the header
-// as it stood at this call, so a header set later is not sent. When the
+// as it stood at this call, so a header set later is not sent, except one set
+// with [http.TrailerPrefix], which goes out as a trailer. When the
 // status is sent, the response becomes an event stream or not, and
 // compressed or not, and a stream's exchange entry is recorded.
 //
@@ -249,14 +250,22 @@ func (cw *captureWriter) WriteHeader(code int) {
 }
 
 // release sends the held status with the header as it stood when the status
-// was given, and typ as its Content-Type unless typ is "", compressing it as
-// [captureWriter.sendHeader] does when compress is set. It then passes each
-// status given while this one was held to the server's writer, which logs it
-// as superfluous.
+// was given, plus any header set with [http.TrailerPrefix] since, which the
+// server sends as a trailer, and typ as its Content-Type unless typ is "",
+// compressing it as [captureWriter.sendHeader] does when compress is set. It
+// then passes each status given while this one was held to the server's
+// writer, which logs it as superfluous.
 func (cw *captureWriter) release(typ string, compress bool) {
 	h := cw.Header()
+	trailers := http.Header{}
+	for name, values := range h {
+		if strings.HasPrefix(name, http.TrailerPrefix) {
+			trailers[name] = values
+		}
+	}
 	clear(h)
 	maps.Copy(h, cw.heldHeader)
+	maps.Copy(h, trailers)
 	if typ != "" {
 		h.Set("Content-Type", typ)
 	}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -25,6 +27,19 @@ func goodDraft() Draft {
 	return Draft{Workspace: "Brook Labs", Email: "ada@example.com", TimeZone: "UTC", Theme: "dark", Digest: true, Host: "db.example.com", Port: "5432"}
 }
 
+// saveDraft keeps dr as sess's draft, at step, through MergeStep and SetStep.
+func saveDraft(t *testing.T, d *Desk, id session.ID, step int, dr Draft) {
+	t.Helper()
+	for n := 1; n < Steps; n++ {
+		if _, _, err := d.MergeStep(id, n, dr); err != nil {
+			t.Fatalf("MergeStep(%d): %v", n, err)
+		}
+	}
+	if err := d.SetStep(id, step); err != nil {
+		t.Fatalf("SetStep(%d): %v", step, err)
+	}
+}
+
 func TestValidateSteps(t *testing.T) {
 	const (
 		wsEmpty = "Enter a workspace name."
@@ -41,12 +56,8 @@ func TestValidateSteps(t *testing.T) {
 		{"workspace empty", 1, func(d *Draft) { d.Workspace = "  " }, []FieldError{{"workspace", wsEmpty}}},
 		{"workspace short", 1, func(d *Draft) { d.Workspace = "ab" }, []FieldError{{"workspace", wsRule}}},
 		{"workspace three", 1, func(d *Draft) { d.Workspace = " abc " }, nil},
-		{"workspace forty", 1, func(d *Draft) {
-			d.Workspace = "ééééééééééééééééééééééééééééééééééééééé"
-		}, nil},
-		{"workspace forty-one", 1, func(d *Draft) {
-			d.Workspace = "ééééééééééééééééééééééééééééééééééééééééé"
-		}, []FieldError{{"workspace", wsRule}}},
+		{"workspace forty", 1, func(d *Draft) { d.Workspace = strings.Repeat("é", 40) }, nil},
+		{"workspace forty-one", 1, func(d *Draft) { d.Workspace = strings.Repeat("é", 41) }, []FieldError{{"workspace", wsRule}}},
 		{"workspace punctuation", 1, func(d *Draft) { d.Workspace = "Brook_Labs" }, []FieldError{{"workspace", wsRule}}},
 		{"workspace hyphen digit space", 1, func(d *Draft) { d.Workspace = "Brook-Labs 2" }, nil},
 		{"email missing", 1, func(d *Draft) { d.Email = "" }, []FieldError{{"email", emMsg}}},
@@ -127,6 +138,7 @@ func TestTestConnection(t *testing.T) {
 		{"succeeds", "db.example.com", "5432", "", true},
 		{"trimmed", " db.example.com ", " 5432 ", "", true},
 		{"no such host", "db.invalid", "5432", "Could not reach db.invalid:5432: no such host.", false},
+		{"no such host in capitals", "db.INVALID", "5432", "Could not reach db.INVALID:5432: no such host.", false},
 		{"refused", "db.example.com", "9", "Could not reach db.example.com:9: connection refused.", false},
 	}
 	for _, tc := range tests {
@@ -200,6 +212,86 @@ func TestTestValidatesBeforeWaiting(t *testing.T) {
 				}
 				if w := time.Since(start); w != 0 {
 					t.Errorf("waited %v, want none", w)
+				}
+				if got, want := nextDelay(t, d), firstDelay(t, 1); got != want {
+					t.Errorf("the next test waited %v, want the seed's first delay %v: a delay was drawn", got, want)
+				}
+			})
+		})
+	}
+}
+
+// nextDelay returns how long a good Test on d waits.
+func nextDelay(t *testing.T, d *Desk) time.Duration {
+	t.Helper()
+	start := time.Now()
+	if err := d.Test(context.Background(), sess2, "db.example.com", "5432"); err != nil {
+		t.Fatalf("Test: %v", err)
+	}
+	return time.Since(start)
+}
+
+// firstDelay returns the first delay a desk seeded with seed draws. It must
+// run inside a synctest bubble.
+func firstDelay(t *testing.T, seed uint64) time.Duration {
+	t.Helper()
+	d := NewDesk(clock.System{}, seed)
+	defer d.Close()
+	return nextDelay(t, d)
+}
+
+// TestTestWithFinishedContext tests with a context that is done already: it
+// answers the context's error, remembers nothing and draws no delay.
+func TestTestWithFinishedContext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := NewDesk(clock.System{}, 1)
+		defer d.Close()
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if err := d.Test(ctx, sess, "db.example.com", "5432"); !errors.Is(err, context.Canceled) {
+			t.Errorf("Test = %v, want context.Canceled", err)
+		}
+		if d.Tested(sess, "db.example.com", "5432") {
+			t.Error("a test with a finished context was remembered")
+		}
+		if got, want := nextDelay(t, d), firstDelay(t, 1); got != want {
+			t.Errorf("the next test waited %v, want the seed's first delay %v: a delay was drawn", got, want)
+		}
+	})
+}
+
+// TestTestedFoldsHostAndPort remembers a test by the host in lower case and
+// the port's number, however either was typed.
+func TestTestedFoldsHostAndPort(t *testing.T) {
+	tests := []struct {
+		name               string
+		testHost, testPort string
+		askHost, askPort   string
+	}{
+		{"asked in capitals", "db.example.com", "5432", "DB.example.com", "5432"},
+		{"tested in capitals", "DB.Example.COM", "5432", "db.example.com", "5432"},
+		{"asked with a leading zero", "db.example.com", "5432", "db.example.com", "05432"},
+		{"tested with a leading zero", "db.example.com", "05432", "db.example.com", "5432"},
+		{"both", "db.example.com", "5432", "DB.example.com", "05432"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := NewDesk(clock.System{}, 1)
+				defer d.Close()
+				if err := d.Test(context.Background(), sess, tc.testHost, tc.testPort); err != nil {
+					t.Fatal(err)
+				}
+				if !d.Tested(sess, tc.askHost, tc.askPort) {
+					t.Errorf("Tested(%q, %q) = false after Test(%q, %q)", tc.askHost, tc.askPort, tc.testHost, tc.testPort)
+				}
+				dr := goodDraft()
+				dr.Host, dr.Port = tc.askHost, tc.askPort
+				if _, err := d.Create(sess, dr); err != nil {
+					t.Errorf("Create with %q:%q = %v", tc.askHost, tc.askPort, err)
+				}
+				if d.Tested(sess, "db.example.com", "5433") {
+					t.Error("another port counts as tested")
 				}
 			})
 		})
@@ -291,7 +383,7 @@ func TestCreate(t *testing.T) {
 			t.Errorf("bad 1 untested: %v", err)
 		}
 
-		d.SaveDraft(sess, 4, goodDraft())
+		saveDraft(t, d, sess, 4, goodDraft())
 		dr := goodDraft()
 		dr.Workspace, dr.Email, dr.Host, dr.Port = "  Brook Labs ", " ada@example.com ", " db.example.com ", " 5432 "
 		w, err := d.Create(sess, dr)
@@ -325,7 +417,7 @@ func TestDrafts(t *testing.T) {
 		t.Errorf("defaults = %+v", def)
 	}
 	dr := goodDraft()
-	d.SaveDraft(sess, 3, dr)
+	saveDraft(t, d, sess, 3, dr)
 	if got, step := d.Draft(sess); step != 3 || got != dr {
 		t.Errorf("Draft = %+v step %d", got, step)
 	}
@@ -374,7 +466,7 @@ func TestSnapshot(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		d.SaveDraft(sess, 2, goodDraft())
+		saveDraft(t, d, sess, 2, goodDraft())
 		m = snapshotMap(t, d, sess)
 		if m["step"] != float64(2) {
 			t.Errorf("step = %v", m["step"])
@@ -412,17 +504,25 @@ func TestSnapshotAndDraftAreCopies(t *testing.T) {
 		if _, err := d.Create(sess, goodDraft()); err != nil {
 			t.Fatal(err)
 		}
-		d.SaveDraft(sess, 2, goodDraft())
+		saveDraft(t, d, sess, 2, goodDraft())
 
 		m := d.Snapshot(sess).(map[string]any)
 		m["tested"].([]string)[0] = "mangled"
 		m["workspaces"].([]Workspace)[0].Workspace = "mangled"
+		if reflect.TypeOf(m["draft"]).Kind() == reflect.Pointer {
+			t.Fatalf("Snapshot's draft is a %T, which points into the desk", m["draft"])
+		}
 		dr := m["draft"].(Draft)
 		dr.Workspace = "mangled"
+		got, _ := d.Draft(sess)
+		got.Workspace = "mangled"
 
 		m2 := d.Snapshot(sess).(map[string]any)
 		if m2["tested"].([]string)[0] != "db.example.com:5432" || m2["workspaces"].([]Workspace)[0].Workspace != "Brook Labs" || m2["draft"].(Draft).Workspace != "Brook Labs" {
 			t.Errorf("snapshot shares state: %v", m2)
+		}
+		if again, _ := d.Draft(sess); again.Workspace != "Brook Labs" {
+			t.Errorf("Draft shares state: %+v", again)
 		}
 	})
 }
@@ -443,9 +543,9 @@ func TestWatchSignalsChanges(t *testing.T) {
 				return false
 			}
 		}
-		d.SaveDraft(sess, 2, goodDraft())
+		saveDraft(t, d, sess, 2, goodDraft())
 		if !got(ch) {
-			t.Error("no notice for SaveDraft")
+			t.Error("no notice for MergeStep")
 		}
 		if err := d.Test(context.Background(), sess, "db.example.com", "5432"); err != nil {
 			t.Fatal(err)
@@ -478,7 +578,7 @@ func TestAfterClose(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := NewDesk(clock.System{}, 1)
 		ch, stop := d.Watch(sess)
-		d.SaveDraft(sess, 3, goodDraft())
+		saveDraft(t, d, sess, 3, goodDraft())
 		d.Close()
 		d.Close()
 		for range ch { // a pending notice, then the close
@@ -493,7 +593,12 @@ func TestAfterClose(t *testing.T) {
 		if got, step := d.Draft(sess); step != 1 || got != defaults() {
 			t.Errorf("Draft after Close = %+v step %d", got, step)
 		}
-		d.SaveDraft(sess, 2, goodDraft())
+		if _, _, err := d.MergeStep(sess, 1, goodDraft()); !errors.Is(err, ErrClosed) {
+			t.Errorf("MergeStep after Close = %v", err)
+		}
+		if err := d.SetStep(sess, 2); !errors.Is(err, ErrClosed) {
+			t.Errorf("SetStep after Close = %v", err)
+		}
 		if _, err := d.Create(sess, goodDraft()); !errors.Is(err, ErrClosed) {
 			t.Errorf("Create after Close = %v", err)
 		}
@@ -539,4 +644,92 @@ func TestStepThatRanReportsRan(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestMergeStep covers two tabs of one session that merge different steps
+// from the same starting draft: both steps' fields are kept.
+func TestMergeStep(t *testing.T) {
+	account := Draft{Workspace: "Brook Labs", Email: "ada@example.com"}
+	connection := Draft{Host: "db.example.com", Port: "6543"}
+	prefs := Draft{TimeZone: "Asia/Tokyo", Theme: "light", Digest: false}
+	// Fields of other steps ride along in the argument and are ignored.
+	noise := func(d Draft, keep string) Draft {
+		d.Workspace, d.Host = d.Workspace+keep, d.Host+keep
+		return d
+	}
+	tests := []struct {
+		name  string
+		steps []int // merged in order, each with its own tab's fields
+		want  Draft
+	}{
+		{"steps 1 and 3", []int{1, 3}, Draft{Workspace: "Brook Labs", Email: "ada@example.com", TimeZone: "UTC", Theme: "system", Digest: true, Host: "db.example.com", Port: "6543"}},
+		{"steps 3 and 1", []int{3, 1}, Draft{Workspace: "Brook Labs", Email: "ada@example.com", TimeZone: "UTC", Theme: "system", Digest: true, Host: "db.example.com", Port: "6543"}},
+		{"steps 1, 2 and 3", []int{1, 2, 3}, goodWith(account, prefs, connection)},
+		{"step 4 copies nothing", []int{4}, defaults()},
+		{"step 0 copies nothing", []int{0}, defaults()},
+		{"step 2 unticked", []int{2}, Draft{TimeZone: "Asia/Tokyo", Theme: "light", Digest: false, Port: "5432"}},
+	}
+	all := map[int]Draft{1: account, 2: prefs, 3: connection, 4: noise(account, "x"), 0: noise(connection, "y")}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d := NewDesk(clock.System{}, 1)
+			defer d.Close()
+			var got Draft
+			for _, step := range tc.steps {
+				var n int
+				var err error
+				if got, n, err = d.MergeStep(sess, step, all[step]); err != nil || n != 1 {
+					t.Fatalf("MergeStep(%d) = step %d, %v; want step 1, nil", step, n, err)
+				}
+			}
+			if got != tc.want {
+				t.Errorf("merged draft = %+v, want %+v", got, tc.want)
+			}
+			if kept, _ := d.Draft(sess); kept != tc.want {
+				t.Errorf("kept draft = %+v, want %+v", kept, tc.want)
+			}
+		})
+	}
+}
+
+// goodWith returns the defaults with the fields of each given draft's own
+// step merged in: account (1), preferences (2) and connection (3).
+func goodWith(account, prefs, connection Draft) Draft {
+	d := defaults()
+	d.Workspace, d.Email = account.Workspace, account.Email
+	d.TimeZone, d.Theme, d.Digest = prefs.TimeZone, prefs.Theme, prefs.Digest
+	d.Host, d.Port = connection.Host, connection.Port
+	return d
+}
+
+// TestMergeStepKeepsStep checks that MergeStep reports the step SetStep made
+// current, and leaves it alone.
+func TestMergeStepKeepsStep(t *testing.T) {
+	d := NewDesk(clock.System{}, 1)
+	defer d.Close()
+	if err := d.SetStep(sess, 3); err != nil {
+		t.Fatal(err)
+	}
+	if _, n, err := d.MergeStep(sess, 1, goodDraft()); n != 3 || err != nil {
+		t.Errorf("MergeStep = step %d, %v; want step 3, nil", n, err)
+	}
+	if dr, n := d.Draft(sess); n != 3 || dr.Workspace != "Brook Labs" || dr.Host != "" {
+		t.Errorf("Draft = %+v step %d", dr, n)
+	}
+	if dr, n := d.Draft(sess2); n != 1 || dr != defaults() {
+		t.Errorf("other session = %+v step %d", dr, n)
+	}
+}
+
+// TestStepCallsAfterClose checks that MergeStep and SetStep fail with
+// ErrClosed once the desk is closed.
+func TestStepCallsAfterClose(t *testing.T) {
+	d := NewDesk(clock.System{}, 1)
+	d.Close()
+	if dr, n, err := d.MergeStep(sess, 1, goodDraft()); !errors.Is(err, ErrClosed) || n != 0 || dr != (Draft{}) {
+		t.Errorf("MergeStep after Close = %+v, %d, %v; want zero values and ErrClosed", dr, n, err)
+	}
+	if err := d.SetStep(sess, 2); !errors.Is(err, ErrClosed) {
+		t.Errorf("SetStep after Close = %v, want ErrClosed", err)
+	}
 }

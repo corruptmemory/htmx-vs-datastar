@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -47,6 +48,20 @@ func form(n int, edits url.Values) url.Values {
 	maps.Copy(f, valid[n])
 	maps.Copy(f, edits)
 	return f
+}
+
+// saveDraft keeps draft for sess at step, through the desk's MergeStep and
+// SetStep.
+func saveDraft(t *testing.T, desk *wizard.Desk, step int, draft wizard.Draft) {
+	t.Helper()
+	for n := 1; n < wizard.Steps; n++ {
+		if _, _, err := desk.MergeStep(sess, n, draft); err != nil {
+			t.Fatalf("MergeStep(%d): %v", n, err)
+		}
+	}
+	if err := desk.SetStep(sess, step); err != nil {
+		t.Fatalf("SetStep(%d): %v", step, err)
+	}
 }
 
 func TestHXMarkup(t *testing.T) {
@@ -105,7 +120,7 @@ func TestHXMarkup(t *testing.T) {
 			desk := wizard.NewDesk(clock.System{}, 1)
 			defer desk.Close()
 			if tt.step > 1 {
-				desk.SaveDraft(sess, tt.step, validDraft)
+				saveDraft(t, desk, tt.step, validDraft)
 			}
 			rec := serve(New(base, desk), request(t.Context(), "GET", "/", nil))
 			if rec.Code != http.StatusOK {
@@ -195,7 +210,12 @@ func TestHXBackKeepsTyped(t *testing.T) {
 		{"step 2 keeps a ticked digest", 2,
 			url.Values{"timeZone": {"UTC"}, "theme": {"system"}, "digest": {"on"}},
 			edited(func(d *wizard.Draft) { d.TimeZone, d.Theme, d.Digest = "UTC", "system", true })},
-		{"a form of another step changes nothing", 3, valid[2], validDraft},
+		{"a form of an earlier step is merged as that step", 3,
+			url.Values{"timeZone": {"Asia/Tokyo"}, "theme": {"light"}, "digest": {"on"}},
+			edited(func(d *wizard.Draft) { d.TimeZone, d.Theme, d.Digest = "Asia/Tokyo", "light", true })},
+		{"a form of step 1 keeps its fields while another tab is at step 3", 3,
+			url.Values{"workspace": {"Other Ops"}, "email": {"other@example.com"}},
+			edited(func(d *wizard.Draft) { d.Workspace, d.Email = "Other Ops", "other@example.com" })},
 		{"no form changes nothing", 3, nil, validDraft},
 		{"step 4 has no fields", 4, nil, validDraft},
 	}
@@ -203,7 +223,7 @@ func TestHXBackKeepsTyped(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			desk := wizard.NewDesk(clock.System{}, 1)
 			defer desk.Close()
-			desk.SaveDraft(sess, tt.from, validDraft)
+			saveDraft(t, desk, tt.from, validDraft)
 			rec := serve(New(base, desk), request(t.Context(), "POST", "/back", tt.form))
 			if want := `<div id="wizard"><form id="step-` + strconv.Itoa(tt.from-1) + `"`; rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), want) {
 				t.Fatalf("POST /back = %d %.80q, want 200 and %s", rec.Code, rec.Body.String(), want)
@@ -343,7 +363,7 @@ func TestHXTest(t *testing.T) {
 				defer desk.Close()
 				saved := validDraft
 				saved.Host, saved.Port = "saved.example.com", "6543"
-				desk.SaveDraft(sess, 3, saved)
+				saveDraft(t, desk, 3, saved)
 				start := time.Now()
 				rec := serve(New(base, desk), request(t.Context(), "POST", "/test", tt.form))
 				if took := time.Since(start); tt.waits != (took >= time.Second) {
@@ -398,11 +418,32 @@ type goneCtx struct{ context.Context }
 func (goneCtx) Done() <-chan struct{} { return nil }
 func (goneCtx) Err() error            { return context.Canceled }
 
+// goneAfterWait is a context whose client leaves once the desk has waited on
+// it: Err reports nil until Done has been called, and the request canceled
+// after. A desk that checks Err before it waits sees a live request.
+type goneAfterWait struct {
+	context.Context
+	waited *atomic.Bool
+}
+
+func newGoneAfterWait(ctx context.Context) goneAfterWait {
+	return goneAfterWait{ctx, new(atomic.Bool)}
+}
+
+func (c goneAfterWait) Done() <-chan struct{} { c.waited.Store(true); return nil }
+
+func (c goneAfterWait) Err() error {
+	if c.waited.Load() {
+		return context.Canceled
+	}
+	return nil
+}
+
 func TestHXTestClientGoneAfterResult(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		desk := wizard.NewDesk(clock.System{}, 1)
 		defer desk.Close()
-		rec := serve(New(base, desk), request(goneCtx{t.Context()}, "POST", "/test", form(3, nil)))
+		rec := serve(New(base, desk), request(newGoneAfterWait(t.Context()), "POST", "/test", form(3, nil)))
 		// The test passed, so the handler goes on to the usual answer, not
 		// 503; templ renders nothing for a request already canceled, and
 		// nobody reads what it writes.
@@ -444,7 +485,7 @@ func TestHXCreateOutOfOrder(t *testing.T) {
 				if tt.test {
 					serve(h, request(t.Context(), "POST", "/test", form(3, nil)))
 				}
-				desk.SaveDraft(sess, 4, tt.draft)
+				saveDraft(t, desk, 4, tt.draft)
 				rec := serve(h, request(t.Context(), "POST", "/step/4", url.Values{}))
 				body := html.UnescapeString(rec.Body.String())
 				if want := `<div id="wizard"><form id="step-` + strconv.Itoa(tt.shows) + `"`; rec.Code != http.StatusUnprocessableEntity || !strings.HasPrefix(body, want) {
@@ -471,7 +512,7 @@ func TestHXCreate(t *testing.T) {
 		defer desk.Close()
 		h := New(base, desk)
 		serve(h, request(t.Context(), "POST", "/test", form(3, nil)))
-		desk.SaveDraft(sess, 4, validDraft)
+		saveDraft(t, desk, 4, validDraft)
 		rec := serve(h, request(t.Context(), "POST", "/step/4", url.Values{}))
 		want := `<div id="wizard" class="wiz-done"><h2>Workspace Acme Ops is ready.</h2><a class="button" href="` + base + `/">Start over</a></div>`
 		if rec.Code != http.StatusOK || rec.Body.String() != want {

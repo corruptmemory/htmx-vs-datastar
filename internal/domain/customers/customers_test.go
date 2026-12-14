@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -94,10 +96,7 @@ func TestValidation(t *testing.T) {
 		noPlan  = "Choose a plan."
 		badSeat = "Enter a number of seats from 1 to 500."
 	)
-	long := ""
-	for range 81 {
-		long += "x"
-	}
+	long := strings.Repeat("x", 81)
 	tests := []struct {
 		name string
 		dr   Draft
@@ -107,6 +106,8 @@ func TestValidation(t *testing.T) {
 		{"blank everything", Draft{}, []FieldError{{"name", noName}, {"email", badMail}, {"plan", noPlan}, {"seats", badSeat}}},
 		{"spaces only name", Draft{Name: "   ", Email: "a@example.com", Plan: "team", Seats: "1"}, []FieldError{{"name", noName}}},
 		{"long name", Draft{Name: long, Email: "a@example.com", Plan: "team", Seats: "1"}, []FieldError{{"name", longNm}}},
+		{"name of 80 two-byte runes", Draft{Name: strings.Repeat("é", 80), Email: "a@example.com", Plan: "team", Seats: "1"}, nil},
+		{"name of 81 two-byte runes", Draft{Name: strings.Repeat("é", 81), Email: "a@example.com", Plan: "team", Seats: "1"}, []FieldError{{"name", longNm}}},
 		{"name of 80", Draft{Name: long[:80], Email: "a@example.com", Plan: "team", Seats: "1"}, nil},
 		{"email no at", good("nope.example.com"), []FieldError{{"email", badMail}}},
 		{"email no dot", good("a@example"), []FieldError{{"email", badMail}}},
@@ -136,6 +137,10 @@ func TestValidation(t *testing.T) {
 				if tt.want == nil {
 					if err != nil {
 						t.Fatalf("err = %v", err)
+					}
+					got := d.List(sess)
+					if len(got) != 2 || got[0].Name != strings.TrimSpace(tt.dr.Name) || got[0].Email != strings.TrimSpace(tt.dr.Email) || got[0].Plan != tt.dr.Plan {
+						t.Errorf("stored %+v, want the second customer to be %+v", got, tt.dr)
 					}
 					return
 				}
@@ -174,37 +179,74 @@ func TestDuplicateInOtherSessionAllowed(t *testing.T) {
 	})
 }
 
+// TestDuplicateWhileWaiting saves one email twice, the second save starting
+// while the first waits for its delay. Whichever finishes first is stored and
+// the other is rejected, for every seed: a desk that validated before the wait,
+// or in a step apart from the store, would store both.
 func TestDuplicateWhileWaiting(t *testing.T) {
+	for seed := uint64(1); seed <= 6; seed++ {
+		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := NewDesk(clock.System{}, seed)
+				defer d.Close()
+				var wg sync.WaitGroup
+				results := make([]error, 2)
+				for i := range results {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						_, results[i] = d.Save(context.Background(), sess, good("race@example.com"))
+					}()
+					time.Sleep(10 * time.Millisecond) // the first save is waiting when the second starts
+				}
+				wg.Wait()
+				var stored, rejected int
+				for _, err := range results {
+					var ve *ValidationError
+					switch {
+					case err == nil:
+						stored++
+					case errors.As(err, &ve) && ve.For("email") == "That email address is already saved.":
+						rejected++
+					default:
+						t.Errorf("unexpected error %v", err)
+					}
+				}
+				if stored != 1 || rejected != 1 {
+					t.Errorf("stored %d, rejected %d", stored, rejected)
+				}
+				if n := len(d.List(sess)); n != 1 {
+					t.Errorf("%d customers", n)
+				}
+			})
+		})
+	}
+}
+
+// TestFinishedContextDrawsNoDelay saves with a context that is done already:
+// it answers the context's error and leaves the seed's first delay for the
+// next save.
+func TestFinishedContextDrawsNoDelay(t *testing.T) {
+	firstSave := func(d *Desk) time.Duration {
+		start := time.Now()
+		if _, err := d.Save(context.Background(), sess, good("a@example.com")); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+		return time.Since(start)
+	}
 	synctest.Test(t, func(t *testing.T) {
-		d := NewDesk(clock.System{}, 1)
+		d := NewDesk(clock.System{}, 9)
 		defer d.Close()
-		var wg sync.WaitGroup
-		results := make([]error, 2)
-		for i := range results {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				_, results[i] = d.Save(context.Background(), sess, good("race@example.com"))
-			}()
+		want := firstSave(d)
+		d2 := NewDesk(clock.System{}, 9)
+		defer d2.Close()
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if _, err := d2.Save(ctx, sess, good("a@example.com")); !errors.Is(err, context.Canceled) {
+			t.Errorf("Save with a done context = %v, want context.Canceled", err)
 		}
-		wg.Wait()
-		var stored, rejected int
-		for _, err := range results {
-			var ve *ValidationError
-			switch {
-			case err == nil:
-				stored++
-			case errors.As(err, &ve) && ve.For("email") == "That email address is already saved.":
-				rejected++
-			default:
-				t.Errorf("unexpected error %v", err)
-			}
-		}
-		if stored != 1 || rejected != 1 {
-			t.Errorf("stored %d, rejected %d", stored, rejected)
-		}
-		if n := len(d.List(sess)); n != 1 {
-			t.Errorf("%d customers", n)
+		if got := firstSave(d2); got != want {
+			t.Errorf("next save waited %v, want the seed's first delay %v", got, want)
 		}
 	})
 }
@@ -274,19 +316,21 @@ func TestListNewestFirstAndSnapshot(t *testing.T) {
 // TestReadsCreateNoState reads a session that never saved: List and
 // Snapshot answer empty and keep no state for it.
 func TestReadsCreateNoState(t *testing.T) {
-	d := NewDesk(clock.System{}, 1)
-	defer d.Close()
-	if l := d.List(sess); l == nil || len(l) != 0 {
-		t.Errorf("List = %#v, want empty and not nil", l)
-	}
-	if m, _ := d.Snapshot(sess).(map[string]any); m["count"] != 0 {
-		t.Errorf("Snapshot = %v, want count 0", m)
-	}
-	var n int
-	d.do(func(st *state) { n = len(st.sessions) })
-	if n != 0 {
-		t.Errorf("reads allocated %d sessions", n)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		d := NewDesk(clock.System{}, 1)
+		defer d.Close()
+		if l := d.List(sess); l == nil || len(l) != 0 {
+			t.Errorf("List = %#v, want empty and not nil", l)
+		}
+		if m, _ := d.Snapshot(sess).(map[string]any); m["count"] != 0 {
+			t.Errorf("Snapshot = %v, want count 0", m)
+		}
+		var n int
+		d.do(func(st *state) { n = len(st.sessions) })
+		if n != 0 {
+			t.Errorf("reads allocated %d sessions", n)
+		}
+	})
 }
 
 func TestWatchSignalsChanges(t *testing.T) {

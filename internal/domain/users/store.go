@@ -331,9 +331,15 @@ func (s *Store) Delete(sess session.ID, id int) (User, error) {
 func (s *Store) SetActive(sess session.ID, ids []int, active bool) (int, error) {
 	n := 0
 	if !s.do(func(st *storeState) {
+		view := st.view(sess)
 		var hit []int
+		seen := map[int]bool{}
 		for _, id := range ids {
-			if i, ok := index(st.view(sess), id); ok && st.view(sess)[i].Active != active && !slices.Contains(hit, id) {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			if i, ok := index(view, id); ok && view[i].Active != active {
 				hit = append(hit, id)
 			}
 		}

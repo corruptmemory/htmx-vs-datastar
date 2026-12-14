@@ -292,23 +292,35 @@ func (st *state) delay() time.Duration {
 	return minDelay + time.Duration(st.rng.Int64N(int64(maxDelay-minDelay)+1))
 }
 
-// key is the remembered form of a host and port, both trimmed.
+// key is the remembered form of a host and port: the host trimmed and in
+// lower case, as host names ignore case, and the port as its number, so that
+// "05432" and "5432" are one port. A port that is not a number stays as
+// typed, trimmed.
 func key(host, port string) string {
-	return strings.TrimSpace(host) + ":" + strings.TrimSpace(port)
+	port = strings.TrimSpace(port)
+	if p, err := strconv.Atoi(port); err == nil {
+		port = strconv.Itoa(p)
+	}
+	return strings.ToLower(strings.TrimSpace(host)) + ":" + port
 }
 
 // Test tries host:port, both trimmed. It first validates step 3 for them and
 // returns a *[ValidationError] with Step 3 at once, without waiting, when
 // they fail. Otherwise it waits from 1 s to 3 s, drawn per test from the
-// seed, on the desk's clock. A host ending ".invalid" then fails with "Could
+// seed, on the desk's clock. A host ending ".invalid", in any case, then fails with "Could
 // not reach <host>:<port>: no such host."; port 9 fails with "Could not reach
 // <host>:<port>: connection refused."; anything else succeeds and is
 // remembered for sess. Test returns ctx.Err() when ctx ends first and
-// [ErrClosed] when the desk closes first.
+// [ErrClosed] when the desk closes first; a ctx that has ended already is
+// returned before any delay is drawn. A test is remembered by the host's
+// lower case and the port's number.
 func (d *Desk) Test(ctx context.Context, sess session.ID, host, port string) error {
 	host, port = strings.TrimSpace(host), strings.TrimSpace(port)
 	if errs := Validate(3, Draft{Host: host, Port: port}); len(errs) > 0 {
 		return &ValidationError{Step: 3, Errors: errs}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	var wait time.Duration
 	if !d.do(func(st *state) { wait = st.delay() }) {
@@ -325,7 +337,7 @@ func (d *Desk) Test(ctx context.Context, sess session.ID, host, port string) err
 	}
 	p, _ := parsePort(port)
 	switch {
-	case strings.HasSuffix(host, invalidSuffix):
+	case strings.HasSuffix(strings.ToLower(host), invalidSuffix):
 		return fmt.Errorf("Could not reach %s:%s: no such host.", host, port)
 	case p == refusedPort:
 		return fmt.Errorf("Could not reach %s:%s: connection refused.", host, port)
@@ -339,8 +351,8 @@ func (d *Desk) Test(ctx context.Context, sess session.ID, host, port string) err
 	return nil
 }
 
-// Tested reports whether host:port, both trimmed, has been tested
-// successfully for sess.
+// Tested reports whether host:port has been tested successfully for sess,
+// comparing the host trimmed and in lower case and the port by its number.
 func (d *Desk) Tested(sess session.ID, host, port string) bool {
 	var ok bool
 	d.do(func(st *state) {
@@ -351,14 +363,54 @@ func (d *Desk) Tested(sess session.ID, host, port string) bool {
 	return ok
 }
 
-// SaveDraft keeps dr and the current step as sess's draft. Only the htmx
-// implementation uses it.
-func (d *Desk) SaveDraft(sess session.ID, step int, dr Draft) {
-	d.do(func(st *state) {
+// draftOf returns the session's draft, starting one from the defaults.
+func (ss *sessState) draftOf() *Draft {
+	if ss.draft == nil {
+		dr := defaults()
+		ss.draft = &dr
+	}
+	return ss.draft
+}
+
+// MergeStep copies the fields of step from fields into sess's draft, in one
+// step of the desk, so that two requests that merge different steps keep both.
+// The draft starts from the defaults when none is kept. A step without
+// fields, 4 or 0, copies nothing. It returns the merged draft and the current
+// step, and [ErrClosed] after Close.
+func (d *Desk) MergeStep(sess session.ID, step int, fields Draft) (Draft, int, error) {
+	var dr Draft
+	var cur int
+	if !d.do(func(st *state) {
 		ss := st.sess(sess)
-		ss.draft, ss.step = &dr, step
+		p := ss.draftOf()
+		switch step {
+		case 1:
+			p.Workspace, p.Email = fields.Workspace, fields.Email
+		case 2:
+			p.TimeZone, p.Theme, p.Digest = fields.TimeZone, fields.Theme, fields.Digest
+		case 3:
+			p.Host, p.Port = fields.Host, fields.Port
+		}
+		dr, cur = *p, ss.step
 		st.notify(sess)
-	})
+	}) {
+		return Draft{}, 0, ErrClosed
+	}
+	return dr, cur, nil
+}
+
+// SetStep makes at the current step of sess's draft, which starts from the
+// defaults when none is kept. It returns [ErrClosed] after Close.
+func (d *Desk) SetStep(sess session.ID, at int) error {
+	if !d.do(func(st *state) {
+		ss := st.sess(sess)
+		ss.draftOf()
+		ss.step = at
+		st.notify(sess)
+	}) {
+		return ErrClosed
+	}
+	return nil
 }
 
 // Draft returns sess's draft and current step: a draft with the defaults

@@ -107,6 +107,29 @@ func TestListFiltersSortsPages(t *testing.T) {
 	}
 }
 
+// TestSortTiesOrderByID pins the order of users whose sort field is equal:
+// by ID ascending, whichever way the sort runs.
+func TestSortTiesOrderByID(t *testing.T) {
+	s := newStore(t, 7)
+	for _, desc := range []bool{false, true} {
+		p := list(t, s, sess, Query{Sort: SortRole, Desc: desc})
+		ties := 0
+		for i := 1; i < len(p.Users); i++ {
+			a, b := p.Users[i-1], p.Users[i]
+			if a.Role != b.Role {
+				continue
+			}
+			ties++
+			if a.ID >= b.ID {
+				t.Errorf("desc %v: users %d and %d share role %s, IDs out of order", desc, a.ID, b.ID, a.Role)
+			}
+		}
+		if ties == 0 {
+			t.Errorf("desc %v: no two users on the page share a role", desc)
+		}
+	}
+}
+
 func TestSeededData(t *testing.T) {
 	s := newStore(t, 3)
 	var all []User
@@ -281,6 +304,29 @@ func TestSetActive(t *testing.T) {
 	}
 }
 
+// TestSetActiveDeduplicates covers ids that repeat, singly and in bulk.
+func TestSetActiveDeduplicates(t *testing.T) {
+	s := newStore(t, 7)
+	if _, err := s.SetActive(sess, []int{3, 7}, true); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.SetActive(sess, []int{3, 3, 7, 3, 7, 9999, 9999}, false); n != 2 || err != nil {
+		t.Errorf("repeated ids = %d, %v; want 2", n, err)
+	}
+	all := make([]int, 0, 20*DefaultCount)
+	for range 20 {
+		for id := 1; id <= DefaultCount; id++ {
+			all = append(all, id)
+		}
+	}
+	if _, err := s.SetActive(sess, all, true); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.SetActive(sess, all, false); n != DefaultCount || err != nil {
+		t.Errorf("every id 20 times = %d, %v; want %d", n, err, DefaultCount)
+	}
+}
+
 func TestSnapshotAndReset(t *testing.T) {
 	s := newStore(t, 7)
 	snap := func() (n int, active int, roles map[string]int, changes []string) {
@@ -385,6 +431,20 @@ func TestWatchSignalsChanges(t *testing.T) {
 }
 
 func TestAfterClose(t *testing.T) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		afterClose(t)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("a call on a closed store did not return within 1 s")
+	}
+}
+
+// afterClose checks every method of a closed store.
+func afterClose(t *testing.T) {
 	s := NewStore(clock.System{}, 7)
 	w, stopW := s.Watch(sess)
 	s.Close()

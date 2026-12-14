@@ -194,8 +194,12 @@ func (st *state) delay() time.Duration {
 // seed, on the desk's clock, then validates dr and stores it in one actor
 // step. It returns ctx.Err(), saving nothing, when ctx ends first; a
 // *[ValidationError] for a draft that fails; and [ErrClosed] when the desk is
-// closed before the save is stored.
+// closed before the save is stored. A ctx that has ended already is returned
+// before any delay is drawn.
 func (d *Desk) Save(ctx context.Context, sess session.ID, dr Draft) (Customer, error) {
+	if err := ctx.Err(); err != nil {
+		return Customer{}, err
+	}
 	var wait time.Duration
 	if !d.do(func(st *state) { wait = st.delay() }) {
 		return Customer{}, ErrClosed

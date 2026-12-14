@@ -249,9 +249,9 @@ func (r *Runner) do(fn func(*runnerState)) bool {
 
 // Start begins a job for sess and returns its first state. It fails with
 // [ErrBusy] while the session's job runs, leaving that job unchanged, with an
-// error naming the field when s is out of range (a StepErrors key outside
-// 1 to Steps included), and with [ErrClosed] after
-// Close. A finished job is replaced.
+// error naming the field when s is out of range (a StepErrors key outside 1
+// to Steps included), and with [ErrClosed] after Close. A finished job is
+// replaced.
 func (r *Runner) Start(sess session.ID, s Spec) (Job, error) {
 	switch {
 	case s.Steps < 1 || s.Steps > 100:

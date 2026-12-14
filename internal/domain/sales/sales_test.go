@@ -2,6 +2,7 @@ package sales
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"testing"
 	"testing/synctest"
@@ -108,6 +109,98 @@ func TestRangeErrors(t *testing.T) {
 	from, to, err := b.ParseRange("2026-12-01", "2026-12-13")
 	if err != nil || to.Sub(from) != 12*24*time.Hour {
 		t.Errorf("valid range = %v, %v, %v", from, to, err)
+	}
+}
+
+// TestRangeFailsOnItsOwn covers the errors of Range itself, not through
+// ParseRange.
+func TestRangeFailsOnItsOwn(t *testing.T) {
+	b := newBook(t, 7)
+	day := func(s string) time.Time {
+		d, err := time.Parse(dateLayout, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	choose := "Choose dates from " + b.First().Format(dateLayout) + " to 2026-12-13."
+	tests := []struct {
+		name     string
+		from, to time.Time
+		want     string
+	}{
+		{"reversed", day("2026-12-10"), day("2026-12-01"), "The start date is after the end date."},
+		{"before first", b.First().AddDate(0, 0, -1), day("2026-12-01"), choose},
+		{"after last", day("2026-12-01"), b.Last().AddDate(0, 0, 1), choose},
+		{"zero times", time.Time{}, time.Time{}, choose},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, err := b.Range(tt.from, tt.to)
+			var re *RangeError
+			if !errors.As(err, &re) || re.Message != tt.want {
+				t.Errorf("Range = %v, want a RangeError %q", err, tt.want)
+			}
+			if len(s.Days) != 0 || len(s.Channels) != 0 {
+				t.Errorf("Range returned figures %+v with its error", s)
+			}
+		})
+	}
+}
+
+// TestSnapshotChannelsAreACopy changes the channel list of one Snapshot and
+// checks that the next, and Channels itself, are untouched.
+func TestSnapshotChannelsAreACopy(t *testing.T) {
+	b := newBook(t, 7)
+	got := b.Snapshot("s1").(map[string]any)["channels"].([]string)
+	got[0] = "changed"
+	if again := b.Snapshot("s1").(map[string]any)["channels"].([]string); again[0] != "Web" {
+		t.Errorf("next Snapshot lists %q first, want Web", again[0])
+	}
+	if Channels[0] != "Web" {
+		t.Errorf("Channels[0] = %q after changing a Snapshot, want Web", Channels[0])
+	}
+}
+
+// TestRhythmAndTrend checks the shapes sales.go documents: a channel's
+// weekend days sell its weekend factor times a weekday, and its base moves
+// by its trend over the book.
+func TestRhythmAndTrend(t *testing.T) {
+	b := newBook(t, 7)
+	s, err := b.Range(b.First(), b.Last())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for c, ch := range s.Channels {
+		m := models[c]
+		var weekend, weekday float64
+		var nWeekend, nWeekday int
+		for i, u := range ch.Units {
+			if wd := b.First().AddDate(0, 0, i).Weekday(); wd == time.Saturday || wd == time.Sunday {
+				weekend += float64(u)
+				nWeekend++
+			} else {
+				weekday += float64(u)
+				nWeekday++
+			}
+		}
+		if got := (weekend / float64(nWeekend)) / (weekday / float64(nWeekday)); math.Abs(got-m.weekend) > 0.1 {
+			t.Errorf("%s: weekend over weekday = %.2f, want %.1f", ch.Name, got, m.weekend)
+		}
+		// Eight whole weeks at each end hold the same mix of weekdays.
+		sum := func(lo, hi int) float64 {
+			total := 0
+			for _, u := range ch.Units[lo:hi] {
+				total += u
+			}
+			return float64(total)
+		}
+		const window = 56
+		got := sum(Days-window, Days) / sum(0, window)
+		want := (1 + m.trend*0.845) / (1 + m.trend*0.155) // the base at each window's middle
+		if math.Abs(got-want) > 0.06 {
+			t.Errorf("%s: last 8 weeks over first 8 = %.2f, want %.2f", ch.Name, got, want)
+		}
 	}
 }
 

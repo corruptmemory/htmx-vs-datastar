@@ -2,11 +2,13 @@ package uploads
 
 import (
 	"bytes"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestGenerateParseRoundTrip(t *testing.T) {
@@ -32,8 +34,58 @@ func TestGenerateParseRoundTrip(t *testing.T) {
 			t.Errorf("sample of %d: %+v, %v", size, got, err)
 		}
 	}
-	if bytes.Contains(a, []byte("@")) && !bytes.Contains(a, []byte("@example.com")) {
-		t.Error("generated addresses are not on example.com")
+	recs, err := csv.NewReader(bytes.NewReader(a)).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rec := range recs[1:] {
+		// The bad addresses have no "@" at all.
+		if email := rec[2]; strings.Contains(email, "@") && !strings.HasSuffix(email, "@example.com") {
+			t.Errorf("address %q is not on example.com", email)
+		}
+	}
+	kinds := map[string]int{}
+	for _, e := range res.Errors {
+		for _, kind := range []string{"email", "plan", "date", "name"} {
+			if strings.Contains(e.Message, "the "+kind) || strings.Contains(e.Message, "sign-up "+kind) {
+				kinds[kind]++
+			}
+		}
+	}
+	for _, kind := range []string{"email", "plan", "date", "name"} {
+		if kinds[kind] == 0 {
+			t.Errorf("no bad row of kind %q among %d: %v", kind, len(res.Errors), kinds)
+		}
+	}
+}
+
+// TestParseReadError feeds Parse a reader that fails: the failure is returned
+// wrapped, so that errors.Is finds it, and is not a *FileError, which would
+// blame the file.
+func TestParseReadError(t *testing.T) {
+	boom := errors.New("disk on fire")
+	head := strings.Join(Header, ",") + "\n"
+	row := "1,Ann Lee,ann@example.com,Norway,team,2024-01-02\n"
+	tests := []struct {
+		name string
+		r    io.Reader
+	}{
+		{"before anything", iotest.ErrReader(boom)},
+		{"in the header", io.MultiReader(strings.NewReader("id,na"), iotest.ErrReader(boom))},
+		{"after a row", io.MultiReader(strings.NewReader(head+row), iotest.ErrReader(boom))},
+		{"mid row", io.MultiReader(strings.NewReader(head+row+"2,Bo"), iotest.ErrReader(boom))},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, err := Parse(tt.r)
+			var fe *FileError
+			if !errors.Is(err, boom) || errors.As(err, &fe) {
+				t.Errorf("Parse = %v, want the read error, wrapped, and no *FileError", err)
+			}
+			if res.Rows != 0 || len(res.Errors) != 0 {
+				t.Errorf("result = %+v with a read error", res)
+			}
+		})
 	}
 }
 
@@ -167,7 +219,7 @@ func TestSpecSpreadsErrors(t *testing.T) {
 	}{
 		{"2000 rows", 2000, []int{1, 100, 101, 2000}, 20, map[int][]int{1: {1, 100}, 2: {101}, 20: {2000}}},
 		{"5 rows", 5, []int{1, 5}, 5, map[int][]int{1: {1}, 5: {5}}},
-		{"21 rows", 21, []int{21, 20}, 20, map[int][]int{20: {20, 21}}},
+		{"21 rows", 21, []int{20, 21}, 20, map[int][]int{20: {20, 21}}},
 		{"1 row", 1, []int{1}, 1, map[int][]int{1: {1}}},
 		{"no errors", 300, nil, 20, nil},
 	}
@@ -176,10 +228,6 @@ func TestSpecSpreadsErrors(t *testing.T) {
 			res := Result{Rows: tt.rows}
 			for _, r := range tt.errRows {
 				res.Errors = append(res.Errors, RowError{r, fmt.Sprintf("Row %d: x", r)})
-			}
-			// Result.Errors are in row order.
-			if len(res.Errors) == 2 && res.Errors[0].Row > res.Errors[1].Row {
-				res.Errors[0], res.Errors[1] = res.Errors[1], res.Errors[0]
 			}
 			spec := res.Spec("f.csv")
 			if spec.Steps != tt.wantSteps || spec.Name != "f.csv" || spec.FailAt != 0 {

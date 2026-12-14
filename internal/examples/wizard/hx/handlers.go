@@ -26,9 +26,9 @@ import (
 //     3 passes untested, 422 with step 3 asking for a test. Otherwise steps
 //     1 to 3 answer 200 with the next step, and step 4 creates the
 //     workspace and answers 200 with its name and a link that starts over.
-//   - POST /back keeps in the draft, unchecked, the fields of the step being
-//     left, when the form holds that step, then answers with the step
-//     before, from the draft, and saves the draft there.
+//   - POST /back keeps in the draft, unchecked, the fields of the step the
+//     form holds, named by its first field, then answers with the step before
+//     the draft's, from the draft, and saves the draft there.
 //   - POST /test tests the form's host and port: after one to three seconds
 //     the answer says whether they were reached, with step 3's fields,
 //     holding the draft, out of band. A host or port that is not well formed
@@ -51,41 +51,48 @@ func New(base string, desk *wizard.Desk) http.Handler {
 			return
 		}
 		sess := session.From(r.Context())
-		d, _ := desk.Draft(sess)
-		merge(&d, n, r)
+		d, _, err := desk.MergeStep(sess, n, formFields(n, r))
 		var ws wizard.Workspace
-		if n == wizard.Steps {
+		switch ve := wizard.Check(n+1, d); {
+		case err != nil: // the desk is closed
+		case n == wizard.Steps:
 			ws, err = desk.Create(sess, d)
-		} else if ve := wizard.Check(n+1, d); ve != nil {
+		case ve != nil:
 			err = ve
-		} else if n == 3 && !desk.Tested(sess, d.Host, d.Port) {
+		case n == 3 && !desk.Tested(sess, d.Host, d.Port):
 			err = wizard.ErrNotTested
 		}
 		var ve *wizard.ValidationError
 		switch {
 		case errors.As(err, &ve):
-			desk.SaveDraft(sess, ve.Step, d)
+			desk.SetStep(sess, ve.Step)
 			render(w, r, http.StatusUnprocessableEntity, Wizard(base, ve.Step, d, ve, ""))
 		case errors.Is(err, wizard.ErrNotTested):
-			desk.SaveDraft(sess, 3, d)
+			desk.SetStep(sess, 3)
 			render(w, r, http.StatusUnprocessableEntity, Wizard(base, 3, d, nil, notTested))
 		case err != nil:
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case n == wizard.Steps:
 			render(w, r, http.StatusOK, Done(base, ws))
 		default:
-			desk.SaveDraft(sess, n+1, d)
+			desk.SetStep(sess, n+1)
 			render(w, r, http.StatusOK, Wizard(base, n+1, d, nil, ""))
 		}
 	})
 	mux.HandleFunc("POST /back", func(w http.ResponseWriter, r *http.Request) {
 		sess := session.From(r.Context())
-		d, n := desk.Draft(sess)
-		if n < wizard.Steps && r.ParseForm() == nil && r.PostForm.Has(firstFields[n]) {
-			merge(&d, n, r) // what was typed on the step left, checked at its Next
+		// What was typed on the step left is kept, unchecked, and checked at
+		// its Next. The step is the one the form holds, which another tab may
+		// have moved past.
+		d, n, err := desk.MergeStep(sess, formStep(r), formFields(formStep(r), r))
+		if err == nil {
+			n = max(n-1, 1)
+			err = desk.SetStep(sess, n)
 		}
-		n = max(n-1, 1)
-		desk.SaveDraft(sess, n, d)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
 		render(w, r, http.StatusOK, Wizard(base, n, d, nil, ""))
 	})
 	mux.HandleFunc("POST /test", func(w http.ResponseWriter, r *http.Request) {
@@ -116,9 +123,24 @@ func New(base string, desk *wizard.Desk) http.Handler {
 // which step it holds.
 var firstFields = [wizard.Steps]string{1: "workspace", 2: "timeZone", 3: "host"}
 
-// merge sets the fields of step n in d from r's form. An unticked box is
-// not sent, so the digest is on only when its box is.
-func merge(d *wizard.Draft, n int, r *http.Request) {
+// formStep returns the step whose first field r's form holds, or 0 when it
+// holds none.
+func formStep(r *http.Request) int {
+	if r.ParseForm() != nil {
+		return 0
+	}
+	for step := 1; step < wizard.Steps; step++ {
+		if r.PostForm.Has(firstFields[step]) {
+			return step
+		}
+	}
+	return 0
+}
+
+// formFields returns a draft holding the fields of step n from r's form. An
+// unticked box is not sent, so the digest is on only when its box is.
+func formFields(n int, r *http.Request) wizard.Draft {
+	var d wizard.Draft
 	switch n {
 	case 1:
 		d.Workspace, d.Email = r.FormValue("workspace"), r.FormValue("email")
@@ -127,6 +149,7 @@ func merge(d *wizard.Draft, n int, r *http.Request) {
 	case 3:
 		d.Host, d.Port = r.FormValue("host"), r.FormValue("port")
 	}
+	return d
 }
 
 // render writes c with status.

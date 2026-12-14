@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -308,11 +309,32 @@ type goneCtx struct{ context.Context }
 func (goneCtx) Done() <-chan struct{} { return nil }
 func (goneCtx) Err() error            { return context.Canceled }
 
+// goneAfterWait is a context whose client leaves once the desk has waited on
+// it: Err reports nil until Done has been called, and the request canceled
+// after. A desk that checks Err before it waits sees a live request.
+type goneAfterWait struct {
+	context.Context
+	waited *atomic.Bool
+}
+
+func newGoneAfterWait(ctx context.Context) goneAfterWait {
+	return goneAfterWait{ctx, new(atomic.Bool)}
+}
+
+func (c goneAfterWait) Done() <-chan struct{} { c.waited.Store(true); return nil }
+
+func (c goneAfterWait) Err() error {
+	if c.waited.Load() {
+		return context.Canceled
+	}
+	return nil
+}
+
 func TestTestClientGoneAfterResult(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		desk := wizard.NewDesk(clock.System{}, 1)
 		defer desk.Close()
-		rec := serve(New(base, desk), request(goneCtx{t.Context()}, "POST", "/test", signals(3, nil)))
+		rec := serve(New(base, desk), request(newGoneAfterWait(t.Context()), "POST", "/test", signals(3, nil)))
 		// The test passed, but the request has ended, so it is answered
 		// as one that could not finish: 503, with no result.
 		if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "conn-result") {

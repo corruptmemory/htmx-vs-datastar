@@ -262,7 +262,22 @@ type clientView struct {
 	status      int
 	header      http.Header
 	body        string
+	trailer     http.Header
 	superfluous bool
+}
+
+// noLogEntry is a chi log entry that logs nothing, so that Recoverer does not
+// print a stack to the test output.
+type noLogEntry struct{}
+
+func (noLogEntry) Write(int, int, http.Header, time.Duration, any) {}
+func (noLogEntry) Panic(any, []byte)                               {}
+
+// quietLog gives each request a [noLogEntry].
+func quietLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, middleware.WithLogEntry(r, noLogEntry{}))
+	})
 }
 
 // clientSees serves h inside chi's Recoverer on a test server, sends it one
@@ -271,7 +286,7 @@ type clientView struct {
 func clientSees(t *testing.T, h http.Handler) (v clientView, encoding string) {
 	t.Helper()
 	var serverLog bytes.Buffer
-	srv := httptest.NewUnstartedServer(middleware.Recoverer(h))
+	srv := httptest.NewUnstartedServer(quietLog(middleware.Recoverer(h)))
 	srv.Config.ErrorLog = log.New(&serverLog, "", 0)
 	srv.Start()
 	defer srv.Close()
@@ -290,7 +305,7 @@ func clientSees(t *testing.T, h http.Handler) (v clientView, encoding string) {
 		t.Fatal(err)
 	}
 	srv.Close() // waits for the handler, so its log is complete
-	v = clientView{status: resp.StatusCode, header: resp.Header.Clone(), body: string(b)}
+	v = clientView{status: resp.StatusCode, header: resp.Header.Clone(), body: string(b), trailer: resp.Trailer.Clone()}
 	encoding = resp.Header.Get("Content-Encoding")
 	if encoding == "gzip" {
 		var complete bool
@@ -332,6 +347,89 @@ func TestHeldStatusSnapshotsHeader(t *testing.T) {
 	if v.status != http.StatusCreated || v.header.Get("X-After") != "" || v.body != "hi" || enc != "gzip" {
 		t.Errorf("status %d, X-After %q, body %q, encoding %q; want 201, none, hi, gzip",
 			v.status, v.header.Get("X-After"), v.body, enc)
+	}
+}
+
+// TestHeldStatusKeepsTrailers covers headers set with [http.TrailerPrefix]
+// after a held WriteHeader: net/http sends them as trailers.
+func TestHeldStatusKeepsTrailers(t *testing.T) {
+	v, enc := sameAsBare(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Header().Set("X-After", "1")
+		w.Header().Set(http.TrailerPrefix+"X-Sum", "abc")
+		io.WriteString(w, "hi")
+		w.(http.Flusher).Flush() // trailers need a chunked response
+	})
+	if got := v.trailer.Get("X-Sum"); got != "abc" || v.header.Get("X-After") != "" || v.body != "hi" || enc != "gzip" {
+		t.Errorf("trailer X-Sum %q, X-After %q, body %q, encoding %q; want abc, none, hi, gzip",
+			got, v.header.Get("X-After"), v.body, enc)
+	}
+}
+
+// TestHeldStatusInformational covers a 1xx status while a status is held:
+// net/http logs it as superfluous, since the status is decided.
+func TestHeldStatusInformational(t *testing.T) {
+	v, enc := sameAsBare(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		w.WriteHeader(http.StatusEarlyHints)
+		io.WriteString(w, "<p>x</p>")
+	})
+	if v.status != http.StatusAccepted || !v.superfluous || v.body != "<p>x</p>" || enc != "gzip" {
+		t.Errorf("status %d, superfluous logged %v, body %q, encoding %q; want 202, true, <p>x</p>, gzip",
+			v.status, v.superfluous, v.body, enc)
+	}
+}
+
+// TestHeldHeaderReleased covers the snapshot of a held status's header: every
+// way of sending the status lets it go.
+func TestHeldHeaderReleased(t *testing.T) {
+	tests := []struct {
+		name string
+		h    func(w http.ResponseWriter)
+	}{
+		{"a write", func(w http.ResponseWriter) { io.WriteString(w, "x") }},
+		{"a flush", func(w http.ResponseWriter) { w.(http.Flusher).Flush() }},
+		{"a flush error", func(w http.ResponseWriter) { http.NewResponseController(w).Flush() }},
+		{"a return without a write", func(w http.ResponseWriter) {}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var cw *captureWriter
+			var heldInside bool
+			_, _ = capture(t, Options{BodyLimit: 64}, func(w http.ResponseWriter, r *http.Request) {
+				cw = w.(*captureWriter)
+				w.WriteHeader(http.StatusAccepted)
+				heldInside = cw.held && cw.heldHeader != nil
+				tt.h(w)
+			}, newRequest(http.MethodGet, "/", nil))
+			if !heldInside {
+				t.Fatal("status was not held")
+			}
+			if cw.held || cw.heldHeader != nil {
+				t.Errorf("held %v, heldHeader %v after the response; want released", cw.held, cw.heldHeader)
+			}
+		})
+	}
+}
+
+// TestPanicWhileHeldRecordsStatus covers the entry recorded for a handler that
+// panics while its status is held.
+func TestPanicWhileHeldRecordsStatus(t *testing.T) {
+	st := NewStore(100)
+	defer st.Close()
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		serve(st, Options{BodyLimit: 64}, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusTeapot)
+			panic("boom")
+		}, httptest.NewRecorder(), newRequest(http.MethodGet, "/", nil))
+	}()
+	if recovered != "boom" {
+		t.Errorf("recovered %v, want boom", recovered)
+	}
+	if e := onlyExchange(t, st.Recent(testSess, testPane.Example)); e.Status != http.StatusTeapot {
+		t.Errorf("Status %d, want %d", e.Status, http.StatusTeapot)
 	}
 }
 

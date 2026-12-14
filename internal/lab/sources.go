@@ -138,6 +138,12 @@ func CountLines(kind SourceKind, text string) int {
 // comment as [CountLines] reads it. A file that compiles cannot, so a true
 // answer means CountLines took a comment opener inside a multi-line string
 // for a comment and left the lines after it uncounted.
+//
+// The answer can also be true for a file that is fine, for the two reasons
+// that [CountLines] counts a quote it does not read as one: an opener inside a
+// templ attribute in single quotes, and an opener after a backtick escaped
+// inside a JavaScript template literal, which CountLines takes for the
+// literal's end. The file's author rewords the text.
 func EndsInComment(kind SourceKind, text string) bool {
 	_, closer := scan(kind, text)
 	return closer != ""
