@@ -3,7 +3,7 @@ job that reports bad rows without stopping. The page offers three sample files o
 20,000 rows, generated from the lab's seed with a few bad rows in each. An upload is checked whole
 before anything starts: a file that cannot be processed at all (empty, a wrong header, no rows,
 not valid CSV, over 20,000 rows or over 5 MiB) is refused with a message and starts nothing. A
-file that passes starts a job on the long job's runner (example 5), whose 20 steps each take a
+file that passes starts a job on the long job's runner (example 2), whose 20 steps each take a
 slice of the rows and add that slice's row errors as they complete. The answer to the upload is
 the panel of the running job, and that panel holds the element that opens the job's event stream,
 as in the long job. Datastar posts the form with `@post(…, {contentType: 'form'})`, morphs the
@@ -317,7 +317,7 @@ Each was built in a scratch copy, run in the browser and measured as above, unle
 
 ### The long job's runner, reused
 
-The runner is example 5's, unchanged in shape: one job per session, `Start` refusing a second
+The runner is example 2's, unchanged in shape: one job per session, `Start` refusing a second
 with `ErrBusy`, `Cancel`, and `Watch` for the stream. A checked file becomes its spec through
 `Result.Spec(name)`: the file's name, 20 steps (fewer for a file of fewer rows), and each bad row's
 message on the step that processes that row. A step adds its messages when it completes, so the
