@@ -161,7 +161,7 @@ func TestHitMarkIsInTheFirstField(t *testing.T) {
 	products := []Product{
 		{"PN-0000001", "Steel Kettle Set", "Lumpkettle", "Kitchen", 100, 1},
 		{"PN-0000002", "Oak Lamp", "Lumpkettle", "Kitchen", 100, 1},
-		{"PN-0000003", "Brass Kettle", "Plinkett", "Kitchen", 100, 1},
+		{"PN-0000003", "Brass Kettle", "Pogglethatch", "Kitchen", 100, 1},
 	}
 	text := make([]string, len(products))
 	for i, p := range products {

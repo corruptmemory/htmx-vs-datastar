@@ -66,7 +66,8 @@ func (p Product) Text(f Field) string {
 }
 
 // Packed is one size's catalog in the packed format, with the first 16 hex
-// digits of the SHA-256 of Body.
+// digits of the SHA-256 of Body. The Body of a Packed from [Catalog.Packed]
+// is shared and must not be modified.
 type Packed struct {
 	Body []byte
 	Hash string
@@ -84,10 +85,10 @@ var (
 		"Pillow", "Mirror", "Crate", "Funnel", "Bucket", "Rack", "Cushion", "Mallet", "Chisel"}
 	measures = []string{"Mini", "Large", "Pro", "Deluxe", "Set", "Kit", "Twin-Pack", "Bulk-Pack", "Travel-Size"}
 
-	brands = []string{"Plinkett", "Bramwhistle", "Dabblefin", "Quibbit", "Tumblewren", "Snorrick", "Fumblepine", "Glimmerjot",
-		"Hobblejaw", "Jinglefruit", "Lumpkettle", "Mirthpod", "Nettlecog", "Orbbin", "Pibblefen", "Quarkle",
-		"Rumbletoe", "Sprocklet", "Thimbletusk", "Umbrelk", "Vexpot", "Wobblefig", "Yodelbark", "Zibbet",
-		"Crumpwhisk", "Dorkel", "Eddlepaw", "Fluxnib", "Gabblesprig", "Hizzlebeam", "Kazzle", "Lorpin",
+	brands = []string{"Pogglethatch", "Bramwhistle", "Dabblefin", "Quindleburr", "Tumblewren", "Snorrick", "Fumblepine", "Glimmerjot",
+		"Hobblejaw", "Jorbletuft", "Lumpkettle", "Mirthpod", "Nettlecog", "Orbbin", "Pibblefen", "Quomblesnap",
+		"Rumbletoe", "Sprocklet", "Thimbletusk", "Umblesnorf", "Vexpot", "Wobblefig", "Yodelbark", "Zorbleknap",
+		"Crumpwhisk", "Dorkel", "Eddlepaw", "Fluxnib", "Gabblesprig", "Hizzlebeam", "Kropplethane", "Loddlecrimp",
 		"Nibblethorn", "Ozzlebean", "Pumpkelt", "Skrimble", "Trundlebee", "Blorptin", "Fennelcrake",
 		"Quoit & Tansy"}
 
@@ -211,7 +212,8 @@ func index(words []string) map[string]int {
 }
 
 // Packed returns the packed catalog of size, and false when size is not one
-// of [Sizes].
+// of [Sizes]. The returned Body is shared by every caller and must not be
+// modified.
 func (c *Catalog) Packed(size int) (Packed, bool) {
 	for i, s := range Sizes {
 		if s == size {
@@ -221,8 +223,8 @@ func (c *Catalog) Packed(size int) (Packed, bool) {
 	return Packed{}, false
 }
 
-// FormatCount writes n with commas between groups of three digits: 2914
-// becomes "2,914".
+// FormatCount writes n, which must not be negative, with commas between
+// groups of three digits: 2914 becomes "2,914".
 func FormatCount(n int) string {
 	s := strconv.Itoa(n)
 	if len(s) <= 3 {
@@ -242,8 +244,8 @@ func FormatCount(n int) string {
 	return b.String()
 }
 
-// FormatPrice writes cents as dollars with grouped thousands: 123456 becomes
-// "$1,234.56".
+// FormatPrice writes cents, which must not be negative, as dollars with
+// grouped thousands: 123456 becomes "$1,234.56".
 func FormatPrice(cents int) string {
 	return fmt.Sprintf("$%s.%02d", FormatCount(cents/100), cents%100)
 }
