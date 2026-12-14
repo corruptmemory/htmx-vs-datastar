@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/a-h/templ"
@@ -26,7 +27,7 @@ import (
 //     a new draft, so a reload starts over.
 //   - POST /next leaves the signals' step, from 1 to 3. When a step up to it
 //     fails, it shows that step and replaces its fields with their
-//     messages. When step 3 passes untested, it answers text/html, step
+//     messages, and, on step 3, empties #conn-result. When step 3 passes untested, it answers text/html, step
 //     3's fields cleared and #conn-result asking for a test, which
 //     Datastar patches by their ids. Otherwise it shows the next step and,
 //     leaving step 1 or 3, clears the step's messages. Leaving step 2,
@@ -44,7 +45,8 @@ import (
 //     with the workspace's name and a link that starts over.
 //
 // A test or creation that cannot finish, because the request ended first or
-// the desk is closed, is answered 503.
+// the desk is closed, is answered 503, as is a Next from step 3 on a closed
+// desk.
 func New(base string, desk *wizard.Desk) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -76,25 +78,34 @@ func New(base string, desk *wizard.Desk) http.Handler {
 			w.Write(b)
 			return
 		}
-		if ve == nil && sig.Step == 3 && !desk.Tested(session.From(ctx), sig.Host, sig.Port) {
-			// The page shows step 3 already, so the answer patches no
-			// step: one text/html body, step 3's fields cleared and the
-			// request for a test, which Datastar morphs by their ids.
-			templ.Handler(templ.Join(ds.Fields(3, nil), ds.ConnResult(ds.NotTested))).ServeHTTP(w, r)
-			return
+		if ve == nil && sig.Step == 3 {
+			tested, err := desk.HasTested(session.From(ctx), sig.Host, sig.Port)
+			if err != nil { // the desk is closed
+				http.Error(w, err.Error(), http.StatusServiceUnavailable)
+				return
+			}
+			if !tested {
+				// The page shows step 3 already, so the answer patches no
+				// step: one text/html body, step 3's fields cleared and the
+				// request for a test, which Datastar morphs by their ids.
+				templ.Handler(templ.Join(ds.Fields(3, nil), ds.ConnResult(ds.NotTested))).ServeHTTP(w, r)
+				return
+			}
 		}
 		s := stream(w, r)
 		if s == nil {
 			return
 		}
 		if ve != nil {
-			showInvalid(ctx, s, ve)
+			logStream(r, showInvalid(ctx, s, ve))
 			return
 		}
 		// Clear stale messages for Back.
-		if s.PatchSignals(ds.StepSignals(sig.Step+1)) == nil {
-			patchElement(ctx, s, ds.Fields(sig.Step, nil), dsraw.Patch{})
+		err := s.PatchSignals(ds.StepSignals(sig.Step + 1))
+		if err == nil {
+			err = patchElement(ctx, s, ds.Fields(sig.Step, nil), dsraw.Patch{})
 		}
+		logStream(r, err)
 	})
 	mux.HandleFunc("POST /test", func(w http.ResponseWriter, r *http.Request) {
 		var sig ds.Signals
@@ -107,8 +118,12 @@ func New(base string, desk *wizard.Desk) http.Handler {
 		var ve *wizard.ValidationError
 		switch {
 		case errors.As(err, &ve):
-			if s := stream(w, r); s != nil && patchElement(ctx, s, ds.Fields(3, ve), dsraw.Patch{Mode: "replace"}) == nil {
-				patchElement(ctx, s, ds.ConnResult(""), dsraw.Patch{})
+			if s := stream(w, r); s != nil {
+				err := patchElement(ctx, s, ds.Fields(3, ve), dsraw.Patch{Mode: "replace"})
+				if err == nil {
+					err = patchElement(ctx, s, ds.ConnResult(""), dsraw.Patch{})
+				}
+				logStream(r, err)
 			}
 		case errors.Is(err, wizard.ErrClosed) || ctx.Err() != nil:
 			if err == nil {
@@ -137,11 +152,11 @@ func New(base string, desk *wizard.Desk) http.Handler {
 		switch {
 		case errors.As(err, &ve):
 			if s := stream(w, r); s != nil {
-				showInvalid(ctx, s, ve)
+				logStream(r, showInvalid(ctx, s, ve))
 			}
 		case errors.Is(err, wizard.ErrNotTested):
 			if s := stream(w, r); s != nil {
-				askForTest(ctx, s)
+				logStream(r, askForTest(ctx, s))
 			}
 		case err != nil || ctx.Err() != nil:
 			if err == nil {
@@ -156,22 +171,30 @@ func New(base string, desk *wizard.Desk) http.Handler {
 }
 
 // showInvalid shows the step ve names, then replaces its fields with their
-// messages. They are replaced, not morphed: a morph leaves an unchanged
-// data-init alone, so a second failure on the same field would not focus
-// it.
-func showInvalid(ctx context.Context, s *dsraw.Stream, ve *wizard.ValidationError) {
-	if s.PatchSignals(ds.StepSignals(ve.Step)) == nil {
-		patchElement(ctx, s, ds.Fields(ve.Step, ve), dsraw.Patch{Mode: "replace"})
+// messages, and, on step 3, empties #conn-result, which an earlier test
+// may have filled. The fields are replaced, not morphed: a morph leaves an
+// unchanged data-init alone, so a second failure on the same field would
+// not focus it. It returns the first error of the stream.
+func showInvalid(ctx context.Context, s *dsraw.Stream, ve *wizard.ValidationError) error {
+	if err := s.PatchSignals(ds.StepSignals(ve.Step)); err != nil {
+		return err
 	}
+	if err := patchElement(ctx, s, ds.Fields(ve.Step, ve), dsraw.Patch{Mode: "replace"}); err != nil || ve.Step != 3 {
+		return err
+	}
+	return patchElement(ctx, s, ds.ConnResult(""), dsraw.Patch{})
 }
 
 // askForTest shows step 3, clears its fields and asks for a connection test
-// in #conn-result.
-func askForTest(ctx context.Context, s *dsraw.Stream) {
-	if s.PatchSignals(ds.StepSignals(3)) == nil &&
-		patchElement(ctx, s, ds.Fields(3, nil), dsraw.Patch{}) == nil {
-		patchElement(ctx, s, ds.ConnResult(ds.NotTested), dsraw.Patch{})
+// in #conn-result. It returns the first error of the stream.
+func askForTest(ctx context.Context, s *dsraw.Stream) error {
+	if err := s.PatchSignals(ds.StepSignals(3)); err != nil {
+		return err
 	}
+	if err := patchElement(ctx, s, ds.Fields(3, nil), dsraw.Patch{}); err != nil {
+		return err
+	}
+	return patchElement(ctx, s, ds.ConnResult(ds.NotTested), dsraw.Patch{})
 }
 
 // stream starts an event stream on w, or answers 500 and returns nil when
@@ -193,4 +216,12 @@ func patchElement(ctx context.Context, s *dsraw.Stream, c templ.Component, p dsr
 		return err
 	}
 	return s.PatchElements(html, p)
+}
+
+// logStream logs err, a failure to write to r's event stream, unless err is
+// nil or r's context is done: a client that has gone is no failure.
+func logStream(r *http.Request, err error) {
+	if err != nil && r.Context().Err() == nil {
+		log.Printf("wizard ds-raw %s: stream: %v", r.URL.Path, err)
+	}
 }

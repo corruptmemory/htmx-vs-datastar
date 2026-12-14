@@ -5,6 +5,7 @@ package dsraw
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/a-h/templ"
@@ -55,15 +56,19 @@ func New(base string, desk *customers.Desk) http.Handler {
 			// The form with errors is replaced, not morphed: a morph leaves
 			// an unchanged data-init alone, so a second failure on the same
 			// field would not focus it.
-			if patchElement(ctx, stream, ds.Form(base, ve), dsraw.Patch{Mode: "replace"}) == nil {
-				patchElement(ctx, stream, ds.Status(""), dsraw.Patch{})
+			err := patchElement(ctx, stream, ds.Form(base, ve), dsraw.Patch{Mode: "replace"})
+			if err == nil {
+				err = patchElement(ctx, stream, ds.Status(""), dsraw.Patch{})
 			}
+			logStream(r, err)
 			return
 		}
 		saved := templ.Join(ds.Form(base, nil), ds.Status(ds.SavedMessage(c)), ds.Saved(desk.List(sess)))
-		if patchElement(ctx, stream, saved, dsraw.Patch{}) == nil {
-			stream.PatchSignals(ds.Signals{})
+		err = patchElement(ctx, stream, saved, dsraw.Patch{})
+		if err == nil {
+			err = stream.PatchSignals(ds.Signals{})
 		}
+		logStream(r, err)
 	})
 	return mux
 }
@@ -76,4 +81,12 @@ func patchElement(ctx context.Context, stream *dsraw.Stream, c templ.Component, 
 		return err
 	}
 	return stream.PatchElements(html, p)
+}
+
+// logStream logs err, a failure to write to r's event stream, unless r's
+// context is done: a client that has gone is no failure.
+func logStream(r *http.Request, err error) {
+	if err != nil && r.Context().Err() == nil {
+		log.Printf("busyform ds-raw %s: stream: %v", r.URL.Path, err)
+	}
 }

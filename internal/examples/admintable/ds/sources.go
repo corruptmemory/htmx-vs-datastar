@@ -1,10 +1,11 @@
-// Package ds holds the admin table's Datastar views, which the ds-sdk and
-// ds-raw columns both serve.
+// Package ds holds the admin table's Datastar signal model and views, which
+// the ds-sdk and ds-raw columns both serve.
 package ds
 
 import "embed"
 
-// Files holds the package's templ files, for the lab's source viewer.
+// Files holds the package's Go and templ source files, for the lab's source
+// viewer.
 //
-//go:embed *.templ
+//go:embed *.go *.templ
 var Files embed.FS

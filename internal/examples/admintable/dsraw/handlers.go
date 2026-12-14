@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -53,7 +54,7 @@ func New(base string, store *users.Store) http.Handler {
 			return
 		}
 		if stream, ok := newStream(w, r); ok {
-			patchTable(r.Context(), stream, base, p, false, len(sig.Edit) > 0, msg)
+			logStream(r, patchTable(r.Context(), stream, base, p, false, len(sig.Edit) > 0, msg))
 		}
 	}
 	// fail answers err from the store: ErrNotFound with the table and
@@ -68,9 +69,14 @@ func New(base string, store *users.Store) http.Handler {
 	// closeRow answers with u's display row, then removes u's edit signals.
 	closeRow := func(w http.ResponseWriter, r *http.Request, u users.User) {
 		stream, ok := newStream(w, r)
-		if ok && patchElement(r.Context(), stream, ds.Row(base, u)) == nil {
-			stream.PatchSignals(ds.Edited(u))
+		if !ok {
+			return
 		}
+		err := patchElement(r.Context(), stream, ds.Row(base, u))
+		if err == nil {
+			err = stream.PatchSignals(ds.Edited(u))
+		}
+		logStream(r, err)
 	}
 
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -105,10 +111,11 @@ func New(base string, store *users.Store) http.Handler {
 		// The request carries no edit signals, so it cannot say whether a
 		// row is open: the answer removes them whatever the page holds.
 		if err := patchTable(r.Context(), stream, base, p, back, true, ""); err != nil || back {
+			logStream(r, err)
 			return
 		}
 		// A new history entry, so that Back returns to this one.
-		stream.ExecuteScript(fmt.Sprintf(`history.pushState({}, "", %q)`, ds.URL(base, p.Query)))
+		logStream(r, stream.ExecuteScript(fmt.Sprintf(`history.pushState({}, "", %q)`, ds.URL(base, p.Query))))
 	})
 	mux.HandleFunc("GET /users/{id}/edit", func(w http.ResponseWriter, r *http.Request) {
 		sig, ok := readSignals(w, r)
@@ -126,9 +133,10 @@ func New(base string, store *users.Store) http.Handler {
 		}
 		// The signals go first, so the edit row's inputs bind to u's fields.
 		if err := stream.PatchSignals(ds.Editing(u)); err != nil {
+			logStream(r, err)
 			return
 		}
-		patchElement(r.Context(), stream, ds.EditRow(base, u, nil))
+		logStream(r, patchElement(r.Context(), stream, ds.EditRow(base, u, nil)))
 	})
 	mux.HandleFunc("GET /users/{id}", func(w http.ResponseWriter, r *http.Request) {
 		sig, ok := readSignals(w, r)
@@ -260,4 +268,12 @@ func patchTable(ctx context.Context, stream *dsraw.Stream, base string, p users.
 		return err
 	}
 	return stream.PatchElements(html, dsraw.Patch{Mode: "replace"})
+}
+
+// logStream logs err, a failure to write to r's event stream, unless err is
+// nil or r's context is done: a client that has gone is no failure.
+func logStream(r *http.Request, err error) {
+	if err != nil && r.Context().Err() == nil {
+		log.Printf("admintable ds-raw %s: stream: %v", r.URL.Path, err)
+	}
 }

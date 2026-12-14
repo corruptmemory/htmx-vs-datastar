@@ -1,13 +1,20 @@
 // Package ssetest helps test handlers that answer with server-sent events:
 // it serves a stream for a while and returns its events, parses a recorded
-// stream, and offers a ResponseWriter on which no stream can start.
+// stream, offers a ResponseWriter on which no stream can start and one on
+// which a started stream fails, and checks that a handler logs a failed
+// stream once.
 package ssetest
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
@@ -54,3 +61,93 @@ func Parse(t testing.TB, b []byte) []sse.Event {
 // start on it. Wrapping a recorder in it shows how a handler answers when
 // its stream cannot start.
 type NoFlush struct{ http.ResponseWriter }
+
+// ErrBroken is the error a [FailWrite] answers every write with.
+var ErrBroken = errors.New("ssetest: broken pipe")
+
+// FailWrite is a ResponseWriter that flushes but fails every write with
+// [ErrBroken], so a stream starts on it and then breaks, as one does when the
+// client has gone away.
+type FailWrite struct{ http.ResponseWriter }
+
+// Write fails with [ErrBroken].
+func (FailWrite) Write([]byte) (int, error) { return 0, ErrBroken }
+
+// Unwrap returns the underlying ResponseWriter, which a
+// [http.ResponseController] flushes.
+func (f FailWrite) Unwrap() http.ResponseWriter { return f.ResponseWriter }
+
+// CaptureLog points the standard logger at a buffer until t ends, then
+// restores its output and flags. It returns the buffer. Tests that capture
+// the standard logger must not run in parallel.
+func CaptureLog(t testing.TB) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	out, flags := log.Writer(), log.Flags()
+	log.SetOutput(&buf)
+	log.SetFlags(0)
+	t.Cleanup(func() {
+		log.SetOutput(out)
+		log.SetFlags(flags)
+	})
+	return &buf
+}
+
+// CheckStreamFailure checks how h reports a stream that breaks after it
+// started. It serves the request that newRequest makes twice, on a
+// [FailWrite]. While the request's context is live, h must start an event
+// stream and log exactly one line, which holds every string in want. With the
+// context canceled before the request, h must log nothing: the client has
+// gone, which is not a failure. It must not be used in parallel tests.
+func CheckStreamFailure(t *testing.T, h http.Handler, newRequest func(ctx context.Context) *http.Request, want ...string) {
+	t.Helper()
+	buf := CaptureLog(t)
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(FailWrite{rec}, newRequest(t.Context()))
+	if got := rec.Header().Get("Content-Type"); got != "text/event-stream" {
+		t.Errorf("live context: Content-Type %q, want text/event-stream: no stream started", got)
+	}
+	if n := strings.Count(buf.String(), "\n"); n != 1 {
+		t.Errorf("live context: log has %d lines, want exactly 1: %q", n, buf.String())
+	}
+	for _, w := range want {
+		if !strings.Contains(buf.String(), w) {
+			t.Errorf("live context: log %q lacks %q", buf.String(), w)
+		}
+	}
+
+	buf.Reset()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	h.ServeHTTP(FailWrite{httptest.NewRecorder()}, newRequest(ctx))
+	if buf.Len() != 0 {
+		t.Errorf("canceled context: log %q, want none", buf.String())
+	}
+}
+
+// EndsUnaided serves r from h in a goroutine of the testing/synctest bubble
+// and waits until every goroutine in the bubble is blocked. It returns the
+// recorder, and whether h had returned by then: a handler that waits for
+// its request to end has not. The request is canceled before EndsUnaided
+// returns, and h has returned by then in any case.
+func EndsUnaided(t testing.TB, h http.Handler, r *http.Request) (*httptest.ResponseRecorder, bool) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.ServeHTTP(rec, r.WithContext(ctx))
+	}()
+	synctest.Wait()
+	select {
+	case <-done:
+		return rec, true
+	default:
+	}
+	cancel()
+	<-done
+	return rec, false
+}

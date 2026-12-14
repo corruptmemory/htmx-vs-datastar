@@ -5,6 +5,7 @@ package dsraw
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/a-h/templ"
@@ -24,6 +25,8 @@ import (
 //     change, answers text/html, the reason alone, with datastar-selector
 //     and datastar-mode headers that have Datastar put it inside
 //     #range-error, and leaves the signals alone.
+//
+// A closed book answers as an open one: its figures never change.
 func New(base string, book *sales.Book) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -64,9 +67,11 @@ func New(base string, book *sales.Book) http.Handler {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if stream.PatchSignals(ds.SeriesSignals(s)) == nil {
-			patchElement(r.Context(), stream, ds.RangeError(""))
+		err = stream.PatchSignals(ds.SeriesSignals(s))
+		if err == nil {
+			err = patchElement(r.Context(), stream, ds.RangeError(""))
 		}
+		logStream(r, err)
 	})
 	return mux
 }
@@ -78,4 +83,12 @@ func patchElement(ctx context.Context, stream *dsraw.Stream, c templ.Component) 
 		return err
 	}
 	return stream.PatchElements(html, dsraw.Patch{})
+}
+
+// logStream logs err, a failure to write to r's event stream, unless r's
+// context is done: a client that has gone is no failure.
+func logStream(r *http.Request, err error) {
+	if err != nil && r.Context().Err() == nil {
+		log.Printf("chart ds-raw %s: stream: %v", r.URL.Path, err)
+	}
 }

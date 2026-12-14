@@ -353,14 +353,24 @@ func (d *Desk) Test(ctx context.Context, sess session.ID, host, port string) err
 
 // Tested reports whether host:port has been tested successfully for sess,
 // comparing the host trimmed and in lower case and the port by its number.
+// It reports false after Close; HasTested tells a closed desk from an
+// untested connection.
 func (d *Desk) Tested(sess session.ID, host, port string) bool {
+	ok, _ := d.HasTested(sess, host, port)
+	return ok
+}
+
+// HasTested reports as Tested does, and returns [ErrClosed] after Close.
+func (d *Desk) HasTested(sess session.ID, host, port string) (bool, error) {
 	var ok bool
-	d.do(func(st *state) {
+	if !d.do(func(st *state) {
 		if ss := st.sessions[sess]; ss != nil {
 			ok = ss.tested[key(host, port)]
 		}
-	})
-	return ok
+	}) {
+		return false, ErrClosed
+	}
+	return ok, nil
 }
 
 // draftOf returns the session's draft, starting one from the defaults.

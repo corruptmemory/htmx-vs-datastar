@@ -4,6 +4,7 @@ package dssdk
 
 import (
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/a-h/templ"
@@ -50,15 +51,27 @@ func New(base string, desk *customers.Desk) http.Handler {
 			// The form with errors is replaced, not morphed: a morph leaves
 			// an unchanged data-init alone, so a second failure on the same
 			// field would not focus it.
-			if sse.PatchElementTempl(ds.Form(base, ve), datastar.WithModeReplace()) == nil {
-				sse.PatchElementTempl(ds.Status(""))
+			err := sse.PatchElementTempl(ds.Form(base, ve), datastar.WithModeReplace())
+			if err == nil {
+				err = sse.PatchElementTempl(ds.Status(""))
 			}
+			logStream(r, err)
 			return
 		}
 		saved := templ.Join(ds.Form(base, nil), ds.Status(ds.SavedMessage(c)), ds.Saved(desk.List(sess)))
-		if sse.PatchElementTempl(saved) == nil {
-			sse.MarshalAndPatchSignals(ds.Signals{})
+		err = sse.PatchElementTempl(saved)
+		if err == nil {
+			err = sse.MarshalAndPatchSignals(ds.Signals{})
 		}
+		logStream(r, err)
 	})
 	return mux
+}
+
+// logStream logs err, a failure to write to r's event stream, unless r's
+// context is done: a client that has gone is no failure.
+func logStream(r *http.Request, err error) {
+	if err != nil && r.Context().Err() == nil {
+		log.Printf("busyform ds-sdk %s: stream: %v", r.URL.Path, err)
+	}
 }

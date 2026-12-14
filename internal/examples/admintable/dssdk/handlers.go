@@ -5,6 +5,7 @@ package dssdk
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 
@@ -51,7 +52,7 @@ func New(base string, store *users.Store) http.Handler {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		patchTable(datastar.NewSSE(w, r), base, p, false, len(sig.Edit) > 0, msg)
+		logStream(r, patchTable(datastar.NewSSE(w, r), base, p, false, len(sig.Edit) > 0, msg))
 	}
 	// fail answers err from the store: ErrNotFound with the table and
 	// ds.Gone, ErrClosed, its only other error, with 503.
@@ -92,11 +93,12 @@ func New(base string, store *users.Store) http.Handler {
 		// The request carries no edit signals, so it cannot say whether a
 		// row is open: the answer removes them whatever the page holds.
 		if err := patchTable(sse, base, p, back, true, ""); err != nil || back {
+			logStream(r, err)
 			return
 		}
 		// The SDK's ReplaceURL would replace the current history entry,
 		// leaving Back nothing to return to; a new entry is pushed instead.
-		sse.ExecuteScript(fmt.Sprintf(`history.pushState({}, "", %q)`, ds.URL(base, p.Query)))
+		logStream(r, sse.ExecuteScript(fmt.Sprintf(`history.pushState({}, "", %q)`, ds.URL(base, p.Query))))
 	})
 	mux.HandleFunc("GET /users/{id}/edit", func(w http.ResponseWriter, r *http.Request) {
 		sig, ok := readSignals(w, r)
@@ -111,9 +113,10 @@ func New(base string, store *users.Store) http.Handler {
 		sse := datastar.NewSSE(w, r)
 		// The signals go first, so the edit row's inputs bind to u's fields.
 		if err := sse.MarshalAndPatchSignals(ds.Editing(u)); err != nil {
+			logStream(r, err)
 			return
 		}
-		sse.PatchElementTempl(ds.EditRow(base, u, nil))
+		logStream(r, sse.PatchElementTempl(ds.EditRow(base, u, nil)))
 	})
 	mux.HandleFunc("GET /users/{id}", func(w http.ResponseWriter, r *http.Request) {
 		sig, ok := readSignals(w, r)
@@ -125,7 +128,7 @@ func New(base string, store *users.Store) http.Handler {
 			fail(w, r, sig, err)
 			return
 		}
-		closeRow(datastar.NewSSE(w, r), base, u)
+		logStream(r, closeRow(datastar.NewSSE(w, r), base, u))
 	})
 	mux.HandleFunc("PUT /users/{id}", func(w http.ResponseWriter, r *http.Request) {
 		sig, ok := readSignals(w, r)
@@ -152,7 +155,7 @@ func New(base string, store *users.Store) http.Handler {
 			fail(w, r, sig, err)
 			return
 		}
-		closeRow(datastar.NewSSE(w, r), base, u)
+		logStream(r, closeRow(datastar.NewSSE(w, r), base, u))
 	})
 	mux.HandleFunc("DELETE /users/{id}", func(w http.ResponseWriter, r *http.Request) {
 		sig, ok := readSignals(w, r)
@@ -224,8 +227,17 @@ func patchTable(sse *datastar.ServerSentEventGenerator, base string, p users.Pag
 }
 
 // closeRow patches u's display row, then removes u's edit signals.
-func closeRow(sse *datastar.ServerSentEventGenerator, base string, u users.User) {
-	if sse.PatchElementTempl(ds.Row(base, u)) == nil {
-		sse.MarshalAndPatchSignals(ds.Edited(u))
+func closeRow(sse *datastar.ServerSentEventGenerator, base string, u users.User) error {
+	if err := sse.PatchElementTempl(ds.Row(base, u)); err != nil {
+		return err
+	}
+	return sse.MarshalAndPatchSignals(ds.Edited(u))
+}
+
+// logStream logs err, a failure to write to r's event stream, unless err is
+// nil or r's context is done: a client that has gone is no failure.
+func logStream(r *http.Request, err error) {
+	if err != nil && r.Context().Err() == nil {
+		log.Printf("admintable ds-sdk %s: stream: %v", r.URL.Path, err)
 	}
 }

@@ -30,6 +30,8 @@ const (
 	focus = `data-init="el.focus()"`
 	// notTested is the message that asks for a connection test.
 	notTested = `<p id="conn-result" role="status">Test the connection before going on.</p>`
+	// emptyResult is the result line with no message.
+	emptyResult = `<p id="conn-result" role="status"></p>`
 )
 
 // stepFields are the fields of each step that can carry a message.
@@ -175,8 +177,17 @@ func TestNextValidates(t *testing.T) {
 					return
 				}
 				events := post(t, h, "/next", tt.signals)
-				if len(events) != 2 {
-					t.Fatalf("got %d events, want 2: the step, then the fields of step %d: %+v", len(events), fields, events)
+				// A failure on step 3 also empties the result line of an
+				// earlier test, as the answer of htmx's whole step does.
+				wantEvents := 2
+				if tt.msgs != nil && tt.step == 3 {
+					wantEvents = 3
+					if len(events) == 3 && (events[2].Name != "datastar-patch-elements" || events[2].Data != "elements "+emptyResult) {
+						t.Errorf("event 2: %q %q, want the emptied result line %s", events[2].Name, events[2].Data, emptyResult)
+					}
+				}
+				if len(events) != wantEvents {
+					t.Fatalf("got %d events, want %d: the step, then the fields of step %d, then the emptied result line on step 3: %+v", len(events), wantEvents, fields, events)
 				}
 				if e, want := events[0], `signals {"step":`+strconv.Itoa(tt.step)+`}`; e.Name != "datastar-patch-signals" || e.Data != want {
 					t.Errorf("event 0: %q %q, want %q", e.Name, e.Data, want)
@@ -407,7 +418,9 @@ func TestCreateOutOfOrder(t *testing.T) {
 				}
 				checkFields(t, events[1], tt.step, tt.msgs, tt.focused)
 				switch {
-				case tt.msgs != nil && len(events) != 2:
+				case tt.msgs != nil && tt.step == 3 && (len(events) != 3 || events[2].Data != "elements "+emptyResult):
+					t.Errorf("got %+v, want %s last", events, emptyResult)
+				case tt.msgs != nil && tt.step != 3 && len(events) != 2:
 					t.Errorf("got %d events, want 2", len(events))
 				case tt.msgs == nil && (len(events) != 3 || events[2].Data != "elements "+notTested):
 					t.Errorf("got %+v, want %s last", events, notTested)

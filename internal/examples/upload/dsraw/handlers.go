@@ -5,6 +5,7 @@ package dsraw
 import (
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -37,8 +38,8 @@ import (
 //   - POST /cancel cancels the running job and answers 204; GET /watch
 //     shows the result.
 //   - GET /watch patches the panel, then patches it again on every change
-//     of a running job, and ends once the job has finished. The patch of
-//     the finished job also empties #upload-msg.
+//     of a running job, and ends once the job has finished or runner is
+//     closed. The patch of the finished job also empties #upload-msg.
 func New(base string, runner *jobs.Runner, seed uint64) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -99,6 +100,7 @@ func New(base string, runner *jobs.Runner, seed uint64) http.Handler {
 			return
 		}
 		if err := patch(r, stream, ds.Update(base, job, has)); err != nil {
+			logStream(r, err)
 			return
 		}
 		for has && !job.Finished() {
@@ -111,6 +113,7 @@ func New(base string, runner *jobs.Runner, seed uint64) http.Handler {
 				}
 				job = j
 				if err := patch(r, stream, ds.Update(base, job, true)); err != nil {
+					logStream(r, err)
 					return
 				}
 			}
@@ -158,4 +161,12 @@ func problem(err error) string {
 		return "A job is already running."
 	}
 	return ""
+}
+
+// logStream logs err, a failure to write to r's event stream, unless r's
+// context is done: a client that has gone is no failure.
+func logStream(r *http.Request, err error) {
+	if r.Context().Err() == nil {
+		log.Printf("upload ds-raw %s: stream: %v", r.URL.Path, err)
+	}
 }

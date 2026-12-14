@@ -125,6 +125,11 @@ figures, so the figures of a range, and the bytes that carry them, differ by a f
 the next. The sequence and its table below come from one day's run; each alternative was measured
 against the columns as built on its own day.
 
+**A closed store.** The book never changes, so a closed one answers as an open one in every column
+and has no 503 to show; on any non-200 answer Datastar patches nothing (read from source,
+`library/src/plugins/actions/fetch.ts:594-607`), while htmx 4 swaps the text body into the target,
+since `noSwap` is only 204 and 304 (`htmx.org@4.0.2 dist/htmx.js:203`, `:2272-2285`).
+
 ### The sequence
 
 In each pane: switch to Dollars and hide Phone; apply 2026-11-01 to 2026-11-30; then apply
@@ -183,14 +188,15 @@ Bytes per answer, gzip off / gzip on, as the wire panel counts them (response bo
   51 B of the page's 5,086 B, compressed with the rest of the page when gzip is on.
 - The connection is HTTP/2, whose HPACK compression sends a header in full the first time on a
   connection and after that as an index into a table, 1 B a header here. Measured with the
-  DevTools protocol (the HEADERS frame, `Network.responseReceived`'s `encodedDataLength`), applying
-  the reversed range in one pane on a fresh connection, gzip off: the first range error's headers
-  were 80 B in each Datastar column against 42 B for htmx's first 422, and every later one 15 B
-  against 13 B. In a run of both gzip modes, later ones were 15 B against 13 B with gzip off and
-  17 B against 15 B with gzip on; answering the line whole, without the two headers (Lighter
-  alternatives), the same run gave 13 B against 13 B and 15 B against 15 B. An answer in a new
-  second carried the new `Date`, about 23 B more, in every column. The three panes share one
-  connection, so in the lab the second Datastar pane reuses the entries the first one added.
+  DevTools protocol (the HEADERS frame, `Network.responseReceived`'s `encodedDataLength`),
+  applying the reversed range in one pane on a fresh connection, gzip off: the first range
+  error's headers were 80 B in each Datastar column against 42 B for htmx's first 422, and every
+  later one 15 B against 13 B. In a run of both gzip modes, later ones were 15 B against 13 B
+  with gzip off and 17 B against 15 B with gzip on; answering the line whole, without the two
+  headers (Lighter alternatives), the same run gave 13 B against 13 B and 15 B against 15 B. An
+  answer in a new second carried the new `Date`, about 23 B more, in every column. The three
+  panes share one connection, so in the lab the second Datastar pane reuses the entries the
+  first one added.
 - ds-sdk's streams are 1 B an event longer than ds-raw's: the SDK ends each event with one more
   newline (seen with curl).
 

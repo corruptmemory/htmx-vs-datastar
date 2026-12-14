@@ -4,6 +4,7 @@ package hx
 
 import (
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -28,7 +29,8 @@ import (
 //   - GET /progress answers with the panel.
 //   - POST /cancel cancels the running job and answers with the panel.
 //   - GET /watch sends the stream-mode panel, then sends it again on every
-//     change of a running job, and ends once the job has finished.
+//     change of a running job, and ends once the job has finished or
+//     runner is closed.
 func New(base string, runner *jobs.Runner) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -105,6 +107,7 @@ func New(base string, runner *jobs.Runner) http.Handler {
 			return stream.Send(sse.Event{Data: html.String()})
 		}
 		if err := send(job, has); err != nil {
+			logStream(r, err)
 			return
 		}
 		for has && !job.Finished() {
@@ -117,6 +120,7 @@ func New(base string, runner *jobs.Runner) http.Handler {
 				}
 				job = j
 				if err := send(job, true); err != nil {
+					logStream(r, err)
 					return
 				}
 			}
@@ -137,5 +141,13 @@ func modeOf(w http.ResponseWriter, r *http.Request) (string, bool) {
 	default:
 		http.Error(w, "bad mode: "+strconv.Quote(mode)+", want stream or poll", http.StatusBadRequest)
 		return "", false
+	}
+}
+
+// logStream logs err, a failure to write to r's event stream, unless r's
+// context is done: a client that has gone is no failure.
+func logStream(r *http.Request, err error) {
+	if r.Context().Err() == nil {
+		log.Printf("longjob htmx %s: stream: %v", r.URL.Path, err)
 	}
 }

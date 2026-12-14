@@ -166,6 +166,12 @@ source rather than seen say so and cite the file and line: htmx 4.0.2's `dist/ht
 Datastar 1.0.5's `library/src/plugins/actions/fetch.ts`, whose bundle is the vendored
 `datastar.js`.
 
+**A closed store.** After the desk is closed, every action that calls it answers 503 in every
+column: Test and Create in all three, Next from step 3 in the Datastar columns, and Next, Back and
+Create in htmx. Datastar patches nothing for a non-200 answer (read from source,
+`library/src/plugins/actions/fetch.ts:594-607`); htmx 4 swaps the text body into the target, since
+`noSwap` is only 204 and 304 (`htmx.org@4.0.2 dist/htmx.js:203`, `:2272-2285`).
+
 ### The sequence
 
 Reset, then in each pane in turn: Next on the empty step 1, twice; fill in Acme Ops and

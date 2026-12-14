@@ -123,7 +123,10 @@ func New(base string, desk *wizard.Desk) http.Handler {
 		switch {
 		case errors.As(err, &ve):
 			render(w, r, http.StatusUnprocessableEntity, TestAnswer("", d, ve))
-		case err != nil && (errors.Is(err, wizard.ErrClosed) || r.Context().Err() != nil):
+		case errors.Is(err, wizard.ErrClosed) || r.Context().Err() != nil:
+			if err == nil {
+				err = r.Context().Err() // the test passed, but the request has ended
+			}
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		case err != nil:
 			render(w, r, http.StatusOK, TestAnswer(err.Error(), d, nil)) // the desk's "Could not reach …"

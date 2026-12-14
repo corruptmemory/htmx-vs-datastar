@@ -4,6 +4,7 @@ package dssdk
 
 import (
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/a-h/templ"
@@ -23,6 +24,8 @@ import (
 //     change, answers text/html, the reason alone, with datastar-selector
 //     and datastar-mode headers that have Datastar put it inside
 //     #range-error, and leaves the signals alone.
+//
+// A closed book answers as an open one: its figures never change.
 func New(base string, book *sales.Book) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -59,9 +62,19 @@ func New(base string, book *sales.Book) http.Handler {
 			return
 		}
 		sse := datastar.NewSSE(w, r)
-		if sse.MarshalAndPatchSignals(ds.SeriesSignals(s)) == nil {
-			sse.PatchElementTempl(ds.RangeError(""))
+		err = sse.MarshalAndPatchSignals(ds.SeriesSignals(s))
+		if err == nil {
+			err = sse.PatchElementTempl(ds.RangeError(""))
 		}
+		logStream(r, err)
 	})
 	return mux
+}
+
+// logStream logs err, a failure to write to r's event stream, unless r's
+// context is done: a client that has gone is no failure.
+func logStream(r *http.Request, err error) {
+	if err != nil && r.Context().Err() == nil {
+		log.Printf("chart ds-sdk %s: stream: %v", r.URL.Path, err)
+	}
 }

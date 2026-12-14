@@ -32,7 +32,7 @@ type Signals struct {
 func PageSignals(from, to time.Time, s sales.Series) string {
 	show := map[string]bool{}
 	for _, c := range sales.Channels {
-		show[Key(c)] = true
+		show[key(c)] = true
 	}
 	b, _ := json.Marshal(Signals{
 		Measure: "units",
@@ -49,5 +49,5 @@ func SeriesSignals(s sales.Series) map[string]any {
 	return map[string]any{"_series": s}
 }
 
-// Key returns the key of the channel called name in Show.
-func Key(name string) string { return strings.ToLower(name) }
+// key returns the key of the channel called name in Show.
+func key(name string) string { return strings.ToLower(name) }

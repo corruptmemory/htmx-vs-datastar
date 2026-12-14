@@ -21,7 +21,7 @@ templ Page(base string, signals string) {
 				<fieldset>
 					<legend>Channels</legend>
 					for _, c := range sales.Channels {
-						<label class={ "chart-" + Key(c) }><input type="checkbox" data-bind={ "_show." + Key(c) }/> { c }</label>
+						<label class={ "chart-" + key(c) }><input type="checkbox" data-bind={ "_show." + key(c) }/> { c }</label>
 					}
 				</fieldset>
 			</div>

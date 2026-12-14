@@ -135,6 +135,11 @@ No code was copied from either library's examples; the patterns followed are nam
 Observed in the lab in headless Brave over HTTP/2, with latency at 0 ms unless stated. Statements
 read from source rather than seen say so and cite the file and line. KB means 1,024 B.
 
+**A closed store.** After the store is closed, every request answers 503 in every column. Datastar
+patches nothing for a non-200 answer (read from source,
+`library/src/plugins/actions/fetch.ts:594-607`); htmx 4 swaps the text body into the target, since
+`noSwap` is only 204 and 304 (`htmx.org@4.0.2 dist/htmx.js:203`, `:2272-2285`).
+
 ### Where the state lived
 
 - **Server, every column:** the session's list of users. The state panel showed its count, the

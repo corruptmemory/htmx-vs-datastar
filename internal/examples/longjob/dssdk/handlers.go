@@ -4,6 +4,7 @@ package dssdk
 
 import (
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/a-h/templ"
@@ -26,7 +27,8 @@ import (
 //   - POST /cancel cancels the running job and answers 204; GET /watch
 //     shows the result.
 //   - GET /watch patches the panel, then patches it again on every change
-//     of a running job, and ends once the job has finished.
+//     of a running job, and ends once the job has finished or runner is
+//     closed.
 func New(base string, runner *jobs.Runner) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -73,6 +75,7 @@ func New(base string, runner *jobs.Runner) http.Handler {
 		job, has := runner.Current(sess)
 		sse := datastar.NewSSE(w, r)
 		if err := sse.PatchElementTempl(ds.Panel(base, job, has, "")); err != nil {
+			logStream(r, err)
 			return
 		}
 		for has && !job.Finished() {
@@ -85,10 +88,19 @@ func New(base string, runner *jobs.Runner) http.Handler {
 				}
 				job = j
 				if err := sse.PatchElementTempl(ds.Panel(base, job, true, "")); err != nil {
+					logStream(r, err)
 					return
 				}
 			}
 		}
 	})
 	return mux
+}
+
+// logStream logs err, a failure to write to r's event stream, unless r's
+// context is done: a client that has gone is no failure.
+func logStream(r *http.Request, err error) {
+	if r.Context().Err() == nil {
+		log.Printf("longjob ds-sdk %s: stream: %v", r.URL.Path, err)
+	}
 }

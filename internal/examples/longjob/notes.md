@@ -105,6 +105,11 @@ source rather than seen say so and cite the file and line. Within one run the th
 the same seeded job, so their timings match; jobs in different runs take different times. KB
 means 1,024 B.
 
+**A closed store.** After the runner is closed, Start and Cancel answer 503 in every column and
+`/watch` ends after its first message. Datastar patches nothing for a non-200 answer (read from
+source, `library/src/plugins/actions/fetch.ts:594-607`); htmx 4 swaps the text body into the target,
+since `noSwap` is only 204 and 304 (`htmx.org@4.0.2 dist/htmx.js:203`, `:2272-2285`).
+
 ### Where the state lived
 
 - **Server, every column:** one job per session in the column's own runner. The state panel showed

@@ -449,11 +449,12 @@ func TestHXTestClientGoneAfterResult(t *testing.T) {
 		desk := wizard.NewDesk(clock.System{}, 1)
 		defer desk.Close()
 		rec := serve(New(base, desk), request(newGoneAfterWait(t.Context()), "POST", "/test", form(3, nil)))
-		// The test passed, so the handler goes on to the usual answer, not
-		// 503; templ renders nothing for a request already canceled, and
-		// nobody reads what it writes.
-		if rec.Code == http.StatusServiceUnavailable {
-			t.Errorf("POST /test = %d %q, want the usual answer", rec.Code, rec.Body.String())
+		// The test passed, but the request has ended, so it is answered as
+		// one that could not finish, as the Datastar columns answer it: 503,
+		// with no result. A 200 would have templ render for a canceled
+		// request, which it answers 500.
+		if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "conn-result") {
+			t.Errorf("POST /test = %d %q, want 503 and no result", rec.Code, rec.Body.String())
 		}
 		if !desk.Tested(sess, "db.example.com", "5432") {
 			t.Error("passed test not remembered")

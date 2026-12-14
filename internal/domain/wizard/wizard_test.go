@@ -733,3 +733,14 @@ func TestStepCallsAfterClose(t *testing.T) {
 		t.Errorf("SetStep after Close = %v, want ErrClosed", err)
 	}
 }
+
+func TestHasTestedAfterClose(t *testing.T) {
+	d := NewDesk(clock.System{}, 1)
+	if ok, err := d.HasTested(sess, "h", "1"); ok || err != nil {
+		t.Errorf("HasTested on an open desk = %t, %v, want false, nil", ok, err)
+	}
+	d.Close()
+	if ok, err := d.HasTested(sess, "h", "1"); ok || !errors.Is(err, ErrClosed) {
+		t.Errorf("HasTested after Close = %t, %v, want false, ErrClosed", ok, err)
+	}
+}

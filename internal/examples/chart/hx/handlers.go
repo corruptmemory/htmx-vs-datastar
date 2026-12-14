@@ -19,6 +19,8 @@ import (
 //     answers with the #series script of that range's figures and
 //     #range-error emptied out of band, or, when the range must change, 422
 //     with the reason alone, which the page puts inside #range-error.
+//
+// A closed book answers as an open one: its figures never change.
 func New(base string, book *sales.Book) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {

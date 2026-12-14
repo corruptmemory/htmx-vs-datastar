@@ -121,6 +121,11 @@ stated. Statements read from source rather than seen say so. Every upload chose 
 Playwright's `setInputFiles`, which also lets the image past the input's
 `accept=".csv,text/csv"`, as a person can by choosing "All files" in the picker. KB means 1,024 B.
 
+**A closed store.** After the runner is closed, Upload and Cancel answer 503 in every column and
+`/watch` ends after its first message. Datastar patches nothing for a non-200 answer (read from
+source, `library/src/plugins/actions/fetch.ts:594-607`); htmx 4 swaps the text body into the target,
+since `noSwap` is only 204 and 304 (`htmx.org@4.0.2 dist/htmx.js:203`, `:2272-2285`).
+
 ### The sequence
 
 Reset, then in each pane in turn: tag `#upload-msg` with a property; download the 2,000-row
