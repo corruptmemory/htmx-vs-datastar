@@ -283,10 +283,9 @@ Adopted:
 Not adopted:
 
 - **Datastar: TodoMVC's own box,** `data-init="el.checked = true"` (or `false`) in place of the
-  `checked` attribute, with the same prevented click, against the first: 18,458 B / 1,977 B, 1,297 B
-  and 43 B more than the prevented click with the attribute. Every box matched the server after each
-  list, as with the attribute; only the focus check's assertion that the attribute follows the box
-  failed, there being no attribute.
+  `checked` attribute, with the same prevented click, against the second: 18,458 B / 1,977 B,
+  1,297 B and 43 B more. Every box matched the server after each list, as with the attribute; only
+  the focus check's assertion that the attribute follows the box failed, there being no attribute.
 - **Datastar: a box put back when its request fails,** `{retryMaxCount: 0}` on each box's `@post`,
   so that a network error fails at once, and on the list `data-on:datastar-fetch="evt.detail.type ==
   'retries-failed' && evt.detail.el.type == 'checkbox' && (evt.detail.el.checked =
