@@ -264,6 +264,73 @@ Each library's documented indicator, checked at 500 ms of latency: type `wi`, wa
 - Neither library tells assistive technology that a search is running; the status line announces
   each result.
 
+### Keystroke timing
+
+The comparison page times each keystroke in the search field until its results are drawn, in each
+pane, and shows the timings in a line under it (`Timing: lab.UntilAnswered`). The lab's pane script
+(`static/lab/pane.js`) starts the clock at the `input` event's `timeStamp`. It waits until every
+request started since that keystroke has ended, as the library reports it. It then stops the clock
+in a task posted from the next frame callback, so a sample includes that frame's paint. In Datastar
+a request's start and end are the `datastar-fetch` events `started` and `finished`
+(`fetch.ts:214`, and `:232` in a `finally`); in htmx they are `htmx:before:request` and
+`htmx:finally:request`, paired by `detail.ctx` (`htmx.js:586`, and `:631` in a `finally`).
+
+Each figure is the median of 12 samples from 12 keystrokes, read from the timing lines. One script
+ran per latency and size, gzip on. In one pane at a time it chose the size, then typed `widget`,
+selected the field's text and typed `widget` again, one character every 200 ms + the latency +
+300 ms (500 ms at 0 ms, 700 ms at 200 ms), so each answer was drawn before the next key. Every
+keystroke gave a sample, and every sample was at least 200 ms plus the latency. The figures, in
+ms, include the 200 ms wait before each search, which every column has by design; the columns
+headed "less the wait" leave it out.
+
+| size | column | latency 0 | less the wait | latency 200 ms | less the wait |
+|---|---|--:|--:|--:|--:|
+| 1,000 | ds-sdk | 210 | 10 | 410 | 210 |
+| 1,000 | ds-raw | 223 | 23 | 410 | 210 |
+| 1,000 | htmx | 222 | 22 | 412 | 212 |
+| 10,000 | ds-sdk | 211 | 11 | 410 | 210 |
+| 10,000 | ds-raw | 215 | 15 | 410 | 210 |
+| 10,000 | htmx | 211 | 11 | 424 | 224 |
+| 100,000 | ds-sdk | 214 | 14 | 412 | 212 |
+| 100,000 | ds-raw | 213 | 13 | 411 | 211 |
+| 100,000 | htmx | 213 | 13 | 419 | 219 |
+
+An earlier run of all six, on a build of the pane script that differed only in when it made its
+message channel, gave medians within 10 ms of these.
+
+- **The answer is drawn at the same time in every column.** In a separate run at 0 ms and
+  100,000, six keystrokes a pane at 500 ms, each library's end event came 206.7 to 210.2 ms after
+  the keystroke in every column, within 0.2 ms after the change to the rows where they changed. At
+  200 ms, `widget` twice at 700 ms in the htmx and ds-sdk panes, the end events came 407.5 to
+  410.8 ms after the keystroke. The rest of a sample is the wait for the browser's next paint after
+  the end event.
+- **When that paint comes depends on what else the page is doing.** Frames came 16.6 to 16.8 ms
+  apart while the pane kept asking for them (120 frame callbacks in ds-sdk's pane). ds-sdk and
+  ds-raw are served by the same handler, yet three runs at 0 ms and 1,000 gave ds-sdk 219, 210 and
+  210 ms, ds-raw 212, 223 and 223 ms, and htmx 223, 220 and 222 ms. No two columns' medians in
+  the table differ by a frame (16.7 ms).
+- **htmx's indicator fade.** htmx's built-in indicator CSS (`includeIndicatorCSS`, on by default,
+  `htmx.js:214-225`) fades the indicator in with `transition: opacity 200ms ease-in`. At 200 ms of
+  latency the fade runs until just before the answer. In those 12 keystrokes, the paint came 6
+  to 12 ms after the end event in htmx, and 3 to 8 ms after it in ds-sdk. With the transition
+  turned off by a style added in the browser, htmx's were 4 to 7 ms. With the same transition added
+  to ds-sdk's "Searching…", its were 12 to 19 ms. The requests ended at the same times in both
+  columns; the fade alone moved the paint. htmx's medians at 200 ms in the table, 412, 424 and
+  419 ms, are within a frame of Datastar's, 410 to 412 ms.
+- **The figures share a thread with the lab.** The three panes, the comparison page (its wire
+  panel, drawn as each request arrives, and the timing lines) and the lab's pane script run on one
+  main thread. The pane script also reports each pane's client state, at most every 100 ms. In a
+  Datastar pane the lab's `#lab-signals` re-renders the page's signals as JSON whenever one changes:
+  in 8a, at each search's start and end, when the indicator's signal changes (seen with a mutation
+  observer, 201 and 208 ms after a keystroke at 0 ms). The keystroke itself changes no signal, since
+  the field is not bound to one.
+- **Keystrokes faster than the answers.** At 250 ms a character and 500 ms of latency, the same 12
+  keystrokes gave 1 sample and 11 without a sample in every column: each key went down before the
+  answer to the one before was drawn. The sample, the last keystroke's, was 712, 714 and 712 ms in
+  ds-sdk, ds-raw and htmx. With `w`, 600 ms, then `i`, at 500 ms of latency, `w`'s answer was drawn
+  about 700 ms in, after `i` went down and before `i`'s search started. `w` gave no sample, and `i`
+  gave 718, 712 and 713 ms: the earlier answer did not stop `i`'s clock.
+
 ### Task 5's benchmark lines
 
 From Task 5's benchmark run of `internal/domain/catalog`: building the catalog, all three sizes,
