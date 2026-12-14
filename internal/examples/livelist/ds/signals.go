@@ -21,10 +21,6 @@ var Added = map[string]string{"text": "", "_error": ""}
 // the error line, set to msg. The add field keeps its text.
 func Refused(msg string) map[string]string { return map[string]string{"_error": msg} }
 
-// Changed is the answer to a done box or a Delete the list carried out, as
-// signals: an empty error line.
-var Changed = Refused("")
-
 // Refusal returns the error line's copy for err when it is an error the
 // list refuses an action with, and false for any other error.
 func Refusal(err error) (string, bool) {

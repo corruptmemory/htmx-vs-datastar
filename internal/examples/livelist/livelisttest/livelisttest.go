@@ -213,15 +213,3 @@ func DatastarHTML(t testing.TB, data string) string {
 
 // PlainHTML returns data, the HTML of an unnamed event.
 func PlainHTML(_ testing.TB, data string) string { return data }
-
-// Serve serves h a request with method, path and, when not empty, body of
-// content type ct, and returns what it wrote.
-func Serve(h http.Handler, method, path, ct, body string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, path, strings.NewReader(body))
-	if body != "" {
-		r.Header.Set("Content-Type", ct)
-	}
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, r)
-	return rec
-}

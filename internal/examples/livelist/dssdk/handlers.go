@@ -30,9 +30,12 @@ import (
 //     parameter done says: true or false.
 //   - DELETE /items/{id} deletes the item.
 //
-// An action answers application/json, which Datastar patches into the
-// signals: an empty error line, _error, and after an add an empty field,
-// text; or, when the list refuses the action, the reason in _error alone.
+// An add the list carries out is answered with application/json, which
+// Datastar patches into the signals: an empty error line, _error, and an
+// empty field, text. A done box or a Delete the list carries out is
+// answered 204 with no body, the page having emptied the error line as it
+// sent the request. An action the list refuses is answered with the
+// reason in _error alone.
 // Malformed input is answered 400, and anything asked of a closed list 503.
 func New(base string, list *livelist.List) http.Handler {
 	mux := http.NewServeMux()
@@ -97,11 +100,11 @@ func New(base string, list *livelist.List) http.Handler {
 			http.Error(w, "bad done: want true or false", http.StatusBadRequest)
 			return
 		}
-		act(w, r, list.SetDone(id, done), ds.Changed)
+		act(w, r, list.SetDone(id, done), nil)
 	})
 	mux.HandleFunc("DELETE /items/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if id, ok := itemID(w, r); ok {
-			act(w, r, list.Delete(id), ds.Changed)
+			act(w, r, list.Delete(id), nil)
 		}
 	})
 	return mux
@@ -119,9 +122,13 @@ func itemID(w http.ResponseWriter, r *http.Request) (int, bool) {
 }
 
 // act answers r for err, the outcome of an action: done when the list
-// carried it out, the reason when the list refused it, and 503 when the
-// list is closed.
+// carried it out, or 204 with no body when done is nil; the reason when the
+// list refused it; and 503 when the list is closed.
 func act(w http.ResponseWriter, r *http.Request, err error, done map[string]string) {
+	if err == nil && done == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if err == nil {
 		answer(w, r, done)
 		return

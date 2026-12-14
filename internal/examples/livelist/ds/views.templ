@@ -11,13 +11,15 @@ import (
 // Page is the shared list as user sees it: who they are, the add form, an
 // empty error line, and v, the list. When it loads it opens the event
 // stream at base + "/stream", whose patches replace the list, and keeps it
-// open for as long as the page is shown.
+// open for as long as the page is shown. A click in the list empties the
+// error line, which a refusal's answer then sets.
 templ Page(base, user string, v livelist.View) {
 	@lab.DatastarPage("Shared live list") {
-		<main class="live-page" data-signals="{text: '', _error: ''}">
+		<main class="live-page" data-signals:_error="''">
 			<p>You are { user }.</p>
-			// While the add is in flight _adding is true and the button is
-			// disabled, so neither a second click nor a second Enter adds.
+			// data-bind creates the text signal. While the add is in flight
+			// _adding is true and the button is disabled, so neither a second
+			// click nor a second Enter adds.
 			<form class="live-add" data-indicator:_adding data-on:submit={ fmt.Sprintf("@post('%s/add?user=%s')", base, user) }>
 				<label for="new-item">New item</label>
 				<input id="new-item" autocomplete="off" data-bind:text/>
@@ -25,9 +27,11 @@ templ Page(base, user string, v livelist.View) {
 			</form>
 			<p class="live-error" role="status" data-text="$_error"></p>
 			// A live stream: reconnect after a clean end too, never give up,
-			// and wait at most 5s between attempts. A Delete moves focus to the
-			// add field, as its item is about to go.
-			<section class="live-list" data-init={ fmt.Sprintf("@get('%s/stream', {retry: 'always', retryMaxCount: Infinity, retryMaxWait: 5000})", base) } data-on:click="evt.target.matches('button') && document.getElementById('new-item').focus()">
+			// and wait at most 5s between attempts. Any click in the list
+			// empties the error line, as a box or a Delete the list carries
+			// out is answered with no signals; a Delete moves focus to the add
+			// field, as its item is about to go.
+			<section class="live-list" data-init={ fmt.Sprintf("@get('%s/stream', {retry: 'always', retryMaxCount: Infinity, retryMaxWait: 5000})", base) } data-on:click="$_error = ''; evt.target.matches('button') && document.getElementById('new-item').focus()">
 				@List(base, v)
 			</section>
 		</main>
@@ -36,16 +40,18 @@ templ Page(base, user string, v livelist.View) {
 
 // List is v: the count of open streams and the items, oldest first, each
 // with a done box labelled by its text, who added it, and a Delete button.
-// A done box posts the state it now shows to base +
-// "/items/<id>/done?done=true" or "false"; a Delete deletes base +
-// "/items/<id>". Its root's id is "live-list", which a patch matches it by.
+// A click on a done box posts the state it asks for to base +
+// "/items/<id>/done?done=true" or "false" and is prevented, so the box
+// shows the server's state, which the next list brings; a Delete deletes
+// base + "/items/<id>". Its root's id is "live-list", which a patch matches
+// it by.
 templ List(base string, v livelist.View) {
 	<div id="live-list">
 		<p>Connected: { strconv.Itoa(v.Connected) }</p>
 		<ul>
 			for _, it := range v.Items {
 				<li id={ "item-" + strconv.Itoa(it.ID) }>
-					<label><input type="checkbox" checked?={ it.Done } data-on:change={ fmt.Sprintf("@post('%s/items/%d/done?done=' + el.checked)", base, it.ID) }/> { it.Text }</label>
+					<label><input type="checkbox" checked?={ it.Done } data-on:click__prevent={ fmt.Sprintf("@post('%s/items/%d/done?done=' + el.checked)", base, it.ID) }/> { it.Text }</label>
 					<span class="live-by">added by { it.By }</span>
 					<button class="button" aria-label={ "Delete " + it.Text } data-on:click={ fmt.Sprintf("@delete('%s/items/%d')", base, it.ID) }>Delete</button>
 				</li>

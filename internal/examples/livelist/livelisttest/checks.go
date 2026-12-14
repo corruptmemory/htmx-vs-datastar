@@ -50,9 +50,11 @@ type Column struct {
 // handler new makes. Its add posts the signals, {"text": …}, to
 // /add?user=<user>; a done box posts to /items/<id>/done?done=true or
 // false, and a Delete button deletes /items/<id>, each carrying the
-// signals as the page sends them. Every answer is 200 application/json,
-// signals that set the error line, _error, and after an add carried out,
-// empty the field, text.
+// signals as the page sends them. A done box or a Delete the list carries
+// out is answered 204 with no body, the click that sent it having emptied
+// the error line; every other answer is 200 application/json, signals that
+// set the error line, _error, and after an add carried out, empty the
+// field, text.
 func Datastar(name, base string, new func(string, *livelist.List) http.Handler) Column {
 	return Column{
 		Name: name,
@@ -85,11 +87,19 @@ func Datastar(name, base string, new func(string, *livelist.List) http.Handler) 
 	}
 }
 
-// datastarAnswer reads a Datastar column's answer: 200, application/json,
-// whose _error signal is the error line, and whose text signal, there only
-// after an add carried out, empties the add field.
+// datastarAnswer reads a Datastar column's answer. A done box or a Delete
+// the list carried out is answered 204 with no body, and the error line,
+// emptied by the click that sent it, stays empty. Any other answer is 200,
+// application/json, whose _error signal is the error line, and whose text
+// signal, there only after an add carried out, empties the add field.
 func datastarAnswer(t testing.TB, rec *httptest.ResponseRecorder, refusal string, add bool) string {
 	t.Helper()
+	if !add && refusal == "" {
+		if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
+			t.Fatalf("answer %d %.120q, want 204 with no body", rec.Code, rec.Body.String())
+		}
+		return ""
+	}
 	if ct := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || ct != "application/json" {
 		t.Fatalf("answer %d %q %.120q, want 200 application/json", rec.Code, ct, rec.Body.String())
 	}
