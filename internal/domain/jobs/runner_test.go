@@ -536,3 +536,18 @@ func TestCopiesDoNotAliasErrors(t *testing.T) {
 		}
 	})
 }
+
+// TestStepThatRanReportsRan closes the runner from inside a step: the step
+// ran, so do must say so.
+func TestStepThatRanReportsRan(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for range 200 {
+			r := NewRunner(clock.System{}, 1)
+			ran := r.do(func(*runnerState) { r.closeOnce.Do(func() { close(r.quit) }) })
+			r.Close()
+			if !ran {
+				t.Fatal("do reported closed for a step that ran")
+			}
+		}
+	})
+}

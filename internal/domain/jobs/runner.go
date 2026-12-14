@@ -232,8 +232,9 @@ func copyJob(j Job) Job {
 	return j
 }
 
-// do runs fn on the actor and waits for it. It reports false when the runner
-// has been closed, in which case fn may not have run.
+// do runs fn on the actor and waits for it. It reports false only when fn
+// never ran: once the actor has taken fn it runs it to the end, so the
+// result of a step that ran always reaches the caller.
 func (r *Runner) do(fn func(*runnerState)) bool {
 	ran := make(chan struct{})
 	req := func(st *runnerState) { fn(st); close(ran) }
@@ -242,12 +243,8 @@ func (r *Runner) do(fn func(*runnerState)) bool {
 	case <-r.done:
 		return false
 	}
-	select {
-	case <-ran:
-		return true
-	case <-r.done:
-		return false
-	}
+	<-ran
+	return true
 }
 
 // Start begins a job for sess and returns its first state. It fails with
