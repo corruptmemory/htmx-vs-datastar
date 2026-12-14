@@ -10,7 +10,8 @@
 // line, #timing-<column>: "keystroke → drawn: last 236 ms · median 241 ms of
 // 14 · 0 without a sample", the last sample, the median of the samples, their
 // number and the number of keystrokes that gave none. Reset empties them and
-// puts back the line's first text.
+// puts back the line's first text, and ignores the timings a pane posts
+// until its iframe has loaded the pane's new page.
 "use strict";
 
 (() => {
@@ -279,6 +280,12 @@
   const timings = {}; // per column: {samples, misses}
   const timingText = {}; // per column: its timing line's first text
 
+  // reloading holds the columns whose iframe is loading a new page after
+  // Reset. The old page stays live until the new one arrives, which takes at
+  // least the lab's latency, and its timings would land in the emptied line;
+  // so a reloading column's timings are ignored until the iframe's load.
+  const reloading = new Set();
+
   // median returns the median of the numbers xs, which is not empty.
   function median(xs) {
     const s = xs.toSorted((a, b) => a - b);
@@ -305,8 +312,8 @@
   // keystroke that gave none when ms is null.
   function addTiming(msg) {
     const t = timings[msg.column];
-    if (!t) {
-      return; // the example times nothing
+    if (!t || reloading.has(msg.column)) {
+      return; // the example times nothing, or the timing is the old page's
     }
     if (msg.ms === null) {
       t.misses++;
@@ -390,7 +397,12 @@
     for (const col of columns) {
       document.getElementById("client-" + col).textContent = "";
     }
-    for (const frame of document.querySelectorAll(".pane iframe")) {
+    for (const col of columns) {
+      const frame = document.querySelector(`#pane-${col} iframe`);
+      if (timings[col]) {
+        reloading.add(col);
+        frame.addEventListener("load", () => reloading.delete(col), { once: true });
+      }
       frame.src = frame.getAttribute("src"); // back to the pane's first page
     }
     say("reset");

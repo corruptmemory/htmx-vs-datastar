@@ -200,13 +200,24 @@
   // datastarRequests follows a Datastar pane's requests through the
   // datastar-fetch events on document: "started" before a fetch action's
   // request, "finished" in a finally once its answer is processed or it is
-  // aborted. They are not always paired (an action with no URL sends
-  // "finished" alone; a contentType 'form' action whose form is invalid
-  // sends "started" alone), and they name the element whose action it is
-  // (detail.el), not the request. So requests are counted per element, never
-  // below zero, and an element's "finished" ends first those of its requests
-  // that were in flight at the keystroke. An aborted request's "finished"
-  // comes after the "started" of the request that aborted it. changed is
+  // aborted. They name the element whose action it is (detail.el), not the
+  // request, and they are not always paired:
+  //
+  //   - an action with no URL sends "finished" alone;
+  //   - a contentType 'form' action whose form is invalid sends "started"
+  //     alone;
+  //   - so does an action answered with text/javascript, whose script
+  //     Datastar runs without ever sending "finished".
+  //
+  // So requests are counted per element, never below zero, and an element's
+  // "finished" ends first those of its requests that were in flight at the
+  // keystroke. An aborted request's "finished" comes after the "started" of
+  // the request that aborted it. A request that sent "started" alone stays in
+  // flight for good, so every later keystroke whose requests come from its
+  // element gives no sample: each "finished" from that element ends the
+  // older request first, and the keystroke's own never seem to end. An older
+  // request on the same element that the keystroke's does not abort, and
+  // that ends later, likewise holds the clock until it ends. changed is
   // called after each "finished".
   function datastarRequests(changed) {
     // decrement takes one from counts' count of el, if it has one.
