@@ -35,7 +35,7 @@ func TestAllInIndexOrder(t *testing.T) {
 		for _, ex := range examples {
 			got = append(got, ex.Number+" "+ex.Slug)
 		}
-		want := []string{"1 dashboard", "2 longjob", "3 admintable", "4 chart", "5 busyform", "6 wizard", "7 upload", "8a serversearch", "8b browsersearch", "9 scrolltabs"}
+		want := []string{"1 dashboard", "2 longjob", "3 admintable", "4 chart", "5 busyform", "6 wizard", "7 upload", "8a serversearch", "8b browsersearch", "9 scrolltabs", "10 livelist"}
 		if !slices.Equal(got, want) {
 			t.Errorf("examples %q, want %q", got, want)
 		}

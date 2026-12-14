@@ -10,6 +10,7 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/busyform"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/chart"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/dashboard"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/livelist"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/longjob"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/scrolltabs"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/serversearch"
@@ -42,5 +43,6 @@ func All(d Deps) []lab.Example {
 		serversearch.New(cat),
 		browsersearch.New(cat),
 		scrolltabs.New(cat),
+		livelist.New(),
 	}
 }

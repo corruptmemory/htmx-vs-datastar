@@ -1,0 +1,56 @@
+package hx
+
+import (
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/livelist"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the shared list as user sees it: who they are, the add form, an
+// empty error line, and v, the list. When it loads it opens the event
+// stream at base + "/stream", whose messages replace the list, and keeps it
+// open while the page is shown. Every answer to an action goes to the
+// error line, which an empty answer empties.
+templ Page(base, user string, v livelist.View) {
+	@lab.HTMXPage("Shared live list", []string{"hx-sse"}) {
+		<main class="live-page" hx-target:inherited="#live-error">
+			<p>You are { user }.</p>
+			// The button is disabled while the add is in flight, so neither a
+			// second click nor a second Enter adds. An add carried out empties
+			// the field; a refused one keeps the text.
+			<form class="live-add" hx-post={ base + "/add?user=" + user } hx-disable="find button" hx-on::after:request="ctx.response.status == 200 && this.reset()">
+				<label for="new-item">New item</label>
+				<input id="new-item" name="text" autocomplete="off"/>
+				<button class="button">Add</button>
+			</form>
+			<p id="live-error" class="live-error" role="status"></p>
+			// Each message replaces the list inside the section. A first
+			// connection that fails is not retried by hx-sse, so a network error
+			// connects again after 1s; while a stream exists that does nothing.
+			// A Delete moves focus to the add field, as its item is about to go.
+			<section class="live-list" hx-sse:connect={ base + "/stream" } hx-target="this" hx-trigger="load, htmx:error delay:1s" hx-on:click="event.target.matches('button') && document.getElementById('new-item').focus()">
+				@List(base, v)
+			</section>
+		</main>
+	}
+}
+
+// List is v: the count of open streams and the items, oldest first, each
+// with a done box labelled by its text, who added it, and a Delete button.
+// A done box posts its field done, "on" when ticked and absent when not, to
+// base + "/items/<id>/done"; a Delete deletes base + "/items/<id>". Each box
+// and button has an id, by which the swap that replaces the list gives back
+// its focus.
+templ List(base string, v livelist.View) {
+	<p>Connected: { strconv.Itoa(v.Connected) }</p>
+	<ul>
+		for _, it := range v.Items {
+			<li>
+				<label><input type="checkbox" id={ "done-" + strconv.Itoa(it.ID) } name="done" checked?={ it.Done } hx-post={ base + "/items/" + strconv.Itoa(it.ID) + "/done" }/> { it.Text }</label>
+				<span class="live-by">added by { it.By }</span>
+				<button class="button" id={ "delete-" + strconv.Itoa(it.ID) } aria-label={ "Delete " + it.Text } hx-delete={ base + "/items/" + strconv.Itoa(it.ID) }>Delete</button>
+			</li>
+		}
+	</ul>
+}

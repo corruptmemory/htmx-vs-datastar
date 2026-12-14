@@ -235,7 +235,9 @@ notes ▸
   columns' state for this session and example. Example 10 is the exception that proves the rule:
   each column has one list shared by every session and user of that column, a pane button opens
   the same column in a new window as another user (a user name in the URL), and the connected count
-  counts that column's open streams.
+  counts that column's open streams. So its Reset restores each column's shared list to its
+  starting items for everyone, whichever session asks (a design call: the list belongs to no
+  session, and open panes show the reset list through their streams).
 - **Wire capture.** Middleware on `/x/{example}/{impl}/` wraps the `ResponseWriter`: it records the
   request, tees the response to the store as it is written, keeps `http.Flusher` working, and for
   event streams splits the teed bytes into events. Bodies over `inspect.body_limit_bytes` are

@@ -638,3 +638,60 @@
 .scroll-page [role="tabpanel"]:has(.scroll-more[hidden]) .scroll-status .button {
   display: inline-block;
 }
+
+.live-page {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.live-page p {
+  margin: 0;
+}
+
+.live-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.live-add .button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* One line high when empty, so a message moves nothing below it. */
+.live-page .live-error {
+  min-height: 1.5em;
+  color: var(--color-brand);
+  font-size: 0.85rem;
+}
+
+.live-list ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.live-list li .button {
+  padding: var(--space-1) var(--space-2);
+}
+
+.live-list li:has(:checked) label {
+  text-decoration: line-through;
+}
+
+.live-by {
+  color: var(--color-muted);
+  font-size: 0.8rem;
+}
