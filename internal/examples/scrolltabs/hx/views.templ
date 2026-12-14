@@ -1,0 +1,141 @@
+package hx
+
+import (
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/catalog"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Panel is one tab's panel as the page first shows it: its category, the
+// products it shows from the category's first, and the category's total. A
+// panel not yet opened shows no products and has a Total of 0.
+type Panel struct {
+	Category string
+	Products []catalog.Product
+	Total    int
+}
+
+// Page is the page at base: a tab for each of panels, the first selected,
+// and each tab's panel, of which only the selected one shows. A click on a
+// tab selects it, setting every tab's aria-selected and tabindex and every
+// panel's hidden; Left and Right focus and click the tab before or after
+// the focused one, wrapping, and Home and End the first and the last. Each
+// panel is a scroll box of rows, the last of which asks
+// base + "/rows/<category>?offset=<n>" for the next rows when it is
+// revealed and is replaced by them, so a panel not yet opened asks for its
+// first rows when it is first shown. Below the box is the panel's live
+// region, with its count line, and its Try again button. A load whose
+// request fails hides the row that asked, and the panel then shows the
+// failure line and the button in place of the count. Try again sends that
+// row's request again; its answer takes the row's place.
+templ Page(base string, panels []Panel) {
+	@lab.HTMXPage("Infinite scroll and lazy tabs", nil) {
+		<main class="scroll-page">
+			<div role="tablist" aria-label="Categories" hx-on:click="let t = event.target.closest('[role=tab]'); if (t) for (let b of this.children) { let on = b == t; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; document.getElementById(b.getAttribute('aria-controls')).hidden = !on }" hx-on:keydown="let t = [...this.children], n = t.length, i = t.indexOf(document.activeElement), j = {ArrowLeft: i + n - 1, ArrowRight: i + 1, Home: 0, End: n - 1}[event.key]; if (i >= 0 && j != null) { event.preventDefault(); t[j % n].focus(); t[j % n].click() }">
+				for i, p := range panels {
+					<button
+						type="button"
+						role="tab"
+						id={ ID(p.Category) + "-tab" }
+						aria-controls={ ID(p.Category) + "-panel" }
+						aria-selected={ strconv.FormatBool(i == 0) }
+						tabindex={ tabIndex(i == 0) }
+					>{ p.Category }</button>
+				}
+			</div>
+			for i, p := range panels {
+				<div role="tabpanel" id={ ID(p.Category) + "-panel" } aria-labelledby={ ID(p.Category) + "-tab" } hidden?={ i > 0 } hx-on::error="event.target.hidden = true">
+					<div class="scroll-box" tabindex="0">
+						<table>
+							<thead><tr><th>SKU</th><th>Name</th><th>Brand</th><th>Price</th><th>Stock</th></tr></thead>
+							<tbody>
+								@rows(p.Products)
+								if p.Total == 0 || len(p.Products) < p.Total {
+									@more(base, p.Category, len(p.Products))
+								}
+							</tbody>
+						</table>
+					</div>
+					<p class="scroll-status">
+						<span role="status">
+							@count(p.Category, len(p.Products), p.Total)
+							<span class="scroll-failed">Could not load more { p.Category } products.</span>
+						</span>
+						<button type="button" class="button" hx-on:click="let m = this.closest('[role=tabpanel]').querySelector('.scroll-more'); htmx.ajax('GET', m.getAttribute('hx-get'), {source: m})">Try again</button>
+					</p>
+				</div>
+			}
+		</main>
+	}
+}
+
+// Rows is the answer to a load of category from offset, total being the
+// category's count: products' rows, then, unless they reach the end, the
+// row that asks for the rows after them, which takes the place of the row
+// that asked for these, and the count line, swapped out of band.
+templ Rows(base, category string, offset int, products []catalog.Product, total int) {
+	@rows(products)
+	if offset+len(products) < total {
+		@more(base, category, offset+len(products))
+	}
+	<span id={ ID(category) + "-count" } hx-swap-oob="true">{ countText(category, offset+len(products), total) }</span>
+}
+
+// rows is a table row for each of products: SKU, name, brand, price and
+// stock.
+templ rows(products []catalog.Product) {
+	for _, p := range products {
+		<tr><td>{ p.SKU }</td><td>{ p.Name }</td><td>{ p.Brand }</td><td>{ catalog.FormatPrice(p.Price) }</td><td>{ stock(p.Stock) }</td></tr>
+	}
+}
+
+// count is the count line of category once shown of its total products are
+// on the page, empty when total is 0. Its id is ID(category) + "-count",
+// which an answer swaps it by.
+templ count(category string, shown, total int) {
+	<span id={ ID(category) + "-count" }>{ countText(category, shown, total) }</span>
+}
+
+// more is the row at the end of category's rows that, when revealed, asks
+// base for the category's rows from offset and is replaced by them.
+templ more(base, category string, offset int) {
+	<tr class="scroll-more" hx-get={ base + "/rows/" + url.PathEscape(category) + "?offset=" + strconv.Itoa(offset) } hx-trigger="revealed" hx-swap="outerHTML"><td colspan="5">Loading more…</td></tr>
+}
+
+// ID returns the stem of the ids of category's elements: its name in lower
+// case.
+func ID(category string) string { return strings.ToLower(category) }
+
+// tabIndex returns a tab's tabindex: 0 for the selected tab, which alone
+// takes a Tab stop, and -1 for the others.
+func tabIndex(selected bool) string {
+	if selected {
+		return "0"
+	}
+	return "-1"
+}
+
+// countText returns the count line of category once shown of its total
+// products are on the page: how many show, or that all do, and nothing when
+// total is 0.
+func countText(category string, shown, total int) string {
+	switch {
+	case total == 0:
+		return ""
+	case shown >= total:
+		return "All " + catalog.FormatCount(total) + " " + category + " products shown."
+	default:
+		return "Showing " + catalog.FormatCount(shown) + " of " + catalog.FormatCount(total) + " " + category + " products."
+	}
+}
+
+// stock returns how many of a product are in stock, n, as the rows show it.
+func stock(n int) string {
+	if n == 0 {
+		return "Out of stock"
+	}
+	return catalog.FormatCount(n) + " in stock"
+}

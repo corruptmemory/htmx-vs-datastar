@@ -523,25 +523,30 @@
   margin: 0;
 }
 
-.search-results {
+.search-results,
+.scroll-box table {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.85rem;
 }
 
 .search-results th,
-.search-results td {
+.search-results td,
+.scroll-box th,
+.scroll-box td {
   padding: var(--space-1);
   border-bottom: 1px solid var(--color-border);
   text-align: left;
 }
 
 /* SKU and price stay on one line; price and stock line up on the right. */
-.search-results td:is(:first-child, :nth-child(5)) {
+.search-results td:is(:first-child, :nth-child(5)),
+.scroll-box td:is(:first-child, :nth-child(4)) {
   white-space: nowrap;
 }
 
-.search-results :is(th, td):nth-child(n + 5) {
+.search-results :is(th, td):nth-child(n + 5),
+.scroll-box :is(th, td):nth-child(n + 4) {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -550,4 +555,86 @@
   background: var(--color-bg-accent);
   color: inherit;
   font-weight: 600;
+}
+
+.scroll-page {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+[role="tablist"] {
+  display: flex;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+}
+
+[role="tab"] {
+  margin-bottom: -1px;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-1) var(--radius-1) 0 0;
+  background: none;
+  color: var(--color-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+[role="tab"][aria-selected="true"] {
+  border-color: var(--color-border);
+  border-bottom-color: var(--color-surface);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+/* Three fifths of the pane's height: a taller pane shows more rows. */
+.scroll-box {
+  height: 60vh;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.scroll-box thead th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface);
+}
+
+.scroll-more {
+  margin: 0;
+  padding: var(--space-1);
+  color: var(--color-muted);
+  font-size: 0.85rem;
+}
+
+/* One line high whatever it holds, so nothing below it moves. */
+.scroll-status {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 2.5rem;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.scroll-status .button {
+  padding: var(--space-1) var(--space-3);
+}
+
+/* A failed load hides the line that loads more; its panel then shows the
+   failure line and Try again in place of the count. */
+.scroll-failed,
+.scroll-status .button,
+[role="tabpanel"]:has(.scroll-more[hidden]) [id$="-count"] {
+  display: none;
+}
+
+[role="tabpanel"]:has(.scroll-more[hidden]) .scroll-failed {
+  display: inline;
+}
+
+[role="tabpanel"]:has(.scroll-more[hidden]) .scroll-status .button {
+  display: inline-block;
 }

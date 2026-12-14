@@ -1,0 +1,140 @@
+package ds
+
+import (
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/catalog"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Panel is one tab's panel as the page first shows it: its category, the
+// products it shows from the category's first, and the category's total. A
+// panel not yet opened shows no products and has a Total of 0.
+type Panel struct {
+	Category string
+	Products []catalog.Product
+	Total    int
+}
+
+// Page is the page at base: a tab for each of panels, the first selected,
+// and each tab's panel, of which only the selected one shows. Which tab is
+// selected is the local signal _tab, the tab's index. A click on a tab
+// selects it; Left and Right select the tab before or after the focused
+// one, wrapping, and Home and End the first and last, moving focus with it.
+// Each panel is a scroll box of rows with an element at their end that asks
+// base + "/rows/<category>?offset=<n>" for the next rows when it comes into
+// view, so a panel not yet opened asks for its first rows when it is first
+// shown. Below the box is the panel's live region, with its count line, and
+// its Try again button. A load whose request fails hides that element, and
+// the panel then shows the failure line and the button in place of the
+// count. Try again asks for the rows after those shown; their answer brings
+// the element back.
+templ Page(base string, panels []Panel) {
+	@lab.DatastarPage("Infinite scroll and lazy tabs") {
+		<main class="scroll-page" data-signals="{_tab: 0}">
+			<div role="tablist" aria-label="Categories" data-on:keydown="const n = el.children.length, i = {ArrowLeft: $_tab + n - 1, ArrowRight: $_tab + 1, Home: 0, End: n - 1}[evt.key]; i != null && (evt.preventDefault(), $_tab = i % n, el.children[$_tab].focus())">
+				for i, p := range panels {
+					<button
+						type="button"
+						role="tab"
+						id={ ID(p.Category) + "-tab" }
+						aria-controls={ ID(p.Category) + "-panel" }
+						data-attr:aria-selected={ "String($_tab == " + strconv.Itoa(i) + ")" }
+						data-attr:tabindex={ "$_tab == " + strconv.Itoa(i) + " ? 0 : -1" }
+						data-on:click={ "$_tab = " + strconv.Itoa(i) }
+					>{ p.Category }</button>
+				}
+			</div>
+			for i, p := range panels {
+				<div
+					role="tabpanel"
+					id={ ID(p.Category) + "-panel" }
+					aria-labelledby={ ID(p.Category) + "-tab" }
+					data-show={ "$_tab == " + strconv.Itoa(i) }
+					if i > 0 {
+						style="display: none"
+					}
+					data-on:datastar-fetch="evt.detail.type == 'retries-failed' && el.contains(evt.detail.el) && (el.querySelector('.scroll-more').hidden = true)"
+				>
+					<div class="scroll-box" tabindex="0">
+						<table>
+							<thead><tr><th>SKU</th><th>Name</th><th>Brand</th><th>Price</th><th>Stock</th></tr></thead>
+							<tbody id={ ID(p.Category) + "-rows" }>
+								@Rows(p.Products)
+							</tbody>
+						</table>
+						if p.Total == 0 || len(p.Products) < p.Total {
+							@More(base, p.Category, len(p.Products))
+						}
+					</div>
+					<p class="scroll-status">
+						<span role="status">
+							@Count(p.Category, len(p.Products), p.Total)
+							<span class="scroll-failed">Could not load more { p.Category } products.</span>
+						</span>
+						<button type="button" class="button" data-on:click={ "@get('" + rowsURL(base, p.Category) + "' + document.getElementById('" + ID(p.Category) + "-rows').rows.length, {retryMaxCount: 0})" }>Try again</button>
+					</p>
+				</div>
+			}
+		</main>
+	}
+}
+
+// Rows is a table row for each of products: SKU, name, brand, price and
+// stock.
+templ Rows(products []catalog.Product) {
+	for _, p := range products {
+		<tr><td>{ p.SKU }</td><td>{ p.Name }</td><td>{ p.Brand }</td><td>{ catalog.FormatPrice(p.Price) }</td><td>{ stock(p.Stock) }</td></tr>
+	}
+}
+
+// Count is the count line of category once shown of its total products are
+// on the page, empty when total is 0. Its id is ID(category) + "-count",
+// which a patch morphs it by.
+templ Count(category string, shown, total int) {
+	<span id={ ID(category) + "-count" }>{ countText(category, shown, total) }</span>
+}
+
+// More is the line at the end of category's rows that, when it comes into
+// view, asks base for the category's rows from offset, without retrying a
+// request that fails. Its id is ID(category) + "-more", which a patch
+// morphs it by: a new offset gives it a new observer, which asks at once if
+// the line is in view, and the patch shows the line again if a failed load
+// hid it.
+templ More(base, category string, offset int) {
+	<p id={ ID(category) + "-more" } class="scroll-more" data-on-intersect={ "@get('" + rowsURL(base, category) + strconv.Itoa(offset) + "', {retryMaxCount: 0})" }>Loading more…</p>
+}
+
+// ID returns the stem of the ids of category's elements: its name in lower
+// case.
+func ID(category string) string { return strings.ToLower(category) }
+
+// rowsURL returns the URL, at base, of category's rows, but for the value of
+// its offset, which follows it.
+func rowsURL(base, category string) string {
+	return base + "/rows/" + url.PathEscape(category) + "?offset="
+}
+
+// countText returns the count line of category once shown of its total
+// products are on the page: how many show, or that all do, and nothing when
+// total is 0.
+func countText(category string, shown, total int) string {
+	switch {
+	case total == 0:
+		return ""
+	case shown >= total:
+		return "All " + catalog.FormatCount(total) + " " + category + " products shown."
+	default:
+		return "Showing " + catalog.FormatCount(shown) + " of " + catalog.FormatCount(total) + " " + category + " products."
+	}
+}
+
+// stock returns how many of a product are in stock, n, as the rows show it.
+func stock(n int) string {
+	if n == 0 {
+		return "Out of stock"
+	}
+	return catalog.FormatCount(n) + " in stock"
+}

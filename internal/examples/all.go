@@ -11,6 +11,7 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/chart"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/dashboard"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/longjob"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/scrolltabs"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/serversearch"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/upload"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/wizard"
@@ -26,8 +27,8 @@ type Deps struct {
 }
 
 // All returns every example of the lab, in index order, built from d. The
-// active-search examples share one product catalog, made from d's seed: it
-// never changes, so no column's actions show in another's.
+// active-search and infinite-scroll examples share one product catalog, made
+// from d's seed: it never changes, so no column's actions show in another's.
 func All(d Deps) []lab.Example {
 	cat := catalog.New(d.Seed)
 	return []lab.Example{
@@ -40,5 +41,6 @@ func All(d Deps) []lab.Example {
 		upload.New(d.Clock, d.Seed),
 		serversearch.New(cat),
 		browsersearch.New(cat),
+		scrolltabs.New(cat),
 	}
 }
