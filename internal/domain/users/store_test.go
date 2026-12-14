@@ -439,3 +439,18 @@ func TestRaceClose(t *testing.T) {
 		wg.Wait()
 	}
 }
+
+// TestStepThatRanReportsRan closes the store from inside a step: the step
+// ran, so do must say so.
+func TestStepThatRanReportsRan(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for range 200 {
+			s := NewStore(clock.System{}, 1)
+			ran := s.do(func(*storeState) { s.closeOnce.Do(func() { close(s.quit) }) })
+			s.Close()
+			if !ran {
+				t.Fatal("do reported closed for a step that ran")
+			}
+		}
+	})
+}

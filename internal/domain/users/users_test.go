@@ -26,6 +26,7 @@ func TestParseQueryNormalizes(t *testing.T) {
 		{"long q", "q=" + strings.Repeat("x", 500), Query{Q: strings.Repeat("x", MaxQuery), Sort: SortName, Page: 1}},
 		{"long multibyte q", "q=" + strings.Repeat("é", 500), Query{Q: strings.Repeat("é", MaxQuery), Sort: SortName, Page: 1}},
 		{"trimmed q", "q=" + url.QueryEscape("  ada  "), Query{Q: "ada", Sort: SortName, Page: 1}},
+		{"long q cut at a space", "q=" + url.QueryEscape(strings.Repeat("x", MaxQuery-1)+" y"), Query{Q: strings.Repeat("x", MaxQuery-1), Sort: SortName, Page: 1}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -51,6 +52,7 @@ func TestValuesRoundTrip(t *testing.T) {
 		{"page", Query{Page: 7}},
 		{"everything", Query{Q: "x&y=z", Role: RoleViewer, Sort: SortEmail, Desc: true, Page: 3}},
 		{"unnormalized", Query{Q: "  pad ", Role: "nobody", Sort: "bogus", Page: -2}},
+		{"long q cut at a space", Query{Q: strings.Repeat("x", MaxQuery-1) + " y"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

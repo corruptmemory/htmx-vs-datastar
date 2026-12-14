@@ -85,13 +85,14 @@ func ParseQuery(v url.Values) Query {
 	return q.Normalize()
 }
 
-// Normalize returns q with Q trimmed and cut to [MaxQuery] runes, an unknown
-// Role replaced by "", an unknown Sort replaced by [SortName] and a Page below
-// 1 replaced by 1.
+// Normalize returns q with Q trimmed, cut to [MaxQuery] runes and trimmed
+// again, an unknown Role replaced by "", an unknown Sort replaced by
+// [SortName] and a Page below 1 replaced by 1. Normalizing a normalized
+// Query changes nothing.
 func (q Query) Normalize() Query {
 	q.Q = strings.TrimSpace(q.Q)
 	if utf8.RuneCountInString(q.Q) > MaxQuery {
-		q.Q = string([]rune(q.Q)[:MaxQuery])
+		q.Q = strings.TrimSpace(string([]rune(q.Q)[:MaxQuery]))
 	}
 	switch q.Role {
 	case RoleAdmin, RoleEditor, RoleViewer:

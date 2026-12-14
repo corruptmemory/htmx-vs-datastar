@@ -117,8 +117,9 @@ func (s *Store) run(st *storeState) {
 	}
 }
 
-// do runs fn on the actor and waits for it. It reports false when the store
-// has been closed, in which case fn may not have run.
+// do runs fn on the actor and waits for it. It reports false only when fn
+// never ran: once the actor has taken fn it runs it to the end, so the
+// result of a step that ran always reaches the caller.
 func (s *Store) do(fn func(*storeState)) bool {
 	ran := make(chan struct{})
 	req := func(st *storeState) { fn(st); close(ran) }
@@ -127,12 +128,8 @@ func (s *Store) do(fn func(*storeState)) bool {
 	case <-s.done:
 		return false
 	}
-	select {
-	case <-ran:
-		return true
-	case <-s.done:
-		return false
-	}
+	<-ran
+	return true
 }
 
 // view returns the users sess sees: its copy, else the shared list. The
