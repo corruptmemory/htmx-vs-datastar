@@ -10,18 +10,17 @@ import (
 // Page is the search page showing r, a search of the empty query: the form
 // of the field and the choice of size, with r's size chosen, the status line
 // and the results. The form asks base + "/search" 200 ms after the last
-// keystroke, unless the field then holds the text it last searched, and at
-// once for a change of size or a submit; a new search aborts one still in
-// flight. The answer's rows take the
-// place of the rows on the page, even when there are none. While a search is
-// in flight, "Searching…" shows.
+// keystroke, and at once for a change of size or a submit; a new search
+// aborts one still in flight. The answer's rows take the place of the rows
+// on the page, even when there are none. While a search is in flight,
+// "Searching…" shows.
 templ Page(base string, r catalog.Result) {
 	@lab.HTMXPage("Active search, on the server", nil) {
 		<main class="search-page">
 			<form
 				class="search-bar"
 				hx-get={ base + "/search" }
-				hx-trigger="input changed delay:200ms, change target:select, submit"
+				hx-trigger="input delay:200ms, change target:select, submit"
 				hx-target="#rows"
 				hx-swap="innerHTML swapEmpty"
 				hx-sync="this:replace"

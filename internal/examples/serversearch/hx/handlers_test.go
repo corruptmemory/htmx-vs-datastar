@@ -25,7 +25,7 @@ func TestPage(t *testing.T) {
 	}
 	body := html.UnescapeString(rec.Body.String())
 	for _, s := range []string{
-		`hx-get="` + base + `/search" hx-trigger="input changed delay:200ms, change target:select, submit" hx-target="#rows" hx-swap="innerHTML swapEmpty" hx-sync="this:replace"`,
+		`hx-get="` + base + `/search" hx-trigger="input delay:200ms, change target:select, submit" hx-target="#rows" hx-swap="innerHTML swapEmpty" hx-sync="this:replace"`,
 		`<label>Search <input type="search" name="q"></label>`,
 		`<select name="size">`,
 		`<option value="1000">1,000</option><option value="10000">10,000</option><option value="100000" selected>100,000</option>`,

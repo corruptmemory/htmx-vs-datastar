@@ -1,7 +1,8 @@
 // Package serversearch is example 8a of the lab, active search on the
 // server: a search field over up to 100,000 made-up products, whose matches
 // the server finds as the user types and answers as HTML, implemented in
-// Datastar with and without its Go SDK, and in htmx 4.
+// Datastar, whose two columns share one handler that needs no SDK, and in
+// htmx 4.
 package serversearch
 
 import (

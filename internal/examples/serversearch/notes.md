@@ -26,12 +26,15 @@ The status line keeps its element through every answer in every column, so a scr
 announces each new line: a property set on it in the browser was still there after a count, a new
 size, a cleared field, a no-match line and Enter, with `role="status"` still on it (Findings).
 
-**Datastar.** No setting replaces a default.
+**Datastar.** One setting replaces a default: `contentType: 'form'` on each `@get`, in place of
+`'json'` (`datastar@v1.0.5 library/src/plugins/actions/fetch.ts:39`), which sends the signals as
+JSON in a GET's `datastar` parameter (`:140-150`). The form's fields travel lighter than signals
+would (The forms tried).
 
 - Three elements search, each with `@get('…/search', {contentType: 'form'})`: the field with
   `data-on:input__debounce.200ms`, the size with `data-on:change`, and the form with
   `data-on:submit`, which Enter fires. In form mode a GET sends the closest form's fields as query
-  parameters (`datastar@v1.0.5 library/src/plugins/actions/fetch.ts:151-205`). The page declares
+  parameters (`fetch.ts:151-205`). The page declares
   no signals, so the requests carry none. Datastar adds `Content-Type:
   application/x-www-form-urlencoded` to these GETs, which have no body (`fetch.ts:194-196`; seen
   in the wire panel).
@@ -52,16 +55,17 @@ size, a cleared field, a no-match line and Enter, with `role="status"` still on 
   carries a `data-indicator` of its own: `_typing` on the field, `_sizing` on the size, and
   `_submitting` on the form (The busy indicator, below).
 
-**htmx.** Two settings replace defaults; the triggers are the active search pattern's.
+**htmx.** Two settings replace defaults; the triggers are the active search pattern's, less
+`changed`.
 
 - The form alone sends requests: `hx-get="…/search"` with
-  `hx-trigger="input changed delay:200ms, change target:select, submit"`. A GET from a form sends
-  its fields. The field's and the size's `input` events bubble to the form and start the 200 ms
-  delay. The size's `change` passes the `target:select` filter (`htmx.org@4.0.2 dist/htmx.js:808`)
-  and, like any trigger of the element, clears every pending delay of it (`:813-819`), so a new
-  size sends one search at once. `submit` is Enter; htmx prevents the form's own submit
-  (`:712-715`). `changed` is checked once the delay has run (`:762-769`): a pause that leaves the
-  field's text as it was when it last searched sends nothing.
+  `hx-trigger="input delay:200ms, change target:select, submit"`. A GET from a form sends its
+  fields. The field's and the size's `input` events bubble to the form and start the 200 ms delay.
+  The size's `change` passes the `target:select` filter (`htmx.org@4.0.2 dist/htmx.js:808`) and,
+  like any trigger of the element, clears every pending delay of it (`:813-819`), so a new size
+  sends one search at once. `submit` is Enter; htmx prevents the form's own submit (`:712-715`).
+  The active search pattern's `changed` is left out: with a submit or a size change it could leave
+  rows that do not match the field (The forms tried).
 - `hx-sync="this:replace"` in place of the default, `queue first` (`htmx.js:690`). The queue belongs
   to the requesting element, the form, so the field's searches and the size's share it, and each
   new search aborts the one in flight (`:88-118`). On the default the pane can end on an earlier
@@ -86,8 +90,8 @@ size, a cleared field, a no-match line and Enter, with `role="status"` still on 
   the htmx pane on its first answer; the page did not reload (Enter, below).
 
 No code was copied from either library's examples. The patterns followed are htmx's
-[active search](https://four.htmx.org/patterns/active-search) (`input changed delay:200ms`, a
-results target, an indicator) and Datastar's
+[active search](https://four.htmx.org/patterns/active-search) (its `input changed delay:200ms`
+without `changed`, a results target, an indicator) and Datastar's
 [active search](https://data-star.dev/examples/active_search) (`data-on:input__debounce.200ms` with
 `@get`).
 
@@ -108,28 +112,30 @@ keystroke searches. Bytes gzip off / gzip on:
 | size | column | searches | page | queries | answers | all of it |
 |---|---|---|---|---|---|---|
 | 1,000 | ds-sdk, ds-raw | 7 | 1,661 / 727 | 105 | 41,777 / 9,532 | 43,543 / 10,364 |
-| 1,000 | htmx | 7 | 1,338 / 657 | 105 | 41,672 / 9,500 | 43,115 / 10,262 |
+| 1,000 | htmx | 7 | 1,330 / 655 | 105 | 41,672 / 9,500 | 43,107 / 10,260 |
 | 10,000 | ds-sdk, ds-raw | 7 | 1,661 / 727 | 112 | 43,339 / 9,813 | 45,112 / 10,652 |
-| 10,000 | htmx | 7 | 1,338 / 657 | 112 | 43,234 / 9,779 | 44,684 / 10,548 |
+| 10,000 | htmx | 7 | 1,330 / 655 | 112 | 43,234 / 9,779 | 44,676 / 10,546 |
 | 100,000 | ds-sdk, ds-raw | 6 | 1,661 / 727 | 105 | 43,236 / 9,678 | 45,002 / 10,510 |
-| 100,000 | htmx | 6 | 1,338 / 657 | 105 | 43,146 / 9,659 | 44,589 / 10,421 |
+| 100,000 | htmx | 6 | 1,330 / 655 | 105 | 43,146 / 9,659 | 44,581 / 10,419 |
 
 - No request was recorded as 200 with 0 B: at 0 ms nothing ended during the latency wait. ds-sdk
   and ds-raw were equal in every count.
 - At 1,000 and 10,000 the size change is the seventh search, of the empty field: the prompt,
   112 B in Datastar and 97 B in htmx. Each pane ended on `widget`: "39 matches" at 1,000, "50 of
   302 matches" at 10,000 and "50 of 3,146 matches" at 100,000.
-- An answer of 50 rows is about 7.2 KB, and 1.6 KB with gzip; `widget` at 100,000 was 7,232 B
-  (1,575 B) in Datastar and 7,217 B (1,572 B) in htmx. Datastar's answer is 15 B longer:
-  the rows' `<tbody id="rows">` and `</tbody>` and the status line's `role="status"` against
-  htmx's `hx-swap-oob="innerHTML"`. With gzip an answer of rows differed by 2 to 4 B, and the
-  prompt, too short for gzip to shrink, by 15 B.
-- The pages differ by 323 B, and 70 B with gzip. Datastar's attributes take 441 B: the URL appears
-  in three `@get(…)` attributes of 94 to 109 B, each with four `&#39;`, beside three
-  `data-indicator`s, `data-show` and the inline style. htmx's attributes and its indicator class
-  take 192 B, the URL once on the form.
-  The Datastar page also holds the lab's `<pre id="lab-signals" data-json-signals hidden></pre>`
-  (53 B), lab plumbing that every Datastar pane carries.
+- An answer of 50 rows was 7,137 to 7,270 B (7.0 to 7.1 KB), and 1,572 to 1,698 B (1.5 to
+  1.7 KB) with gzip; `widget` at 100,000 was 7,232 B (1,575 B) in Datastar and 7,217 B (1,572 B)
+  in htmx. Datastar's answer is 15 B longer: the rows' `<tbody id="rows">` and `</tbody>` and the
+  status line's `role="status"` against htmx's `hx-swap-oob="innerHTML"`. With gzip an answer of
+  rows differed by 2 to 4 B, and the prompt, too short for gzip to shrink, by 15 B.
+- The pages differ by 331 B, and 72 B with gzip. Datastar's attributes take 441 B: three
+  `@get(…)` attributes of 94 to 109 B, each with four `&#39;`, beside three `data-indicator`s,
+  `data-show` and the inline style. htmx's attributes and its indicator class take 184 B, the URL
+  once on the form. Three copies of the URL and three signals are this column's choice of three
+  elements that search, not Datastar's cost: the one-requester variant measured below names the URL
+  once and needs one signal, and its page was 1,483 B (717 B) (The forms tried). The Datastar page
+  also holds the lab's `<pre id="lab-signals" data-json-signals hidden></pre>` (53 B), lab
+  plumbing that every Datastar pane carries.
 - Request headers, not counted above, from the wire panel: Datastar sends `Accept`,
   `Datastar-Request` and the `Content-Type` above; htmx sends `Accept`, `HX-Request`,
   `HX-Request-Type`, `HX-Source`, `HX-Target` and `HX-Current-URL`.
@@ -146,9 +152,9 @@ Type `wid`, then choose 1,000 100 ms after the last keystroke:
 The size searches at once in every column. In Datastar the field's debounced search still ran
 200 ms after the last keystroke, the debounce belonging to the field's attribute, and sent the same
 search again; at 0 ms both were answered. In htmx the size's `change` cleared the pending delay of
-the form's `input` trigger, so one search went. Likewise, with `wid` answered, Backspace and `d`
-within 200 ms sent `q=wid` again in each Datastar column and nothing in htmx, whose `changed` found
-the field's text as it last searched it.
+the form's `input` trigger, so one search went. With `wid` answered, Backspace and `d` within
+200 ms sent `q=wid` again in every column: none checks that the text has changed since it last
+searched (htmx's `changed` did, and was dropped; The forms tried).
 
 ### Cancellations
 
@@ -210,10 +216,20 @@ disagree, gzip on decides. Each was built, run through the sequence in the lab, 
 - **htmx, adopted: the rows as the main swap,** with the status line out of band and `swapEmpty`.
   Against the status line's text as the main swap and `<tbody id="rows" hx-swap-oob="innerHTML">`
   out of band, which needed no `swapEmpty` since the text is never empty: that cost 13, 13 and 7 B
-  more gzip off, and 13, 12 and 5 B more gzip on, at 1,000, 10,000 and 100,000.
-- **htmx: `input delay:200ms`, without `changed`.** 8 B less on the page, 1 B with gzip. Not
-  adopted: the official pattern carries it, and it saves a search whenever a pause leaves the
-  field's text as it was searched (What one change sends).
+  more gzip off, and 13, 12 and 5 B more gzip on, at 1,000, 10,000 and 100,000, both measured with
+  `changed` still in the trigger.
+- **htmx, adopted: `input delay:200ms`, without `changed`.** With `changed`, once the delay has
+  run, the `input` trigger sends nothing when the field holds the value stored the last time that
+  trigger searched; it stores the value there and nowhere else (`htmx.js:762-769`). A search from
+  another trigger, `submit` or the size's `change`, clears the pending delay (`:813-819`) and
+  leaves the stored value behind. Measured with `changed`, in one script per pane at 0 ms: type
+  `wid` and wait 700 ms; type `get` and press Enter at once, wait 700 ms; press Backspace three
+  times and wait 700 ms. The htmx pane showed `wid` in the field over `widget`'s results, "50 of
+  3,146 matches" with `Widget` marked in the first row, having sent no search for `wid`; choosing
+  1,000 in place of Enter left `widget`'s "39 matches" at 1,000. Both Datastar panes ended on `wid`
+  ("50 of 6,484 matches", and "50 of 68 matches" at 1,000). Without `changed` the htmx pane did
+  too. Dropping it saves 8 B on the page, 2 B with gzip, at every size, and costs a search when a
+  pause leaves the field's text as it was last searched (What one change sends), as in Datastar.
 
 ### htmx's queue setting
 
@@ -234,14 +250,17 @@ Each library's documented indicator, checked at 500 ms of latency: type `wi`, wa
   from the form, and htmx counts requests on each indicator element, so the aborted search's end
   did not take the class off while the new one ran. "Searching…" showed 100 ms after the second
   search started, and was hidden after its answer.
-- **Datastar** needed a signal for each element that searches. `data-indicator` counts only the
-  requests that its own element starts (vendored `datastar.js:9`, the `indicator` plugin's
-  `if(c===e)`), and an aborted request ends after the request that aborted it has started. With one
-  `_searching` signal on all three elements, the field's search aborted by a new size set it false
-  while the size's search ran: type `wid`, wait 250 ms, choose 1,000, and 100 ms after the size's
-  search started "Searching…" was hidden in both Datastar panes and shown in htmx's. With
-  `_typing`, `_sizing` and `_submitting` and `data-show` on any of them, it showed in every pane in
-  that check and in the one above, and was hidden after the last answer.
+- **Datastar**, as built, needed a signal for each of its three elements that search.
+  `data-indicator` counts only the requests that its own element starts (vendored `datastar.js:9`,
+  the `indicator` plugin's `if(c===e)`), and an aborted request ends after the request that
+  aborted it has started. With one `_searching` signal on all three elements, the field's search
+  aborted by a new size set it false while the size's search ran: type `wid`, wait 250 ms, choose
+  1,000, and 100 ms after the size's search started "Searching…" was hidden in both Datastar panes
+  and shown in htmx's. With `_typing`, `_sizing` and `_submitting` and `data-show` on any of them,
+  it showed in every pane in that check and in the one above, and was hidden after the last
+  answer. The need comes from the column's three requesters, not from Datastar: in the
+  one-requester variant (The forms tried), where every search comes from the form, one
+  `_searching` signal on the form passed both checks in both Datastar panes.
 - Neither library tells assistive technology that a search is running; the status line announces
   each result.
 
