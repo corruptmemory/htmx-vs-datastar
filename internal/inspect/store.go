@@ -9,9 +9,10 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/session"
 )
 
-// subscriberBuffer is the number of entries a subscriber's channel holds.
+// SubscriberBuffer is the number of entries a subscriber's channel holds: 5 s
+// of entries at 180 a second, three panes each recording 60 events a second.
 // A subscriber that falls this far behind is dropped.
-const subscriberBuffer = 256
+const SubscriberBuffer = 5 * 180
 
 // Store keeps the newest entries of each session and pane, and publishes
 // every new entry to the subscribers of its session and example. Its state
@@ -130,7 +131,7 @@ func (s *Store) run() {
 
 	subscribe := func(key exampleKey) subscription {
 		nextSub++
-		ch := make(chan Entry, subscriberBuffer)
+		ch := make(chan Entry, SubscriberBuffer)
 		subs[nextSub] = subscriber{key: key, ch: ch}
 		return subscription{id: nextSub, ch: ch}
 	}
@@ -201,9 +202,9 @@ func (s *Store) Recent(sess session.ID, example string) []Entry {
 // Subscribe returns a channel that receives every entry added from now on
 // for any column of example in sess, and a function that ends the
 // subscription and closes the channel. The function may be called more than
-// once. The channel holds 256 entries; a subscriber that lets it fill is
-// dropped and its channel closed. Close closes it too, and after Close
-// Subscribe returns a closed channel.
+// once. The channel holds [SubscriberBuffer] entries; a subscriber that lets
+// it fill is dropped and its channel closed. Close closes it too, and after
+// Close Subscribe returns a closed channel.
 //
 // To replay the history and then follow it without a gap, subscribe first,
 // then call Recent, and skip received entries whose Seq is not above the

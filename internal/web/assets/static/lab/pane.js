@@ -36,7 +36,8 @@
 //   - "frame": the keystroke's handlers have run.
 //
 // A keystroke gives no sample when another keystroke comes before its clock
-// stops, or when its clock has not stopped 5 s after it.
+// stops, when its clock has not stopped 5 s after it, or when the pane's page
+// unloads first: pagehide then posts its ms: null.
 "use strict";
 
 (() => {
@@ -351,5 +352,10 @@
       },
       true,
     );
+    window.addEventListener("pagehide", () => {
+      if (clock !== null) {
+        stop(null);
+      }
+    });
   }
 })();

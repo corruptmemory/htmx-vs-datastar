@@ -40,8 +40,8 @@ func TestStoreSlowSubscriberNeverBlocks(t *testing.T) {
 		for range ch {
 			n++
 		}
-		if n != subscriberBuffer {
-			t.Errorf("slow subscriber got %d entries before its channel closed, want %d", n, subscriberBuffer)
+		if n != SubscriberBuffer {
+			t.Errorf("slow subscriber got %d entries before its channel closed, want %d", n, SubscriberBuffer)
 		}
 		if got := len(s.Recent("s1", "demo")); got != 500 {
 			t.Errorf("Recent kept %d entries, want 500", got)

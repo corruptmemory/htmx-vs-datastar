@@ -115,8 +115,15 @@ type testLab struct {
 // and its store are closed when the test ends.
 func newTestLab(t *testing.T, cfg Config, handler func(Column) http.Handler) *testLab {
 	t.Helper()
+	return newTestLabKeeping(t, cfg, handler, 100)
+}
+
+// newTestLabKeeping is newTestLab with a store that keeps the newest perPane
+// entries of each column.
+func newTestLabKeeping(t *testing.T, cfg Config, handler func(Column) http.Handler, perPane int) *testLab {
+	t.Helper()
 	ex, states := testExample("demo", handler, nil)
-	st := inspect.NewStore(100)
+	st := inspect.NewStore(perPane)
 	l, err := New(cfg, clock.System{}, st, []Example{ex})
 	if err != nil {
 		st.Close()

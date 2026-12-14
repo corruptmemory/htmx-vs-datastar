@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -35,10 +36,12 @@ type stateData struct {
 // interval to pass, and its event carries the snapshot taken when it is
 // sent.
 //
-// The stream ends when the request ends, when the store drops it for
-// falling behind, or when the lab closes; the browser's EventSource then
-// reconnects and gets the replay again. On return it ends its watches and
-// its subscription.
+// The replay goes in one write, and so do the live entries waiting when the
+// stream turns to them, so a stream that falls behind catches up in one
+// flush. The stream ends when the request ends, when the store drops it for
+// falling [inspect.SubscriberBuffer] entries behind, or when the lab closes;
+// the browser's EventSource then reconnects and gets the replay again. On
+// return it ends its watches and its subscription.
 func (l *Lab) serveStream(w http.ResponseWriter, r *http.Request) {
 	ex, ok := l.exampleOf(w, r)
 	if !ok {
@@ -88,11 +91,12 @@ func (s *labStream) run(ctx context.Context, entries <-chan inspect.Entry, chang
 		}
 	}
 	var last uint64 // the Seq of the last entry replayed
-	for _, e := range s.lab.store.Recent(s.sess, s.ex.Slug) {
-		if s.sendWire(e) != nil {
-			return
-		}
-		last = e.Seq
+	replay := s.lab.store.Recent(s.sess, s.ex.Slug)
+	if len(replay) > 0 {
+		last = replay[len(replay)-1].Seq
+	}
+	if s.sendWire(replay) != nil {
+		return
 	}
 	due := s.lab.clk.NewTimer(stateInterval) // fires when a pending column falls due
 	due.Stop()
@@ -108,8 +112,11 @@ func (s *labStream) run(ctx context.Context, entries <-chan inspect.Entry, chang
 			if !ok {
 				return
 			}
-			if e.Seq > last { // not already replayed
-				err = s.sendWire(e)
+			// Entries already replayed are left out.
+			batch, open := waiting(e, entries)
+			batch = slices.DeleteFunc(batch, func(e inspect.Entry) bool { return e.Seq <= last })
+			if err = s.sendWire(batch); err == nil && !open {
+				return
 			}
 		case i := <-changed:
 			err = s.changed(i)
@@ -181,14 +188,39 @@ func (s *labStream) sendState(i int) error {
 	return s.sw.Send(sse.Event{Name: "state", Data: string(data)})
 }
 
-// sendWire sends a wire event with e.
-func (s *labStream) sendWire(e inspect.Entry) error {
-	data, err := json.Marshal(e)
-	if err != nil {
-		log.Printf("lab: wire entry %d of %s: %v", e.Seq, s.ex.Slug, err)
-		return err
+// sendWire sends a wire event for each entry of batch, in one write. It
+// sends nothing for an empty batch.
+func (s *labStream) sendWire(batch []inspect.Entry) error {
+	if len(batch) == 0 {
+		return nil
 	}
-	return s.sw.Send(sse.Event{Name: "wire", Data: string(data)})
+	events := make([]sse.Event, len(batch))
+	for i, e := range batch {
+		data, err := json.Marshal(e)
+		if err != nil {
+			log.Printf("lab: wire entry %d of %s: %v", e.Seq, s.ex.Slug, err)
+			return err
+		}
+		events[i] = sse.Event{Name: "wire", Data: string(data)}
+	}
+	return s.sw.Send(events...)
+}
+
+// waiting returns e and every entry waiting behind it on entries, in order,
+// and false when entries has closed.
+func waiting(e inspect.Entry, entries <-chan inspect.Entry) ([]inspect.Entry, bool) {
+	batch := []inspect.Entry{e}
+	for {
+		select {
+		case e, ok := <-entries:
+			if !ok {
+				return batch, false
+			}
+			batch = append(batch, e)
+		default:
+			return batch, true
+		}
+	}
 }
 
 // columnWatch merges the change notices of every column of an example, for

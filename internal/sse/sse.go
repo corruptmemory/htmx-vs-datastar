@@ -73,13 +73,17 @@ func NewWriter(w http.ResponseWriter, r *http.Request) (*Writer, error) {
 	return sw, nil
 }
 
-// Send writes e and flushes it. Once the request is done it writes nothing
-// and returns the request context's error.
-func (w *Writer) Send(e Event) error {
+// Send writes the events in one write and flushes them. Once the request is
+// done it writes nothing and returns the request context's error.
+func (w *Writer) Send(events ...Event) error {
 	if err := w.r.Context().Err(); err != nil {
 		return err
 	}
-	if _, err := w.w.Write(e.Bytes()); err != nil {
+	var b []byte
+	for _, e := range events {
+		b = append(b, e.Bytes()...)
+	}
+	if _, err := w.w.Write(b); err != nil {
 		return err
 	}
 	return w.rc.Flush()

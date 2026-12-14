@@ -17,11 +17,15 @@ import (
 // flushRecorder is a ResponseWriter for a stream under test. Each Flush hands
 // the bytes written since the previous one to the test through flushes, so
 // the test reads them in an order the race detector sees. A Flush waits while
-// flushes is full.
+// flushes is full. Write number stallAt, counting from 1, first waits for
+// stall, as a write does when the client stops reading.
 type flushRecorder struct {
 	header  http.Header
 	pending []byte
 	flushes chan []byte
+	writes  int
+	stallAt int
+	stall   time.Duration
 }
 
 func (f *flushRecorder) Header() http.Header { return f.header }
@@ -29,6 +33,10 @@ func (f *flushRecorder) Header() http.Header { return f.header }
 func (f *flushRecorder) WriteHeader(int) {}
 
 func (f *flushRecorder) Write(p []byte) (int, error) {
+	f.writes++
+	if f.writes == f.stallAt {
+		time.Sleep(f.stall)
+	}
 	f.pending = append(f.pending, p...)
 	return len(p), nil
 }
@@ -50,12 +58,13 @@ type openedStream struct {
 // flushes the test has not read. The stream is ended, and its handler waited
 // for, when the test ends.
 func openStream(t *testing.T, tl *testLab, sess session.ID, buffer int) *openedStream {
+	return startStream(t, tl, sess, &flushRecorder{header: http.Header{}, flushes: make(chan []byte, buffer)})
+}
+
+// startStream is openStream with the stream's writer given.
+func startStream(t *testing.T, tl *testLab, sess session.ID, rec *flushRecorder) *openedStream {
 	ctx, end := context.WithCancel(t.Context())
-	s := &openedStream{
-		rec:  &flushRecorder{header: http.Header{}, flushes: make(chan []byte, buffer)},
-		end:  end,
-		done: make(chan struct{}),
-	}
+	s := &openedStream{rec: rec, end: end, done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
 		tl.router.ServeHTTP(s.rec, newRequest(ctx, http.MethodGet, "/lab/stream/demo", nil, sess))
@@ -67,18 +76,24 @@ func openStream(t *testing.T, tl *testLab, sess session.ID, buffer int) *openedS
 	return s
 }
 
-// events returns the events flushed since the last call, without waiting.
-// Call it after synctest.Wait.
-func (s *openedStream) events() []sse.Event {
-	var out []sse.Event
+// flushed returns the events completed by each flush since the last call, one
+// slice per flush, without waiting. Call it after synctest.Wait.
+func (s *openedStream) flushed() [][]sse.Event {
+	var out [][]sse.Event
 	for {
 		select {
 		case b := <-s.rec.flushes:
-			out = append(out, s.split.Feed(b)...)
+			out = append(out, s.split.Feed(b))
 		default:
 			return out
 		}
 	}
+}
+
+// events returns the events flushed since the last call, without waiting.
+// Call it after synctest.Wait.
+func (s *openedStream) events() []sse.Event {
+	return slices.Concat(s.flushed()...)
 }
 
 // drain reads events until the handler returns, and returns them.
@@ -274,7 +289,9 @@ func TestLabStreamEndsWhenDropped(t *testing.T) {
 		synctest.Wait()
 		addEntry(tl, sess1, HTMX)
 		synctest.Wait() // the stream holds entry 1, waiting to flush it
-		for range 257 { // 256 fill the subscriber's buffer; the next drops it
+		// The first SubscriberBuffer fill the subscriber's buffer; the next
+		// drops it.
+		for range inspect.SubscriberBuffer + 1 {
 			addEntry(tl, sess1, HTMX)
 		}
 		synctest.Wait() // the store has handled the last Add, not only taken it
@@ -285,8 +302,8 @@ func TestLabStreamEndsWhenDropped(t *testing.T) {
 				wire++
 			}
 		}
-		if wire != 257 {
-			t.Errorf("stream sent %d wire events before it ended, want 257", wire)
+		if want := inspect.SubscriberBuffer + 1; wire != want {
+			t.Errorf("stream sent %d wire events before it ended, want %d", wire, want)
 		}
 		for _, col := range Columns {
 			if n := tl.states[col].watches(); n != 0 {
@@ -294,4 +311,73 @@ func TestLabStreamEndsWhenDropped(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestLabStreamKeepsUp adds 1,000 entries at 180 a second, three panes at 60
+// each, to a lab stream one of whose writes waits 2 s. The entries that come
+// meanwhile fit the subscriber's buffer, so the stream is not dropped, and
+// they go out together once the write is done.
+func TestLabStreamKeepsUp(t *testing.T) {
+	const (
+		total = 1000
+		rate  = 180 // entries a second
+		stall = 2 * time.Second
+	)
+	tests := []struct {
+		name    string
+		stallAt int
+	}{
+		// The first state event: the entries that come meanwhile are
+		// replayed.
+		{"first write", 1},
+		// The first wire event, after the three state events and an empty
+		// replay: they wait on the subscriber's channel.
+		{"first live write", 4},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				tl := newTestLabKeeping(t, Config{}, nil, total)
+				s := startStream(t, tl, sess1, &flushRecorder{
+					header:  http.Header{},
+					flushes: make(chan []byte, 2*total),
+					stallAt: tt.stallAt,
+					stall:   stall,
+				})
+				synctest.Wait()
+				for i := range total {
+					addEntry(tl, sess1, Columns[i%len(Columns)])
+					time.Sleep(time.Second / rate)
+				}
+				synctest.Wait()
+				select {
+				case <-s.done:
+					t.Fatal("the stream ended before the test did")
+				default:
+				}
+				var seqs []uint64
+				most := 0 // the most wire events in one flush
+				for _, evs := range s.flushed() {
+					n := 0
+					for _, ev := range evs {
+						if ev.Name == "wire" {
+							seqs = append(seqs, decodeWire(t, ev).Seq)
+							n++
+						}
+					}
+					most = max(most, n)
+				}
+				want := make([]uint64, total)
+				for i := range want {
+					want[i] = uint64(i + 1)
+				}
+				if !slices.Equal(seqs, want) {
+					t.Errorf("client got %d wire events, Seq %v…; want Seq 1 to %d in order", len(seqs), seqs[:min(len(seqs), 10)], total)
+				}
+				if waited := int(stall.Seconds() * rate); most < waited {
+					t.Errorf("at most %d wire events came in one flush; want the %d that waited in one", most, waited)
+				}
+			})
+		})
+	}
 }

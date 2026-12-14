@@ -1,7 +1,10 @@
 // compare.js runs a comparison page. It opens the lab stream of the page's
 // example and fills each column's panels from it: the wire entries, newest
 // first, with running totals of requests and bytes (an open stream's bytes
-// so far included), and the server state.
+// so far included), and the server state. Every entry counts in the totals
+// as it arrives. Rows are built once an animation frame, for at most the
+// newest maxRows entries of each column, and not while a column's pane is
+// hidden; a pane shown again shows its newest.
 // It shows the client state each pane posts (see pane.js), posts the
 // latency and gzip prefs, resets the example and reloads its panes, kills
 // its open streams, and switches the source panels' tabs.
@@ -18,6 +21,12 @@
   const slug = document.body.dataset.slug;
   const columns = Array.from(document.querySelectorAll(".pane"), (pane) => pane.dataset.column);
   const maxRows = 200; // wire rows kept per column
+  // floorChars is the fewest characters of a wire row's path, or of an
+  // event's data, that the row's first line keeps, the ellipsis included; a
+  // shorter one keeps its own length. Parts that then do not fit wrap onto a
+  // second line.
+  const floorChars = 8;
+  const excerptChars = 120; // the most of an event's data its row's summary shows
   const totals = {}; // per column: {requests, wire, raw, open}
   const status = document.getElementById("lab-status");
 
@@ -106,12 +115,42 @@
     return path;
   }
 
+  // cut formats text that the inspector cut from total bytes.
+  function cut(text, total) {
+    return `${text}\n… truncated; ${size(total)} in all`;
+  }
+
   // body formats a recorded body for display.
   function body(b) {
     if (!b || b.size === 0) {
       return "(empty)";
     }
-    return b.truncated ? `${b.text}\n… truncated; ${size(b.size)} in all` : b.text;
+    return b.truncated ? cut(b.text, b.size) : b.text;
+  }
+
+  // eventData formats an event's recorded data for display, as body does a
+  // body; size is set only on data the inspector cut.
+  function eventData(ev) {
+    if (!ev.data) {
+      return "(empty)";
+    }
+    return ev.size ? cut(ev.data, ev.size) : ev.data;
+  }
+
+  // excerpt returns the start of text, at most excerptChars characters, and
+  // never half a surrogate pair.
+  function excerpt(text) {
+    if (text.length <= excerptChars) {
+      return text;
+    }
+    return text.slice(0, excerptChars).replace(/[\uD800-\uDBFF]$/, "") + "…";
+  }
+
+  // floor gives part, a row's path or data, its least width: floorChars, or
+  // its own length when shorter.
+  function floor(part) {
+    part.style.minWidth = Math.min(part.textContent.length, floorChars) + "ch";
+    return part;
   }
 
   // section appends a labelled block of text to parent.
@@ -131,17 +170,13 @@
     const summary = el("summary");
     const type = (entry.respType || "").split(";")[0];
     const bytes = isStream(entry) ? "stream" : sizes(entry.wireBytes, entry.rawBytes);
-    const path = el("span", "path", target(entry));
-    // A narrow pane cuts the path, but never below 8 characters wide, its
-    // ellipsis included.
-    path.style.minWidth = Math.min(path.textContent.length, 8) + "ch";
     summary.append(
       el("span", "req", "#" + entry.req),
       el("span", "method", entry.method),
-      path,
+      floor(el("span", "path", target(entry))),
       el("span", "meta", entry.proto),
       el("span", statusClass(entry.status), entry.status || "–"),
-      ...(type ? [el("span", "meta type", type)] : []),
+      ...(type ? [el("span", "meta", type + " ·")] : []),
       el("span", "meta", bytes + " · " + entry.elapsedMs + " ms"),
     );
     summary.title = entry.path + (entry.query ? "?" + entry.query : "");
@@ -167,7 +202,7 @@
     summary.append(
       el("span", "req", "#" + entry.req),
       el("span", "event-name", ev.name || "message"),
-      el("span", "data", ev.data || ""),
+      floor(el("span", "data", excerpt(ev.data || ""))),
       el("span", "meta", entry.elapsedMs + " ms"),
     );
     details.append(summary);
@@ -181,7 +216,7 @@
     if (fields.length > 0) {
       section(details, "fields", fields.join("\n"));
     }
-    section(details, "data", ev.data || "(empty)");
+    section(details, "data", eventData(ev));
     return details;
   }
 
@@ -197,25 +232,83 @@
 
   const rows = { exchange: exchangeRow, event: eventRow, end: endRow };
 
-  function addEntry(entry) {
-    const list = document.getElementById("wire-" + entry.pane.column);
-    const make = rows[entry.kind];
-    if (!list || !make) {
+  // --- Receipt and the row queue. Each column's entries wait in its queue,
+  // oldest first, until an animation frame builds their rows. A queue keeps
+  // only the newest maxRows, the most a list shows: a page in a background
+  // tab, which gets no frames, holds no more, and a hidden pane shows its
+  // newest when it is shown again.
+
+  const queues = {}; // per column: entries whose rows are not built yet
+  let frame = 0; // the animation frame requested, or 0
+
+  // hideToggles holds each column's hide toggle, which hides its pane.
+  const hideToggles = Object.fromEntries(
+    columns.map((col) => [col, document.querySelector(`#pane-${col} .hide-toggle`)]),
+  );
+
+  // receive takes each wire entry as it arrives: it counts in its column's
+  // totals at once, whether or not its row is ever built, and waits in the
+  // column's queue for its row.
+  function receive(entry) {
+    const col = entry.pane.column;
+    if (!Object.hasOwn(queues, col) || !rows[entry.kind]) {
       return;
     }
-    const item = el("li", entry.kind);
-    item.append(make(entry));
-    list.prepend(item);
+    count(entry);
+    const queue = queues[col];
+    queue.push(entry);
+    if (queue.length > maxRows) {
+      queue.shift();
+    }
+    if (frame === 0) {
+      frame = requestAnimationFrame(buildAll);
+    }
+  }
+
+  // buildAll builds the queued rows of every column whose pane is shown.
+  function buildAll() {
+    frame = 0;
+    for (const col of columns) {
+      if (!hideToggles[col].checked) {
+        build(col);
+      }
+    }
+  }
+
+  // build turns column col's queued entries into rows at the top of its
+  // list, newest first, and keeps the list to maxRows rows.
+  function build(col) {
+    const queue = queues[col];
+    if (queue.length === 0) {
+      return;
+    }
+    const built = document.createDocumentFragment();
+    for (let i = queue.length - 1; i >= 0; i--) {
+      const item = el("li", queue[i].kind);
+      item.append(rows[queue[i].kind](queue[i]));
+      built.append(item);
+    }
+    queues[col] = [];
+    const list = document.getElementById("wire-" + col);
+    list.prepend(built);
     while (list.childElementCount > maxRows) {
       list.lastElementChild.remove();
     }
-    count(entry);
   }
 
-  // clearWire empties every column's wire panel and its totals.
+  for (const col of columns) {
+    hideToggles[col].addEventListener("change", (e) => {
+      if (!e.target.checked) {
+        build(col);
+      }
+    });
+  }
+
+  // clearWire empties every column's wire panel, its queue and its totals.
   function clearWire() {
     for (const col of columns) {
       document.getElementById("wire-" + col).replaceChildren();
+      queues[col] = [];
       totals[col] = { requests: 0, wire: 0, raw: 0, open: new Map() };
       showTotals(col);
     }
@@ -240,7 +333,7 @@
         : "lab stream lost; reconnecting",
     ),
   );
-  stream.addEventListener("wire", (e) => addEntry(JSON.parse(e.data)));
+  stream.addEventListener("wire", (e) => receive(JSON.parse(e.data)));
   stream.addEventListener("state", (e) => {
     const msg = JSON.parse(e.data);
     const pre = document.getElementById("server-" + msg.column);
@@ -314,18 +407,21 @@
   }
 
   // addTiming keeps a pane's timing: a sample of ms milliseconds, or a
-  // keystroke that gave none when ms is null.
+  // keystroke that gave none when ms is null. A message whose ms is neither
+  // is a fault in pane.js, and is reported.
   function addTiming(msg) {
+    if (msg.ms !== null && !Number.isFinite(msg.ms)) {
+      console.error("compare.js: a timing message whose ms is neither null nor a finite number:", msg);
+      return;
+    }
     const t = timings[msg.column];
     if (!t || reloading.has(msg.column)) {
       return; // the example times nothing, or the timing is the old page's
     }
     if (msg.ms === null) {
       t.misses++;
-    } else if (Number.isFinite(msg.ms)) {
-      t.samples.push(msg.ms);
     } else {
-      return;
+      t.samples.push(msg.ms);
     }
     showTiming(msg.column);
   }
@@ -354,8 +450,12 @@
     if (e.origin !== location.origin || !msg || !Object.hasOwn(messages, msg.lab) || !columns.includes(msg.column)) {
       return;
     }
+    // A pane posts from its own iframe. A keystroke's miss posted from
+    // pagehide arrives once the pane's document is gone, and so with no
+    // source.
     const frame = document.querySelector(`#pane-${msg.column} iframe`);
-    if (e.source !== frame.contentWindow) {
+    const unloaded = e.source === null && msg.lab === "timing" && msg.ms === null;
+    if (e.source !== frame.contentWindow && !unloaded) {
       return;
     }
     messages[msg.lab](msg);
