@@ -132,7 +132,8 @@
     const type = (entry.respType || "").split(";")[0];
     const bytes = isStream(entry) ? "stream" : sizes(entry.wireBytes, entry.rawBytes);
     const path = el("span", "path", target(entry));
-    // A narrow pane cuts the path, but never below its first 8 characters.
+    // A narrow pane cuts the path, but never below 8 characters wide, its
+    // ellipsis included.
     path.style.minWidth = Math.min(path.textContent.length, 8) + "ch";
     summary.append(
       el("span", "req", "#" + entry.req),

@@ -333,9 +333,10 @@ body.compare {
 }
 
 /* In a narrow pane an exchange's response type gives way first, then its
-   path, down to the width compare.js gives it (its first 8 characters and
-   an ellipsis); the status, the sizes and the time stay whole. The type is
-   in the exchange's details too. */
+   path, down to the width compare.js gives it: 8 characters wide, the
+   ellipsis included, or the path's own length when it is shorter. The
+   status, the sizes and the time stay whole. The type is in the exchange's
+   details too. */
 .wire .type {
   flex: 0 1000 auto;
   min-width: 0;
