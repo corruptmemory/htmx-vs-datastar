@@ -1,0 +1,107 @@
+package hx
+
+import (
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/catalog"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the search page showing r, a search of the empty query: the form
+// of the field and the choice of size, with r's size chosen, the status line
+// and the results. The form asks base + "/search" 200 ms after the last
+// keystroke, unless the field then holds the text it last searched, and at
+// once for a change of size or a submit; a new search aborts one still in
+// flight. The answer's rows take the
+// place of the rows on the page, even when there are none. While a search is
+// in flight, "Searching…" shows.
+templ Page(base string, r catalog.Result) {
+	@lab.HTMXPage("Active search, on the server", nil) {
+		<main class="search-page">
+			<form
+				class="search-bar"
+				hx-get={ base + "/search" }
+				hx-trigger="input changed delay:200ms, change target:select, submit"
+				hx-target="#rows"
+				hx-swap="innerHTML swapEmpty"
+				hx-sync="this:replace"
+			>
+				<label>Search <input type="search" name="q"/></label>
+				<label>
+					Products
+					<select name="size">
+						for _, n := range catalog.Sizes {
+							<option value={ strconv.Itoa(n) } selected?={ n == r.Size }>{ catalog.FormatCount(n) }</option>
+						}
+					</select>
+				</label>
+				<span class="search-busy htmx-indicator">Searching…</span>
+			</form>
+			<p id="status" role="status">{ statusText(r) }</p>
+			<table class="search-results">
+				<thead><tr><th>SKU</th><th>Name</th><th>Brand</th><th>Category</th><th>Price</th><th>Stock</th></tr></thead>
+				<tbody id="rows">
+					@rows(r)
+				</tbody>
+			</table>
+		</main>
+	}
+}
+
+// Results is the answer to the search r: its rows, which the form's target
+// takes as its content, then the status line, whose text replaces the
+// content of the status line on the page, out of band.
+templ Results(r catalog.Result) {
+	@rows(r)
+	<p id="status" hx-swap-oob="innerHTML">{ statusText(r) }</p>
+}
+
+// rows is a table row for each of r's hits.
+templ rows(r catalog.Result) {
+	for _, h := range r.Hits {
+		<tr>
+			@cell(h, catalog.FieldSKU)
+			@cell(h, catalog.FieldName)
+			@cell(h, catalog.FieldBrand)
+			@cell(h, catalog.FieldCategory)
+			<td>{ catalog.FormatPrice(h.Product.Price) }</td>
+			<td>{ stock(h.Product.Stock) }</td>
+		</tr>
+	}
+}
+
+// cell is field f of h's product, with the match in a mark element when it
+// lies in f.
+templ cell(h catalog.Hit, f catalog.Field) {
+	if f == h.Field {
+		<td>{ h.Product.Text(f)[:h.Start] }<mark>{ h.Product.Text(f)[h.Start:h.End] }</mark>{ h.Product.Text(f)[h.End:] }</td>
+	} else {
+		<td>{ h.Product.Text(f) }</td>
+	}
+}
+
+// statusText returns the status line for r: the prompt for an empty query,
+// the count line when products match, and the no-match line otherwise.
+func statusText(r catalog.Result) string {
+	switch {
+	case r.Query == "":
+		return "Search " + catalog.FormatCount(r.Size) + " products by SKU, name, brand or category."
+	case r.Total == 0:
+		return "No products match “" + r.Query + "”."
+	case r.Total == 1:
+		return "1 match"
+	case r.Total == len(r.Hits):
+		return catalog.FormatCount(r.Total) + " matches"
+	default:
+		return catalog.FormatCount(len(r.Hits)) + " of " + catalog.FormatCount(r.Total) + " matches"
+	}
+}
+
+// stock returns how many of a product are in stock, n, as the results show
+// it.
+func stock(n int) string {
+	if n == 0 {
+		return "Out of stock"
+	}
+	return catalog.FormatCount(n) + " in stock"
+}

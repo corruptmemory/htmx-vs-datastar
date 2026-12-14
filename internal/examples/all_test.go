@@ -21,6 +21,27 @@ func TestAllMakesALab(t *testing.T) {
 	l.Close()
 }
 
+func TestAllInIndexOrder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		examples := All(Deps{Clock: clock.System{}, Seed: 1})
+		defer func() {
+			for _, ex := range examples {
+				if ex.Close != nil {
+					ex.Close()
+				}
+			}
+		}()
+		var got []string
+		for _, ex := range examples {
+			got = append(got, ex.Number+" "+ex.Slug)
+		}
+		want := []string{"1 dashboard", "2 longjob", "3 admintable", "4 chart", "5 busyform", "6 wizard", "7 upload", "8a serversearch"}
+		if !slices.Equal(got, want) {
+			t.Errorf("examples %q, want %q", got, want)
+		}
+	})
+}
+
 // TestSourcesEndOutsideComments guards the source panel's line counts. A
 // file that compiles never ends inside a block comment, so one that seems to
 // has a comment opener inside a multi-line string, which lab.CountLines takes

@@ -1,0 +1,114 @@
+package ds
+
+import (
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/catalog"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the search page showing r, a search of the empty query: the form
+// of the field and the choice of size, with r's size chosen, then the status
+// line and the results. The field asks base + "/search" 200 ms after the
+// last keystroke, the choice of size at once, and the form when submitted,
+// each sending the form's fields q and size; a new search aborts one still
+// in flight. While a search is in flight, "Searching…" shows. Each of the
+// three elements that search shows it through a signal of its own: a search
+// that a newer one aborts ends after the newer one starts, so a shared signal
+// would go false while the newer one is still in flight.
+templ Page(base string, r catalog.Result) {
+	@lab.DatastarPage("Active search, on the server") {
+		<main class="search-page">
+			<form class="search-bar" data-indicator:_submitting data-on:submit={ search(base) }>
+				<label>Search <input type="search" name="q" data-indicator:_typing data-on:input__debounce.200ms={ search(base) }/></label>
+				<label>
+					Products
+					<select name="size" data-indicator:_sizing data-on:change={ search(base) }>
+						for _, n := range catalog.Sizes {
+							<option value={ strconv.Itoa(n) } selected?={ n == r.Size }>{ catalog.FormatCount(n) }</option>
+						}
+					</select>
+				</label>
+				<span class="search-busy" style="display: none" data-show="$_typing || $_sizing || $_submitting">Searching…</span>
+			</form>
+			@status(r)
+			<table class="search-results">
+				<thead><tr><th>SKU</th><th>Name</th><th>Brand</th><th>Category</th><th>Price</th><th>Stock</th></tr></thead>
+				@rows(r)
+			</table>
+		</main>
+	}
+}
+
+// Results is the answer to the search r: the rows, then the status line,
+// which Datastar morphs into the elements with their ids. The rows come
+// first: parsed as a template's content, a table body that follows another
+// element is dropped.
+templ Results(r catalog.Result) {
+	@rows(r)
+	@status(r)
+}
+
+// status is the status line, holding the prompt, the count line or the
+// no-match line for r. Its id is "status", which a patch morphs it by, so it
+// stays the element that assistive technology watches for changes.
+templ status(r catalog.Result) {
+	<p id="status" role="status">{ statusText(r) }</p>
+}
+
+// rows is the body of the results: a row for each of r's hits. Its id is
+// "rows", which a patch morphs it by.
+templ rows(r catalog.Result) {
+	<tbody id="rows">
+		for _, h := range r.Hits {
+			<tr>
+				@cell(h, catalog.FieldSKU)
+				@cell(h, catalog.FieldName)
+				@cell(h, catalog.FieldBrand)
+				@cell(h, catalog.FieldCategory)
+				<td>{ catalog.FormatPrice(h.Product.Price) }</td>
+				<td>{ stock(h.Product.Stock) }</td>
+			</tr>
+		}
+	</tbody>
+}
+
+// cell is field f of h's product, with the match in a mark element when it
+// lies in f.
+templ cell(h catalog.Hit, f catalog.Field) {
+	if f == h.Field {
+		<td>{ h.Product.Text(f)[:h.Start] }<mark>{ h.Product.Text(f)[h.Start:h.End] }</mark>{ h.Product.Text(f)[h.End:] }</td>
+	} else {
+		<td>{ h.Product.Text(f) }</td>
+	}
+}
+
+// search is the expression that asks base + "/search" for a search,
+// sending the fields of the form that holds the element.
+func search(base string) string { return "@get('" + base + "/search', {contentType: 'form'})" }
+
+// statusText returns the status line for r: the prompt for an empty query,
+// the count line when products match, and the no-match line otherwise.
+func statusText(r catalog.Result) string {
+	switch {
+	case r.Query == "":
+		return "Search " + catalog.FormatCount(r.Size) + " products by SKU, name, brand or category."
+	case r.Total == 0:
+		return "No products match “" + r.Query + "”."
+	case r.Total == 1:
+		return "1 match"
+	case r.Total == len(r.Hits):
+		return catalog.FormatCount(r.Total) + " matches"
+	default:
+		return catalog.FormatCount(len(r.Hits)) + " of " + catalog.FormatCount(r.Total) + " matches"
+	}
+}
+
+// stock returns how many of a product are in stock, n, as the results show
+// it.
+func stock(n int) string {
+	if n == 0 {
+		return "Out of stock"
+	}
+	return catalog.FormatCount(n) + " in stock"
+}

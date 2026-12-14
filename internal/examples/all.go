@@ -4,11 +4,13 @@ package examples
 
 import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/catalog"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/admintable"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/busyform"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/chart"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/dashboard"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/longjob"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/serversearch"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/upload"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/wizard"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
@@ -22,8 +24,11 @@ type Deps struct {
 	Seed uint64
 }
 
-// All returns every example of the lab, in index order, built from d.
+// All returns every example of the lab, in index order, built from d. The
+// active-search examples share one product catalog, made from d's seed: it
+// never changes, so no column's actions show in another's.
 func All(d Deps) []lab.Example {
+	cat := catalog.New(d.Seed)
 	return []lab.Example{
 		dashboard.New(d.Clock, d.Seed),
 		longjob.New(d.Clock, d.Seed),
@@ -32,5 +37,6 @@ func All(d Deps) []lab.Example {
 		busyform.New(d.Clock, d.Seed),
 		wizard.New(d.Clock, d.Seed),
 		upload.New(d.Clock, d.Seed),
+		serversearch.New(cat),
 	}
 }

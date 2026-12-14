@@ -480,3 +480,67 @@
   font-size: 0.85rem;
   color: var(--color-muted);
 }
+
+.search-page {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-2);
+}
+
+.search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  font-size: 0.9rem;
+}
+
+.search-bar label {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* Narrow enough that the bar and its busy indicator share one line in a pane. */
+.search-bar input {
+  width: 10em;
+}
+
+.search-busy {
+  color: var(--color-muted);
+}
+
+/* One line high when empty, so a message moves nothing below it. */
+.search-page #status {
+  min-height: 1.5em;
+  margin: 0;
+}
+
+.search-results {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.search-results th,
+.search-results td {
+  padding: var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+}
+
+/* SKU and price stay on one line; price and stock line up on the right. */
+.search-results td:is(:first-child, :nth-child(5)) {
+  white-space: nowrap;
+}
+
+.search-results :is(th, td):nth-child(n + 5) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.search-results mark {
+  background: var(--color-bg-accent);
+  color: inherit;
+  font-weight: 600;
+}
