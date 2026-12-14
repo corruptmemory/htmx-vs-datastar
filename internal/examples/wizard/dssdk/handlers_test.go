@@ -56,6 +56,18 @@ func signals(step int, edits map[string]any) string {
 	return string(b)
 }
 
+// testSignals returns the JSON signals Test connection sends, host and port
+// alone, from the valid draft with edits applied.
+func testSignals(edits map[string]any) string {
+	m := maps.Clone(valid)
+	maps.Copy(m, edits)
+	b, err := json.Marshal(map[string]any{"host": m["host"], "port": m["port"]})
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
 func TestWizardMarkup(t *testing.T) {
 	desk := wizard.NewDesk(clock.System{}, 1)
 	defer desk.Close()
@@ -80,7 +92,7 @@ func TestWizardMarkup(t *testing.T) {
 		`<input id="host" required data-bind:host>`,
 		`<input id="port" inputmode="numeric" required data-bind:port>`,
 		`<p id="host-error" class="wiz-error"></p>`,
-		`<button type="button" class="button" data-indicator:_testing data-attr:disabled="$_testing" data-on:click="@post('` + base + `/test')" data-text="$_testing ? 'Testing…' : 'Test connection'">Test connection</button>`,
+		`<button type="button" class="button" data-indicator:_testing data-attr:disabled="$_testing" data-on:click="@post('` + base + `/test', {filterSignals: {include: /^(host|port)$/}})" data-text="$_testing ? 'Testing…' : 'Test connection'">Test connection</button>`,
 		`<p id="conn-result" role="status"></p>`,
 		`<button type="button" class="button" data-on:click="$step = $step - 1">Back</button>`,
 		`<dd data-text="$workspace"></dd>`,
@@ -262,14 +274,14 @@ func TestTestConnection(t *testing.T) {
 				if tt.msgs == nil {
 					// A test that ran answers HTML: the fields without
 					// messages, then the result, both morphed.
-					body := html.UnescapeString(plain(t, h, "/test", signals(3, tt.edits), "text/html"))
+					body := html.UnescapeString(plain(t, h, "/test", testSignals(tt.edits), "text/html"))
 					fields, ok := strings.CutSuffix(body, result)
 					if !ok {
 						t.Fatalf("answer %q does not end with %s", body, result)
 					}
 					checkFieldsHTML(t, fields, 3, nil, "")
 				} else {
-					events := post(t, h, "/test", signals(3, tt.edits))
+					events := post(t, h, "/test", testSignals(tt.edits))
 					if len(events) != 2 {
 						t.Fatalf("got %d events, want the fields, then the result: %+v", len(events), events)
 					}

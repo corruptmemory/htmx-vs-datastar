@@ -12,9 +12,10 @@ import (
 // Page is the wizard page, starting from signals, the JSON of [Signals].
 // All four steps are in it, each shown while the signal step holds its
 // number. Back changes the signal in the browser; Next posts the signals to
-// base + "/next", Test connection to base + "/test", and Create to base +
-// "/create". While a test is in flight the signal _testing is true, and the
-// Test connection button is disabled and reads "Testing…". Each patch that
+// base + "/next", and Create to base + "/create". Test connection posts
+// only host and port, all that a test reads, to base + "/test". While a
+// test is in flight the signal _testing is true, and the Test connection
+// button is disabled and reads "Testing…". Each patch that
 // changes step, from Back or from an answer, focuses the heading of the
 // step it shows.
 templ Page(base, signals string) {
@@ -32,7 +33,7 @@ templ Page(base, signals string) {
 				@step(3, base+"/next") {
 					@Fields(3, nil)
 					<div class="wiz-test">
-						<button type="button" class="button" data-indicator:_testing data-attr:disabled="$_testing" data-on:click={ "@post('" + base + "/test')" } data-text="$_testing ? 'Testing…' : 'Test connection'">Test connection</button>
+						<button type="button" class="button" data-indicator:_testing data-attr:disabled="$_testing" data-on:click={ "@post('" + base + "/test', {filterSignals: {include: /^(host|port)$/}})" } data-text="$_testing ? 'Testing…' : 'Test connection'">Test connection</button>
 						@ConnResult("")
 					</div>
 					@nav(3)
