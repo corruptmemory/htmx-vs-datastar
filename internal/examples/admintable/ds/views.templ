@@ -111,13 +111,14 @@ func BulkMessage(active bool, n int) string {
 }
 
 // Page is the admin table at p. Its signals start from p's query, and Back
-// or Forward asks for the table of the address it lands on.
+// or Forward asks for the table of the address it lands on, sending no
+// signals: that table's query is the address's.
 templ Page(base string, p users.Page) {
 	@lab.DatastarPage("Admin table") {
 		<main
 			class="users-page"
 			data-signals={ pageSignals(p) }
-			data-on:popstate__window={ "@get('" + base + "/rows?back=1&' + location.search.slice(1))" }
+			data-on:popstate__window={ "@get('" + base + "/rows?back=1&' + location.search.slice(1), " + noSignals + ")" }
 		>
 			@filters(base)
 			@Section(base, p, "")
@@ -287,8 +288,17 @@ func pageSignals(p users.Page) string {
 	return string(b)
 }
 
-// rows is the expression that asks for the table.
-func rows(base string) string { return "@get('" + base + "/rows')" }
+// rows is the expression that asks for the table, sending the query's
+// signals alone.
+func rows(base string) string { return "@get('" + base + "/rows', " + querySignals + ")" }
+
+// querySignals is the option of a request for the table that sends only the
+// query's signals, the only ones GET /rows reads.
+const querySignals = "{filterSignals: {include: /^(q|role|sort|desc|page)$/}}"
+
+// noSignals is the option of a request that sends no signals: it includes
+// only the empty name, which no signal has.
+const noSignals = "{filterSignals: {include: /^$/}}"
 
 // ariaSort returns the aria-sort value of column f under q.
 func ariaSort(q users.Query, f users.Field) string {

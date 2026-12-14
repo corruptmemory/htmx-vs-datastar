@@ -18,13 +18,16 @@ import (
 
 // New returns the admin table served at base, over the users in store, one
 // list for each session. Every request but GET / carries the page's
-// signals; malformed signals are answered 400, a closed store 503.
+// signals, GET /rows only those of the query, or none with back=1;
+// malformed signals are answered 400, a closed store 503.
 //
 //   - GET / renders the page at the query in the address.
-//   - GET /rows patches the table at the signals' query, or, with back=1,
-//     at the query of the address's other parameters, then the signals of
-//     what it shows, clearing the selection. Unless back=1, it then pushes
-//     the address of that query onto the browser's history.
+//   - GET /rows, whose request carries the query's signals alone, patches
+//     the signals of the table at that query, clearing the selection and
+//     the edit signals, then the table, then pushes the address of that
+//     query onto the browser's history. With back=1 the request carries no
+//     signals, the table is at the query of the address's other
+//     parameters, and nothing is pushed.
 //   - GET /users/{id}/edit patches the user's edit signals with its fields,
 //     then the user's row as an edit row.
 //   - GET /users/{id} patches the user's display row and removes its edit
@@ -48,7 +51,7 @@ func New(base string, store *users.Store) http.Handler {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
-		patchTable(datastar.NewSSE(w, r), base, p, false, sig, msg)
+		patchTable(datastar.NewSSE(w, r), base, p, false, len(sig.Edit) > 0, msg)
 	}
 	// fail answers err from the store: ErrNotFound with the table and
 	// ds.Gone, ErrClosed, its only other error, with 503.
@@ -86,7 +89,9 @@ func New(base string, store *users.Store) http.Handler {
 			return
 		}
 		sse := datastar.NewSSE(w, r)
-		if err := patchTable(sse, base, p, back, sig, ""); err != nil || back {
+		// The request carries no edit signals, so it cannot say whether a
+		// row is open: the answer removes them whatever the page holds.
+		if err := patchTable(sse, base, p, back, true, ""); err != nil || back {
 			return
 		}
 		// The SDK's ReplaceURL would replace the current history entry,
@@ -208,11 +213,11 @@ func userID(r *http.Request) int {
 }
 
 // patchTable patches the signals of the table at p, removing the
-// selection, q too when withQ is set, and the edit signals when sig has
-// any; then it replaces the table with the one at p and msg, without a
+// selection, q too when withQ is set, and the edit signals when editing is
+// set; then it replaces the table with the one at p and msg, without a
 // morph, so that no box keeps a tick.
-func patchTable(sse *datastar.ServerSentEventGenerator, base string, p users.Page, withQ bool, sig ds.Signals, msg string) error {
-	if err := sse.MarshalAndPatchSignals(ds.Shown(p, withQ, len(sig.Edit) > 0)); err != nil {
+func patchTable(sse *datastar.ServerSentEventGenerator, base string, p users.Page, withQ, editing bool, msg string) error {
+	if err := sse.MarshalAndPatchSignals(ds.Shown(p, withQ, editing)); err != nil {
 		return err
 	}
 	return sse.PatchElementTempl(ds.Section(base, p, msg), datastar.WithModeReplace())

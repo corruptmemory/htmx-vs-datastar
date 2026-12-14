@@ -23,8 +23,8 @@ func TestNewExample(t *testing.T) {
 		sharedDirs []string // the directories of its shared sources
 		rows       string   // what the page's table asks for
 	}{
-		{lab.DSSDK, []string{dir + "ds/views.templ", dir + "dssdk/handlers.go"}, nil, `@get('/x/admintable/ds-sdk/rows')`},
-		{lab.DSRaw, []string{dir + "ds/views.templ", dir + "dsraw/handlers.go"}, []string{"internal/dsraw", "internal/sse"}, `@get('/x/admintable/ds-raw/rows')`},
+		{lab.DSSDK, []string{dir + "ds/views.templ", dir + "dssdk/handlers.go"}, nil, `@get('/x/admintable/ds-sdk/rows', {filterSignals: {include: /^(q|role|sort|desc|page)$/}})`},
+		{lab.DSRaw, []string{dir + "ds/views.templ", dir + "dsraw/handlers.go"}, []string{"internal/dsraw", "internal/sse"}, `@get('/x/admintable/ds-raw/rows', {filterSignals: {include: /^(q|role|sort|desc|page)$/}})`},
 		{lab.HTMX, []string{dir + "hx/handlers.go", dir + "hx/views.templ"}, nil, `hx-get="/x/admintable/htmx/rows"`},
 	}
 	synctest.Test(t, func(t *testing.T) {

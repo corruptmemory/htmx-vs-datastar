@@ -35,8 +35,8 @@ func q(path, signals string) string {
 // saves, a cancel, a delete, a bulk action and a request for a user
 // already gone.
 var steps = []step{
-	{"rows", "GET", q("/rows", `{"q":"ada","role":"","sort":"email","desc":true,"page":1,"selected":{"u3":true}}`), ""},
-	{"back", "GET", q("/rows?back=1&q=ada&page=2", `{"q":"ada","page":1,"selected":{}}`), ""},
+	{"rows", "GET", q("/rows", `{"q":"ada","role":"","sort":"email","desc":true,"page":1}`), ""},
+	{"back", "GET", q("/rows?back=1&q=ada&page=2", `{}`), ""},
 	{"edit", "GET", q("/users/5/edit", `{"page":1}`), ""},
 	{"put bad", "PUT", "/users/5", `{"edit":{"u5":{"name":"","email":"x","role":"viewer"}}}`},
 	{"put good", "PUT", "/users/5", `{"edit":{"u5":{"name":"Ada Quill","email":"ada.quill@example.com","role":"admin"}}}`},

@@ -46,7 +46,7 @@ func TestPageFromURL(t *testing.T) {
 		}
 		inOrder(t, body, want.Users)
 		for _, s := range []string{`"sort":"email"`, `"desc":true`, `"page":2`, `"selected":{}`, "Page 2 of 25",
-			`data-on:popstate__window="@get('` + base + `/rows?back=1&' + location.search.slice(1))"`} {
+			`data-on:popstate__window="@get('` + base + `/rows?back=1&' + location.search.slice(1), {filterSignals: {include: /^$/}})"`} {
 			if !strings.Contains(body, s) {
 				t.Errorf("page lacks %s", s)
 			}
@@ -110,8 +110,8 @@ func TestRowsPushesCanonicalURL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if e := events[0]; e.Name != "datastar-patch-signals" || e.Data != `signals {"desc":false,"page":1,"role":"","selected":null,"sort":"name"}` {
-			t.Errorf("event 0: %q %q, want the query's signals without q, and no selection", e.Name, e.Data)
+		if e := events[0]; e.Name != "datastar-patch-signals" || e.Data != `signals {"desc":false,"edit":null,"page":1,"role":"","selected":null,"sort":"name"}` {
+			t.Errorf("event 0: %q %q, want the query's signals without q, no selection and no edit signals", e.Name, e.Data)
 		}
 		if e := events[1]; e.Name != "datastar-patch-elements" || !strings.HasPrefix(e.Data, replaceUsers) {
 			t.Errorf("event 1: %q %.60q, want #users replaced", e.Name, e.Data)
@@ -134,12 +134,12 @@ func TestRowsBackDoesNotPush(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := users.NewStore(clock.System{}, 1)
 		defer store.Close()
-		// The signals still hold the query the page showed before Back.
-		events := stream(t, New(base, store), "GET", "/rows?back=1&sort=role&datastar="+url.QueryEscape(`{"q":"x","page":3}`), "")
+		// Back sends no signals: the query is the address's.
+		events := stream(t, New(base, store), "GET", "/rows?back=1&sort=role&datastar="+url.QueryEscape(`{}`), "")
 		if len(events) != 2 {
 			t.Fatalf("got %d events, want 2: %+v", len(events), events)
 		}
-		if want := `signals {"desc":false,"page":1,"q":"","role":"","selected":null,"sort":"role"}`; events[0].Data != want {
+		if want := `signals {"desc":false,"edit":null,"page":1,"q":"","role":"","selected":null,"sort":"role"}`; events[0].Data != want {
 			t.Errorf("signals %q, want %q", events[0].Data, want)
 		}
 		for _, e := range events {
@@ -309,12 +309,13 @@ func TestEditSaveCancel(t *testing.T) {
 }
 
 // TestTableClosesEditRows checks that a patch of the table, which shows no
-// edit row, removes the edit signals.
+// edit row, removes the edit signals, though GET /rows carries the query's
+// signals alone and so never says whether a row is open.
 func TestTableClosesEditRows(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := users.NewStore(clock.System{}, 1)
 		defer store.Close()
-		events := stream(t, New(base, store), "GET", "/rows?datastar="+url.QueryEscape(`{"page":1,"edit":{"u9":{"name":"x","email":"y","role":"viewer"}}}`), "")
+		events := stream(t, New(base, store), "GET", "/rows?datastar="+url.QueryEscape(`{"q":"","role":"","sort":"name","desc":false,"page":1}`), "")
 		if len(events) != 3 {
 			t.Fatalf("got %d events, want 3: %+v", len(events), events)
 		}
