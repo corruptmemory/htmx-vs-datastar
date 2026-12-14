@@ -30,8 +30,8 @@ func (fixedClock) Now() time.Time { return time.Date(2026, 12, 13, 15, 4, 5, 0, 
 
 // pageSignals are the signals the page declares.
 type pageSignals struct {
-	Measure string          `json:"measure"`
-	Show    map[string]bool `json:"show"`
+	Measure string          `json:"_measure"`
+	Show    map[string]bool `json:"_show"`
 	From    string          `json:"from"`
 	To      string          `json:"to"`
 	Series  sales.Series    `json:"_series"`
@@ -66,7 +66,7 @@ func TestPageCarriesDefaultSeries(t *testing.T) {
 	wantShow := map[string]bool{"web": true, "store": true, "phone": true, "partner": true}
 	if got.Measure != "units" || !reflect.DeepEqual(got.Show, wantShow) ||
 		got.From != from.Format(time.DateOnly) || got.To != to.Format(time.DateOnly) {
-		t.Errorf("signals measure %q, show %v, from %q, to %q", got.Measure, got.Show, got.From, got.To)
+		t.Errorf("signals _measure %q, _show %v, from %q, to %q", got.Measure, got.Show, got.From, got.To)
 	}
 
 	body := html.UnescapeString(raw)
@@ -79,11 +79,11 @@ func TestPageCarriesDefaultSeries(t *testing.T) {
 		last = i
 	}
 	for _, s := range []string{
-		`data-effect="SalesChart.draw(el, $_series, $measure, $show)"`,
+		`data-effect="SalesChart.draw(el, $_series, $_measure, $_show)"`,
 		`data-on:submit="@get('` + base + `/series')"`,
-		`<input type="radio" value="units" data-bind:measure>`,
-		`<input type="radio" value="dollars" data-bind:measure>`,
-		`<input type="checkbox" data-bind="show.phone">`,
+		`<input type="radio" value="units" data-bind:_measure>`,
+		`<input type="radio" value="dollars" data-bind:_measure>`,
+		`<input type="checkbox" data-bind="_show.phone">`,
 		`<input type="date" data-bind:from>`,
 		`<input type="date" data-bind:to>`,
 		`<p id="range-error" role="alert"></p>`,

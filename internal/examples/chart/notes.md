@@ -40,24 +40,28 @@ it. With it the console stayed clean and `#lab-signals` held no key beyond the f
 
 **Datastar.** Two headers on one answer replace defaults.
 
-- Signals: `measure` (`"units"` or `"dollars"`), `show` (`web`, `store`, `phone` and `partner`, all
-  `true`), `from` and `to` (YYYY-MM-DD), and `_series`, the figures. `<main>` declares them in
+- Signals: `_measure` (`"units"` or `"dollars"`), `_show` (`web`, `store`, `phone` and `partner`,
+  all `true`), `from` and `to` (YYYY-MM-DD), and `_series`, the figures. `<main>` declares them in
   `data-signals`, from `ds/signals.go`.
-- The canvas: `data-effect="SalesChart.draw(el, $_series, $measure, $show)"`. The effect reads
-  `_series`, `measure` and, inside `draw`, each key of `show`, so it runs again when one of those
+- The canvas: `data-effect="SalesChart.draw(el, $_series, $_measure, $_show)"`. The effect reads
+  `_series`, `_measure` and, inside `draw`, each key of `_show`, so it runs again when one of those
   changes and not when `from` or `to` does.
-- The measure radios carry `data-bind:measure`; Datastar names a radio without a name after its
-  signal. Each channel checkbox carries `data-bind="show.<channel>"`. Neither sends a request.
+- The measure radios carry `data-bind:_measure`; Datastar names a radio without a name after its
+  signal. Each channel checkbox carries `data-bind="_show.<channel>"`. Neither sends a request.
 - The range form: `data-on:submit="@get('…/series')"`, with `data-bind:from` and `data-bind:to` on
   the date inputs. Datastar prevents the form's own submit.
-- `_series` starts with an underscore, so `@get` leaves it out: requests carry "all existing signals,
-  except those beginning with an underscore"
-  ([actions](https://data-star.dev/reference/actions)). The figures travel only from the server;
-  `measure` and `show` travel with each request, and the server ignores them (Lighter alternatives).
+- `_series`, `_measure` and `_show` start with an underscore, so `@get` leaves them out: requests
+  carry "all existing signals, except those beginning with an underscore"
+  ([actions](https://data-star.dev/reference/actions); read from source, the `filterSignals`
+  default `exclude: /(^|\.)_/` in the vendored `datastar.js`). The figures travel only from the
+  server, and the toggles, which the server never reads, stay in the browser: each request carries
+  `from` and `to` alone, as htmx's form does. As ordinary signals the toggles would travel with
+  every request (Lighter alternatives).
 - `GET /series` answers a good range with an event stream: a `datastar-patch-signals` event of
   `{"_series": …}`, then a patch of an empty `#range-error`. It stays a stream because it patches a
   signal and an element, and a plain answer carries one kind of patch: elements (`text/html`) or
-  signals (`application/json`).
+  signals (`application/json`). Binding the line's text to a signal with `data-text`, which would
+  make that answer one `application/json` body, is untried.
 - A range error is answered 200 `text/html` whose body is the reason alone, escaped by templ, with
   `datastar-selector: #range-error` and `datastar-mode: inner`, and no signals. Datastar handles a
   `text/html` answer as a `datastar-patch-elements` event and reads these headers as the event's
@@ -116,7 +120,10 @@ No code was copied from either library's examples; the patterns followed are nam
 
 Observed in the lab in headless Brave over HTTP/2, at 0 ms of latency unless stated. Statements read
 from source rather than seen say so and cite the file and line, in htmx 4.0.2's `dist/` files. KB
-means 1,024 B.
+means 1,024 B. The book's 180 days end on the day the server starts, and a weekend lowers a day's
+figures, so the figures of a range, and the bytes that carry them, differ by a few from one day to
+the next. The sequence and its table below come from one day's run; each alternative was measured
+against the columns as built on its own day.
 
 ### The sequence
 
@@ -126,7 +133,7 @@ In each pane: switch to Dollars and hide Phone; apply 2026-11-01 to 2026-11-30; 
 - the toggles redrew the chart, Web's first point going from 126 units to 5,027 dollars and Phone's
   line hidden, and the wire panel showed no request;
 - the 30-day range drew 2026-11-01 to 2026-11-30, still in dollars and without Phone (Web's first
-  point 6,935), with one request and an empty error line;
+  point 7,048), with one request and an empty error line;
 - the reversed range showed "The start date is after the end date." with one request, and the chart
   kept its 30 days, in dollars, without Phone;
 - an emptied start date, applied, showed "Enter dates as YYYY-MM-DD." and kept the chart;
@@ -143,9 +150,10 @@ else.
 - **Server, every column:** the book. The state panel showed its 180 days, first and last day,
   channels and totals, the same in all three, and never changed.
 - **Browser, ds-sdk and ds-raw:** the signals. After the toggles the client panel showed
-  `"measure": "dollars"`, `"show": {"partner": true, "phone": false, "store": true, "web": true}`,
+  `"_measure": "dollars"`, `"_show": {"partner": true, "phone": false, "store": true, "web": true}`,
   `from`, `to`, and `_series` holding every figure of the range, both measures of all four channels.
-  Each `@get` carried `measure`, `show`, `from` and `to`: 210 characters of query.
+  Each `@get` carried `from` and `to` alone: 74 characters of query
+  (`datastar={"from":"2026-11-01","to":"2026-11-30"}`, encoded).
 - **Browser, htmx:** the form controls and the `#series` script. The client panel showed `from`,
   `to`, `measure = dollars`, `show = web`, `show = store` and `show = partner`: an unticked box sends
   nothing, so a hidden channel is a missing `show`. The figures sit in the script element, which the
@@ -157,14 +165,14 @@ Bytes per answer, gzip off / gzip on, as the wire panel counts them (response bo
 
 | step | ds-sdk | ds-raw | htmx |
 |---|---|---|---|
-| page (`GET /`) | 5,629 / 2,090 | 5,629 / 2,090 | 5,084 / 2,118 |
+| page (`GET /`) | 5,641 / 2,098 | 5,641 / 2,098 | 5,086 / 2,128 |
 | Dollars, hide Phone | no request | no request | no request |
-| 30-day range | 1,700 / 808 | 1,698 / 806 | 1,670 / 765 |
+| 30-day range | 1,699 / 811 | 1,697 / 809 | 1,669 / 767 |
 | reversed range | 37 / 62 | 37 / 62 | 37 / 62 |
-| 3 requests | 7,366 / 2,960 | 7,364 / 2,958 | 6,791 / 2,945 |
+| 3 requests | 7,377 / 2,971 | 7,375 / 2,969 | 6,792 / 2,957 |
 
 - Datastar answered `/series` with status 200: a good range with `text/event-stream`, 2 events (the
-  signals, 1,575 B of data, and the empty line), a range error with `text/html`, the reason alone,
+  signals, 1,574 B of data, and the empty line), a range error with `text/html`, the reason alone,
   37 B, and 26 B for an emptied start date.
 - htmx answered with `text/html`: the script and the out-of-band line with 200, the reason alone
   with 422, 37 B, and 26 B for an emptied start date.
@@ -172,7 +180,7 @@ Bytes per answer, gzip off / gzip on, as the wire panel counts them (response bo
   only. Datastar's answer carries `datastar-selector: #range-error` and `datastar-mode: inner`,
   47 B of names and values (55 B as HTTP/1.1 header lines), on every range error. htmx names the
   same target and swap once, in the page: `hx-status:422="target:#range-error swap:innerHTML"`,
-  51 B of the page's 5,084 B, compressed with the rest of the page when gzip is on.
+  51 B of the page's 5,086 B, compressed with the rest of the page when gzip is on.
 - The connection is HTTP/2, whose HPACK compression sends a header in full the first time on a
   connection and after that as an index into a table, 1 B a header here. Measured with the
   DevTools protocol (the HEADERS frame, `Network.responseReceived`'s `encodedDataLength`), applying
@@ -190,13 +198,13 @@ Bytes per answer, gzip off / gzip on, as the wire panel counts them (response bo
 
 Both columns embed the default range's figures, 60 days, in the first page.
 
-- Datastar holds them in `data-signals`: 3,779 B, the signals' 3,059 B of JSON with each of its 180
+- Datastar holds them in `data-signals`: 3,783 B, the signals' 3,063 B of JSON with each of its 180
   quotes written `&#34;` by templ, 720 B more.
-- htmx holds them in the `#series` script: 2,984 B, whose 2,931 B of JSON needs no escaping inside a
+- htmx holds them in the `#series` script: 2,986 B, whose 2,933 B of JSON needs no escaping inside a
   script element.
-- Around them, htmx's page carries more: its canvas tag is 204 B against Datastar's 117 B, its
+- Around them, htmx's page carries more: its canvas tag is 204 B against Datastar's 119 B, its
   controls carry names and values, and its date inputs their values.
-- With gzip the escaping costs nothing that shows: 2,090 B for Datastar against 2,118 B for htmx.
+- With gzip the escaping costs nothing that shows: 2,098 B for Datastar against 2,128 B for htmx.
 - Static files, which the wire panel does not count: Chart.js 222,343 B and `sales-chart.js` in both;
   `datastar.js` 35,673 B; `htmx.min.js` 37,477 B and `hx-live.min.js` 14,932 B.
 
@@ -230,14 +238,18 @@ expressions take more than 16 ms (`htmx.org@4.0.2 dist/ext/hx-live.js:58-61`); n
   extension for what neither HTML nor CSS can do, by its docs' mental model. The listeners name the
   events that redraw, so a new control that changes the view needs a listener of its own; the
   `hx-live` expression names none.
-- **Datastar, `filterSignals` on `@get`.** With
-  `@get('…/series', {filterSignals: {include: /^(from|to)$/}})` the request left out `measure` and
-  `show`: 74 characters of query (`datastar={"from":"2026-11-01","to":"2026-11-30"}`, encoded)
-  against
-  210. The page grew by 43 B, 36 B with gzip, and the answers were the same bytes. Not adopted: the
-  docs write `@get` plainly and send the toggles by default, and the brief names the signals
-  `measure` and `show`; naming them `_measure` and `_show` would keep them out the same way, without
-  the option. That was not built.
+- **Datastar, the toggles as ordinary signals,** `measure` and `show`, the way both columns were
+  built before. Every `@get` carried them with `from` and `to`, 210 characters of query against 74,
+  though the server reads only the dates. Measured on the same day as the table: the page was 10 B
+  smaller, 5,631 B, and 2 B larger with gzip, 2,100 B, the answers were the same bytes, and the 3
+  requests came to 7,367 B (2,973 B) in ds-sdk and 7,365 B (2,971 B) in ds-raw. The sequence gave
+  the same results. Not adopted: the toggles never touch the server, and an underscore is how
+  Datastar keeps a signal out of requests, for 10 B of names on the page.
+- **Datastar, `filterSignals` on `@get`,** with the toggles as ordinary signals.
+  `@get('…/series', {filterSignals: {include: /^(from|to)$/}})` left out `measure` and `show`: 74
+  characters of query, as now. The page grew by 43 B, 36 B with gzip, and the answers were the same
+  bytes (measured on an earlier day's book). Not adopted: the underscore keeps the toggles out of
+  every request the same way, with no option on the action and 33 B less on the page.
 - **Datastar's escaped signals.** The 720 B of `&#34;` come from writing JSON in an HTML attribute,
   not from Datastar's protocol, and gzip takes them back. Not chased.
 - **Datastar, an event stream for a range error,** the way both columns answered before: one
@@ -252,7 +264,8 @@ expressions take more than 16 ms (`htmx.org@4.0.2 dist/ext/hx-live.js:58-61`); n
   `<p id="range-error" role="alert">` with the reason, no headers, which Datastar morphs into the
   element with its id in the default mode. The reversed range was 74 B (99 B with gzip) in both
   Datastar columns against 37 B (62 B), an emptied start date 63 B (88 B) against 26 B (51 B), and
-  the 3 requests 7,403 B (2,997 B) in ds-sdk and 7,401 B (2,995 B) in ds-raw. Its later headers
+  the 3 requests 7,403 B (2,997 B) in ds-sdk and 7,401 B (2,995 B) in ds-raw, on an earlier day's
+  book, against 7,366 B (2,960 B) and 7,364 B (2,958 B) with the reason alone. Its later headers
   were 13 B with gzip off and 15 B with gzip on, 2 B fewer than with the two headers (Requests and
   bytes). The morph kept the line's element, its role and the messages, and focus stayed on Apply.
   Not adopted: htmx sends the reason alone into the kept line, and Datastar does the same with two
@@ -301,8 +314,6 @@ counting.
 - **htmx's default `hx-sync` lost ranges.** Applied quickly at 500 ms of latency, the chart stopped
   at the first of three ranges while the inputs showed the last; `hx-sync="this:replace"` fixes it
   (Configuration). Datastar's default cancellation needed nothing.
-- **Every Datastar request carries the toggles,** 210 characters of query against htmx's 29, though
-  the server reads only the dates.
 - **hx-live redraws more than the change needs:** 2 to 4 times an action against Datastar's 0 or 1,
   each time parsing the figures again. At 60 days no slow-expression warning appeared.
 - **A range error answers 422 in htmx,** which the browser logs in the console; Datastar answers 200.

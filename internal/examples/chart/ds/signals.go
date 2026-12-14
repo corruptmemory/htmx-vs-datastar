@@ -9,14 +9,15 @@ import (
 )
 
 // Signals are the chart page's signals. Measure and Show are the view
-// toggles, which only the browser reads; From and To are the range a
-// request for new figures carries.
+// toggles, which only the browser reads: their names start with an
+// underscore, which Datastar leaves out of requests. From and To are the
+// range a request for new figures carries.
 type Signals struct {
 	// Measure names the figures the chart draws: "units" or "dollars".
-	Measure string `json:"measure"`
+	Measure string `json:"_measure"`
 	// Show holds whether the chart draws each channel's line, by the
 	// channel's lower-case name.
-	Show map[string]bool `json:"show"`
+	Show map[string]bool `json:"_show"`
 	// From and To are the first and last days of the range, as YYYY-MM-DD.
 	From string `json:"from"`
 	To   string `json:"to"`

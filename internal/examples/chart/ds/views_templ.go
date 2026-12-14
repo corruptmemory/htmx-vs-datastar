@@ -16,8 +16,8 @@ import (
 
 // Page is the chart page, starting from signals, the JSON of [Signals].
 // The canvas redraws whenever a signal it reads changes: the measure and
-// channel toggles change signals in the browser alone, and the range form
-// asks base + "/series" for new figures.
+// channel toggles change signals in the browser alone, which no request
+// carries, and the range form asks base + "/series" for new figures.
 func Page(base string, signals string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -60,7 +60,7 @@ func Page(base string, signals string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\"><div class=\"chart-toggles\"><fieldset><legend>Measure</legend> <label><input type=\"radio\" value=\"units\" data-bind:measure> Units</label> <label><input type=\"radio\" value=\"dollars\" data-bind:measure> Dollars</label></fieldset><fieldset><legend>Channels</legend> ")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\"><div class=\"chart-toggles\"><fieldset><legend>Measure</legend> <label><input type=\"radio\" value=\"units\" data-bind:_measure> Units</label> <label><input type=\"radio\" value=\"dollars\" data-bind:_measure> Dollars</label></fieldset><fieldset><legend>Channels</legend> ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -106,9 +106,9 @@ func Page(base string, signals string) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var6 string
-				templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression("show." + Key(c)).Resolve(ctx)
+				templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression("_show." + Key(c)).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/examples/chart/ds/views.templ`, Line: 24, Col: 92}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/examples/chart/ds/views.templ`, Line: 24, Col: 93}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 				if templ_7745c5c3_Err != nil {
@@ -121,7 +121,7 @@ func Page(base string, signals string) templ.Component {
 				var templ_7745c5c3_Var7 string
 				templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(c)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/examples/chart/ds/views.templ`, Line: 24, Col: 100}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/examples/chart/ds/views.templ`, Line: 24, Col: 101}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 				if templ_7745c5c3_Err != nil {
@@ -153,7 +153,7 @@ func Page(base string, signals string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<div class=\"chart-box\"><canvas role=\"img\" aria-label=\"Daily sales by channel\" data-effect=\"SalesChart.draw(el, $_series, $measure, $show)\"></canvas></div></main>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, "<div class=\"chart-box\"><canvas role=\"img\" aria-label=\"Daily sales by channel\" data-effect=\"SalesChart.draw(el, $_series, $_measure, $_show)\"></canvas></div></main>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

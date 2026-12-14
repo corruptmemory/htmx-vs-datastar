@@ -8,10 +8,12 @@ import (
 )
 
 // Page is the chart page, showing s, the figures of the days from through
-// to, as YYYY-MM-DD. The canvas's live expression redraws the chart from
-// the #series script and the toggles whenever either changes: the measure
-// and channel toggles change the page alone, and the range form asks base +
-// "/series" for a new #series script.
+// to, as YYYY-MM-DD. The canvas's live expression draws the chart from the
+// #series script and the toggles, and the hx-live extension runs it again
+// after every input or change event in the page and after every swap,
+// whether or not the figures or toggles changed. The measure and channel
+// toggles change the page alone, and the range form asks base + "/series"
+// for a new #series script.
 templ Page(base string, from, to string, s sales.Series) {
 	@lab.HTMXPage("Chart with view toggles", []string{"hx-live"}, "/static/vendor/chartjs/chart.umd.min.js", "/static/examples/chart/sales-chart.js") {
 		<main class="chart-page">

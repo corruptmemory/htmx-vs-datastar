@@ -26,7 +26,7 @@ type step struct {
 func steps(first time.Time) []step {
 	d := func(n int) string { return first.AddDate(0, 0, n).Format(time.DateOnly) }
 	return []step{
-		{"good", `{"from":"` + d(10) + `","to":"` + d(39) + `","measure":"dollars","show":{"phone":false}}`},
+		{"good", `{"from":"` + d(10) + `","to":"` + d(39) + `"}`},
 		{"reversed", `{"from":"` + d(40) + `","to":"` + d(10) + `"}`},
 		{"not a date", `{"from":"2026-13-01","to":"` + d(10) + `"}`},
 		{"outside", `{"from":"` + d(-1) + `","to":"` + d(10) + `"}`},
