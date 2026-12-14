@@ -339,7 +339,7 @@ counting.
 
 ### The SDK against the standard library
 
-- `TestSDKAndRawEmitSameEvents` runs a good range and each kind of range error in both columns and
+- `TestSDKAndRawAnswerAlike` runs a good range and each kind of range error in both columns and
   finds the same status, Content-Type and body for every answer, each `application/json` with no
   `datastar-selector` or `datastar-mode` header; the pages differ only in the column's name.
 - The two handlers are the same length and differ in one call: ds-sdk reads the signals with

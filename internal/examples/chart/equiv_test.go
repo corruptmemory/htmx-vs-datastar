@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +11,6 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/sales"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/chart/dsraw"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/chart/dssdk"
-	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
 )
 
 // step is one request of the sequence both Datastar columns answer: a GET
@@ -79,11 +77,11 @@ func serve(t *testing.T, seed uint64, newHandler func(*sales.Book) http.Handler)
 	return out
 }
 
-// TestSDKAndRawEmitSameEvents runs the steps against both Datastar
-// columns: every answer must have the same status, Content-Type and
-// datastar-selector and datastar-mode headers, a stream the same events
-// and any other answer the same body.
-func TestSDKAndRawEmitSameEvents(t *testing.T) {
+// TestSDKAndRawAnswerAlike runs the steps against both Datastar columns:
+// the pages must differ only in the column's name, and every answer must
+// have the same status, Content-Type, datastar-selector and datastar-mode
+// headers and body. Every answer must be signals as JSON.
+func TestSDKAndRawAnswerAlike(t *testing.T) {
 	const seed = 7
 	sdk := serve(t, seed, func(b *sales.Book) http.Handler { return dssdk.New("/x/chart/ds-sdk", b) })
 	raw := serve(t, seed, func(b *sales.Book) http.Handler { return dsraw.New("/x/chart/ds-raw", b) })
@@ -98,19 +96,8 @@ func TestSDKAndRawEmitSameEvents(t *testing.T) {
 				sa.status, sa.contentType, sa.selector, sa.mode, ra.status, ra.contentType, ra.selector, ra.mode)
 			continue
 		}
-		if !strings.HasPrefix(sa.contentType, "text/event-stream") {
-			if string(sa.body) != string(ra.body) {
-				t.Errorf("%s: bodies differ:\nds-sdk %s\nds-raw %s", name, sa.body, ra.body)
-			}
-			continue
-		}
-		se := ssetest.Parse(t, sa.body)
-		re := ssetest.Parse(t, ra.body)
-		if len(se) == 0 {
-			t.Errorf("%s: ds-sdk sent no events", name)
-		}
-		if !reflect.DeepEqual(se, re) {
-			t.Errorf("%s: events differ:\nds-sdk %+v\nds-raw %+v", name, se, re)
+		if string(sa.body) != string(ra.body) {
+			t.Errorf("%s: bodies differ:\nds-sdk %s\nds-raw %s", name, sa.body, ra.body)
 		}
 	}
 	// Every answer is signals as JSON: the good range the figures and an
