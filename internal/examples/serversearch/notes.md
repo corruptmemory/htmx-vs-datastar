@@ -111,23 +111,23 @@ keystroke searches. Bytes gzip off / gzip on:
 
 | size | column | searches | page | queries | answers | all of it |
 |---|---|---|---|---|---|---|
-| 1,000 | ds-sdk, ds-raw | 7 | 1,661 / 727 | 105 | 41,777 / 9,532 | 43,543 / 10,364 |
-| 1,000 | htmx | 7 | 1,330 / 655 | 105 | 41,672 / 9,500 | 43,107 / 10,260 |
-| 10,000 | ds-sdk, ds-raw | 7 | 1,661 / 727 | 112 | 43,339 / 9,813 | 45,112 / 10,652 |
-| 10,000 | htmx | 7 | 1,330 / 655 | 112 | 43,234 / 9,779 | 44,676 / 10,546 |
-| 100,000 | ds-sdk, ds-raw | 6 | 1,661 / 727 | 105 | 43,236 / 9,678 | 45,002 / 10,510 |
-| 100,000 | htmx | 6 | 1,330 / 655 | 105 | 43,146 / 9,659 | 44,581 / 10,419 |
+| 1,000 | ds-sdk, ds-raw | 7 | 1,661 / 727 | 105 | 42,010 / 9,644 | 43,776 / 10,476 |
+| 1,000 | htmx | 7 | 1,330 / 655 | 105 | 41,905 / 9,616 | 43,340 / 10,376 |
+| 10,000 | ds-sdk, ds-raw | 7 | 1,661 / 727 | 112 | 43,575 / 9,926 | 45,348 / 10,765 |
+| 10,000 | htmx | 7 | 1,330 / 655 | 112 | 43,470 / 9,895 | 44,912 / 10,662 |
+| 100,000 | ds-sdk, ds-raw | 6 | 1,661 / 727 | 105 | 43,472 / 9,789 | 45,238 / 10,621 |
+| 100,000 | htmx | 6 | 1,330 / 655 | 105 | 43,382 / 9,775 | 44,817 / 10,535 |
 
 - No request was recorded as 200 with 0 B: at 0 ms nothing ended during the latency wait. ds-sdk
   and ds-raw were equal in every count.
 - At 1,000 and 10,000 the size change is the seventh search, of the empty field: the prompt,
-  112 B in Datastar and 97 B in htmx. Each pane ended on `widget`: "39 matches" at 1,000, "50 of
-  302 matches" at 10,000 and "50 of 3,146 matches" at 100,000.
-- An answer of 50 rows was 7,137 to 7,270 B (7.0 to 7.1 KB), and 1,572 to 1,698 B (1.5 to
-  1.7 KB) with gzip; `widget` at 100,000 was 7,232 B (1,575 B) in Datastar and 7,217 B (1,572 B)
+  112 and 113 B in Datastar and 97 and 98 B in htmx. Each pane ended on `widget`: "39 matches" at
+  1,000, "50 of 302 matches" at 10,000 and "50 of 3,146 matches" at 100,000.
+- An answer of 50 rows was 7,183 to 7,321 B (7.0 to 7.1 KB), and 1,590 to 1,717 B (1.6 to
+  1.7 KB) with gzip; `widget` at 100,000 was 7,260 B (1,593 B) in Datastar and 7,245 B (1,591 B)
   in htmx. Datastar's answer is 15 B longer: the rows' `<tbody id="rows">` and `</tbody>` and the
   status line's `role="status"` against htmx's `hx-swap-oob="innerHTML"`. With gzip an answer of
-  rows differed by 2 to 4 B, and the prompt, too short for gzip to shrink, by 15 B.
+  rows differed by 1 to 4 B, and the prompt, too short for gzip to shrink, by 15 B.
 - The pages differ by 331 B, and 72 B with gzip. Datastar's attributes take 441 B: three
   `@get(…)` attributes of 94 to 109 B, each with four `&#39;`, beside three `data-indicator`s,
   `data-show` and the inline style. htmx's attributes and its indicator class take 184 B, the URL
@@ -146,13 +146,15 @@ Type `wid`, then choose 1,000 100 ms after the last keystroke:
 
 | column | requests | answers, gzip off / on |
 |---|---|---|
-| ds-sdk, ds-raw | 2, both `q=wid&size=1000` | 7,190 / 1,579 B each |
-| htmx | 1, `q=wid&size=1000` | 7,175 / 1,576 B |
+| ds-sdk, ds-raw | 2, both `q=wid&size=1000` | 7,227 / 1,598 B each |
+| htmx | 1, `q=wid&size=1000` | 7,212 / 1,596 B |
 
 The size searches at once in every column. In Datastar the field's debounced search still ran
 200 ms after the last keystroke, the debounce belonging to the field's attribute, and sent the same
 search again; at 0 ms both were answered. In htmx the size's `change` cleared the pending delay of
-the form's `input` trigger, so one search went. With `wid` answered, Backspace and `d` within
+the form's `input` trigger, so one search went. So did the Datastar form with every `data-on` on
+the form (The forms tried): the size's `input` event restarted the form's debounce, which then ran
+for that event, and its guard dropped it. With `wid` answered, Backspace and `d` within
 200 ms sent `q=wid` again in every column: none checks that the text has changed since it last
 searched (htmx's `changed` did, and was dropped; The forms tried).
 
@@ -176,8 +178,8 @@ Each of these ran as one script through all three panes, at 500 ms of latency:
 
 - `wi`, a 250 ms wait, latency set to 0, then `dget`: `wi` was still in flight when `widget` started,
   and was aborted; every pane showed "50 of 3,146 matches" for `widget`, and still did 600 ms later.
-- `wi`, 210 ms, `d`, 210 ms, `get`: three searches started, about 205, 417 and 635 ms in, before any
-  answer; the first two were aborted and every pane ended on `widget`.
+- `wi`, 210 ms, `d`, 210 ms, `get`: three searches started, about 205, 417 and 633 to 656 ms in,
+  before any answer; the first two were aborted and every pane ended on `widget`.
 - `wid`, 250 ms, then 1,000 chosen: the size's search aborted the field's, and every pane ended on
   "50 of 68 matches" with `wid` and 1,000 shown, and stayed there.
 
@@ -206,8 +208,19 @@ disagree, gzip on decides. Each was built, run through the sequence in the lab, 
   cost 66, 105 and 105 B more gzip off, and 210, 249 and 249 B more gzip on, at 100,000, 1,000 and
   10,000. The answers were the same.
 - **Datastar: an event stream.** The same answer as one `datastar-patch-elements` event: 48 B more
-  an answer, 43,524 B against 43,236 B over the 6 answers at 100,000, and 9,861 B against 9,678 B
-  with gzip, 183 B more. Not adopted.
+  an answer, 43,760 B against 43,472 B over the 6 answers at 100,000, and 10,027 B against 9,789 B
+  with gzip, 238 B more. Not adopted.
+- **Datastar: every `data-on` on the form.** `data-on:input__debounce.200ms`, `data-on:change` and
+  `data-on:submit`, each with the same `@get`, and one `data-indicator:_searching`, all on the
+  form, with nothing on the field or the size and `data-show="$_searching"`. The `input` listener
+  runs its search only when `evt.target==el.q` and the `change` listener only when
+  `evt.target==el.size`, since both events bubble to the form from either control; `evt` and `el`,
+  the element that holds the attribute, are in scope in a `data-on` expression
+  ([attributes](https://data-star.dev/reference/attributes), `data-on`). Measured over the
+  sequence, its page was 1,644 B (732 B in ds-sdk, 731 B in ds-raw) against 1,661 B (727 B), and
+  the searches and answers were the same: 17 B less gzip off and 5 B more gzip on (4 B in ds-raw)
+  at every size. It searched and showed "Searching…" as the adopted form does, Enter included, and
+  a new size sent one search (What one change sends). Not adopted: with gzip on it is heavier.
 - **Datastar: one element that searches.** The field and the size calling `el.form.requestSubmit()`
   and the form alone carrying `@get` and one indicator, `_searching`: at 100,000, 178 B less gzip
   off and 10 B less gzip on, the page 1,483 B (717 B). Not adopted: `requestSubmit` is the
@@ -215,9 +228,9 @@ disagree, gzip on decides. Each was built, run through the sequence in the lab, 
   form's submit.
 - **htmx, adopted: the rows as the main swap,** with the status line out of band and `swapEmpty`.
   Against the status line's text as the main swap and `<tbody id="rows" hx-swap-oob="innerHTML">`
-  out of band, which needed no `swapEmpty` since the text is never empty: that cost 13, 13 and 7 B
-  more gzip off, and 13, 12 and 5 B more gzip on, at 1,000, 10,000 and 100,000, both measured with
-  `changed` still in the trigger.
+  out of band, which needed no `swapEmpty` since the text is never empty: that cost 14, 14 and 8 B
+  more gzip off, and 10, 11 and 2 B more gzip on, at 1,000, 10,000 and 100,000, both measured
+  without `changed`, as adopted.
 - **htmx, adopted: `input delay:200ms`, without `changed`.** With `changed`, once the delay has
   run, the `input` trigger sends nothing when the field holds the value stored the last time that
   trigger searched; it stores the value there and nowhere else (`htmx.js:762-769`). A search from
@@ -258,9 +271,10 @@ Each library's documented indicator, checked at 500 ms of latency: type `wi`, wa
   1,000, and 100 ms after the size's search started "Searching…" was hidden in both Datastar panes
   and shown in htmx's. With `_typing`, `_sizing` and `_submitting` and `data-show` on any of them,
   it showed in every pane in that check and in the one above, and was hidden after the last
-  answer. The need comes from the column's three requesters, not from Datastar: in the
-  one-requester variant (The forms tried), where every search comes from the form, one
-  `_searching` signal on the form passed both checks in both Datastar panes.
+  answer. The need comes from `data-indicator` counting only the requests its own element starts,
+  together with the column's three elements that search. In both variants where every search
+  comes from the form (The forms tried), one `_searching` signal on the form passed both checks in
+  both Datastar panes.
 - Neither library tells assistive technology that a search is running; the status line announces
   each result.
 
@@ -285,50 +299,45 @@ headed "less the wait" leave it out.
 
 | size | column | latency 0 | less the wait | latency 200 ms | less the wait |
 |---|---|--:|--:|--:|--:|
-| 1,000 | ds-sdk | 210 | 10 | 410 | 210 |
-| 1,000 | ds-raw | 223 | 23 | 410 | 210 |
-| 1,000 | htmx | 222 | 22 | 412 | 212 |
-| 10,000 | ds-sdk | 211 | 11 | 410 | 210 |
+| 1,000 | ds-sdk | 212 | 12 | 410 | 210 |
+| 1,000 | ds-raw | 219 | 19 | 411 | 211 |
+| 1,000 | htmx | 212 | 12 | 421 | 221 |
+| 10,000 | ds-sdk | 221 | 21 | 411 | 211 |
 | 10,000 | ds-raw | 215 | 15 | 410 | 210 |
-| 10,000 | htmx | 211 | 11 | 424 | 224 |
-| 100,000 | ds-sdk | 214 | 14 | 412 | 212 |
-| 100,000 | ds-raw | 213 | 13 | 411 | 211 |
-| 100,000 | htmx | 213 | 13 | 419 | 219 |
-
-An earlier run of all six, on a build of the pane script that differed only in when it made its
-message channel, gave medians that differed from these by 10 ms at most (ds-sdk at 0 ms and
-10,000: 221 there, 211 here) and by 4 ms or less in 14 of the 18 cells.
+| 10,000 | htmx | 221 | 21 | 412 | 212 |
+| 100,000 | ds-sdk | 220 | 20 | 412 | 212 |
+| 100,000 | ds-raw | 221 | 21 | 412 | 212 |
+| 100,000 | htmx | 222 | 22 | 420 | 220 |
 
 - **The requests end at the same time in every column.** In a separate run at 0 ms and 100,000,
-  six keystrokes a pane at 500 ms, each library's end event came 206.7 to 210.2 ms after the
-  keystroke in every column, within 0.2 ms after the change to the rows where they changed. At
-  200 ms, `widget` twice at 700 ms in the htmx and ds-sdk panes, the end events came 407.5 to
-  410.8 ms after the keystroke. The rest of a sample is the time from the end event to the task
+  six keystrokes a pane at 500 ms, each library's end event came 206.5 to 212.4 ms after the
+  keystroke in every column, within 0.1 ms after the change to the rows where they changed. At
+  200 ms, `widget` twice at 700 ms in the htmx and ds-sdk panes, the end events came 406.7 to
+  410.9 ms after the keystroke. The rest of a sample is the time from the end event to the task
   after the next paint.
-- **The medians differ by less than a frame.** Frames came 16.6 to 16.8 ms apart (120 frame
+- **The medians differ by less than a frame.** Frames came 16.5 to 16.8 ms apart (120 frame
   callbacks in ds-sdk's pane). In the table, the columns' medians at one size and latency differ
-  by 1 to 14 ms. In the table's runs, a pane's 12 samples spanned 2.6 to 18.0 ms from lowest to
-  highest (ds-sdk at 200 ms and 10,000, 408.3 to 410.9; ds-sdk at 0 ms and 100,000, 210.9 to
-  228.9). ds-sdk and ds-raw are served by the same handler. Five runs at 0 ms and 1,000 gave
-  ds-sdk 210, 210, 218, 222 and 211 ms, ds-raw 223, 223, 222, 216 and 222 ms, and htmx 220, 222,
-  222, 210 and 215 ms. The first is the earlier run above, the second the table's, and the last
-  three ran on a build that differed only in the comparison page's Reset and a comment. Where
-  each end event falls against the frames is a likely reason for these differences; it was not
-  measured.
+  by 2 to 11 ms. In the table's runs, a pane's 12 samples spanned 3.3 to 14.5 ms from lowest to
+  highest (ds-raw at 200 ms and 100,000, 410.1 to 413.4; ds-sdk at 0 ms and 10,000, 208.9 to
+  223.4). ds-sdk and ds-raw are served by the same handler. Five runs at 0 ms and 1,000, the
+  table's first, all on one build, gave ds-sdk 212, 216, 210, 211 and 224 ms, ds-raw 219, 210,
+  223, 222 and 220 ms, and htmx 212, 222, 215, 215 and 212 ms. Where each end event falls against
+  the frames is a likely reason for these differences; it was not measured.
 - **htmx's indicator fade.** htmx's built-in indicator CSS (`includeIndicatorCSS`, on by default,
   `htmx.js:214-225`) fades the indicator in with `transition: opacity 200ms ease-in`. At 200 ms of
-  latency the fade runs until just before the answer. In those 12 keystrokes, the paint came 6
-  to 12 ms after the end event in htmx, and 3 to 8 ms after it in ds-sdk. With the transition
-  turned off by a style added in the browser, htmx's were 4 to 7 ms. With the same transition added
-  to ds-sdk's "Searching…", its were 12 to 19 ms. The requests ended at the same times in both
-  columns; the fade alone moved the paint. htmx's medians at 200 ms in the table, 412, 424 and
-  419 ms, are within a frame of Datastar's, 410 to 412 ms.
+  latency the fade runs until just before the answer. In those 12 keystrokes, the paint came 5.1
+  to 21.0 ms after the end event in htmx, two of them 16 ms or more, and 2.6 to 5.9 ms after it in
+  ds-sdk. With the transition turned off by a style added in the browser, htmx's were 4.4 to
+  6.7 ms. With the same transition added to ds-sdk's "Searching…", its were 4.0 to 18.8 ms, four
+  of them 16 ms or more. The requests ended at the same times in both columns; the fade alone
+  moved the paint, on some keystrokes by about a frame. htmx's medians at 200 ms in the table,
+  421, 412 and 420 ms, are within a frame of Datastar's, 410 to 412 ms.
 - **The figures share a thread with the lab.** The three panes, the comparison page (its wire
   panel, drawn as each request arrives, and the timing lines) and the lab's pane script run on one
   main thread. The pane script also reports each pane's client state, at most every 100 ms. In a
   Datastar pane the lab's `#lab-signals` re-renders the page's signals as JSON whenever one changes:
   in 8a, at each search's start and end, when the indicator's signal changes (seen with a mutation
-  observer, 201 and 208 ms after a keystroke at 0 ms). The keystroke itself changes no signal, since
+  observer, 201 and 207 ms after a keystroke at 0 ms). The keystroke itself changes no signal, since
   the field is not bound to one.
 - **Keystrokes faster than the answers.** At 250 ms a character and 500 ms of latency, the same 12
   keystrokes gave 1 sample and 11 without a sample in every column: each key went down before the
@@ -337,22 +346,28 @@ message channel, gave medians that differed from these by 10 ms at most (ds-sdk 
   500 ms wait was over; the 12th was answered. The sample, the last keystroke's, was 714, 713 and
   713 ms in ds-sdk, ds-raw and htmx. With `w`, 600 ms, then `i`, at 500 ms of latency, `w`'s answer
   reached the page about 700 ms in, after `i` went down and before `i`'s search started. `w` gave no
-  sample, and `i` gave 718, 712 and 713 ms: the earlier answer did not stop `i`'s clock.
+  sample, and `i` gave 719, 714 and 713 ms: the earlier answer did not stop `i`'s clock.
 
-### Task 5's benchmark lines
+### The catalog's benchmarks
 
-From Task 5's benchmark run of `internal/domain/catalog`: building the catalog, all three sizes,
-and searching 100,000 products for a query that matches most of them (`a`), some (`wid`) and none
-(`zzzz`).
+`BenchmarkNew` and `BenchmarkSearch` in `internal/domain/catalog`, on the catalog from seed 7:
+building the catalog, all three sizes, and searching 100,000 products for a query that matches
+most of them (`a`), some (`wid`) and none (`zzzz`). The run, which also gave 8b's
+`BenchmarkGzipPacked` figures:
 
 ```
-BenchmarkNew-20           	      18	  62135297 ns/op	69852905 B/op	  599975 allocs/op
-BenchmarkSearch/a-20      	    1653	    703717 ns/op	   15712 B/op	       7 allocs/op
-BenchmarkSearch/wid-20    	    1134	   1051744 ns/op	   15712 B/op	       7 allocs/op
-BenchmarkSearch/zzzz-20   	    1129	   1049926 ns/op	       0 B/op	       0 allocs/op
+./build.sh --test -run '^$' -bench 'BenchmarkNew|BenchmarkSearch|BenchmarkGzipPacked' -benchmem \
+  ./internal/domain/catalog/
 ```
 
-A search at 100,000 took 0.70 ms for `a` and 1.05 ms for `wid` and for `zzzz`, a small part of
+```
+BenchmarkNew-20           	      19	  62053380 ns/op	66033066 B/op	  600024 allocs/op
+BenchmarkSearch/a-20      	    1663	    706345 ns/op	   15712 B/op	       7 allocs/op
+BenchmarkSearch/wid-20    	    1076	   1071645 ns/op	   15712 B/op	       7 allocs/op
+BenchmarkSearch/zzzz-20   	    1075	   1070840 ns/op	       0 B/op	       0 allocs/op
+```
+
+A search at 100,000 took 0.71 ms for `a` and 1.07 ms for `wid` and for `zzzz`, a small part of
 the 200 ms wait before each search.
 
 ### Line counts
@@ -374,7 +389,7 @@ column passes its own name, which the handler's log lines carry.
   column to call, and a copy of the handler in each column would differ only in that name.
 - The forms that would give the SDK work were measured heavier (The forms tried). Signals in, the
   way of Datastar's own example, cost 66, 105 and 105 B more gzip off and 210, 249 and 249 B more
-  gzip on, at 100,000, 1,000 and 10,000. An event stream out cost 48 B more an answer, 183 B more
+  gzip on, at 100,000, 1,000 and 10,000. An event stream out cost 48 B more an answer, 238 B more
   with gzip over the 6 answers at 100,000.
 - So "the SDK against the standard library" has nothing to compare in this example.
 - `TestExample` sends both columns the page, matches, a no-match with markup, a size not offered
