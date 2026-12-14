@@ -18,6 +18,9 @@ CHARTJS_BASE="https://cdn.jsdelivr.net/npm/chart.js@${CHARTJS_VERSION}"
 CHARTJS_DIR="$VENDOR_DIR/chartjs"
 NORMALIZE_VERSION="3.0.1"
 NORMALIZE_BASE="https://cdn.jsdelivr.net/npm/modern-normalize@${NORMALIZE_VERSION}"
+TODOMVC_VERSION="2.4.3"
+TODOMVC_BASE="https://cdn.jsdelivr.net/npm/todomvc-app-css@${TODOMVC_VERSION}"
+TODOMVC_DIR="$VENDOR_DIR/todomvc"
 CERT_DIR="$ROOT_DIR/certs"
 SMOKE_LISTEN="127.0.0.1:8444"
 SMOKE_BROWSER="/usr/bin/brave-origin" # set with --smoke-browser
@@ -33,7 +36,8 @@ Options:
   -S, --refresh-datastar   Download vendored Datastar
   -N, --refresh-normalize  Download vendored modern-normalize.css
   -J, --refresh-chartjs    Download vendored Chart.js
-  -V, --refresh-vendor     All four refreshes
+  -M, --refresh-todomvc    Download vendored todomvc-app-css
+  -V, --refresh-vendor     All five refreshes
   -C, --certs              Make the local TLS certificate with mkcert
   -D, --develop    Build once, then run air
   -g, --generate   Run templ code generation
@@ -212,6 +216,14 @@ function run_refresh_normalize() {
   printf '%s\n' "$NORMALIZE_VERSION" > "$VENDOR_DIR/modern-normalize.version"
 }
 
+function run_refresh_todomvc() {
+  check_available curl
+  echo "==> Downloading todomvc-app-css $TODOMVC_VERSION"
+  fetch "$TODOMVC_BASE/index.css" "$TODOMVC_DIR/index.css"
+  fetch "$TODOMVC_BASE/license" "$TODOMVC_DIR/LICENSE"
+  printf '%s\n' "$TODOMVC_VERSION" > "$TODOMVC_DIR/todomvc.version"
+}
+
 function run_certs() {
   echo "==> Making the local TLS certificate"
   mkdir -p "$CERT_DIR"
@@ -351,6 +363,7 @@ DO_REFRESH_NORMALIZE=false
 DO_REFRESH_HTMX=false
 DO_REFRESH_DATASTAR=false
 DO_REFRESH_CHARTJS=false
+DO_REFRESH_TODOMVC=false
 DO_CERTS=false
 DO_RACE=false
 DO_SMOKE=false
@@ -387,8 +400,13 @@ while [[ $# -gt 0 ]]; do
       DO_REFRESH_CHARTJS=true
       shift
       ;;
+    -M|--refresh-todomvc)
+      DO_REFRESH_TODOMVC=true
+      shift
+      ;;
     -V|--refresh-vendor)
       DO_REFRESH_CHARTJS=true
+      DO_REFRESH_TODOMVC=true
       DO_REFRESH_HTMX=true
       DO_REFRESH_DATASTAR=true
       DO_REFRESH_NORMALIZE=true
@@ -495,6 +513,10 @@ fi
 
 if [[ "$DO_REFRESH_CHARTJS" == "true" ]]; then
   run_refresh_chartjs
+fi
+
+if [[ "$DO_REFRESH_TODOMVC" == "true" ]]; then
+  run_refresh_todomvc
 fi
 
 if [[ "$DO_REFRESH_DATASTAR" == "true" ]]; then

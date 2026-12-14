@@ -58,6 +58,7 @@ All data is synthetic and generated from a seed. Nothing calls an outside servic
 | htmx | 4.0.2 (docs: [four.htmx.org](https://four.htmx.org/); htmx.org still documents 2.x) |
 | Datastar | v1.0.5, the free MIT-licensed core only, no Pro features |
 | datastar-go | v1.2.2 |
+| todomvc-app-css | 2.4.3, CC-BY-4.0 |
 | Go | 1.27.5 |
 
 Frontend libraries are vendored into the binary; there is no npm or node.
