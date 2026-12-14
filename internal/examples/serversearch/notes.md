@@ -296,19 +296,25 @@ headed "less the wait" leave it out.
 | 100,000 | htmx | 213 | 13 | 419 | 219 |
 
 An earlier run of all six, on a build of the pane script that differed only in when it made its
-message channel, gave medians within 10 ms of these.
+message channel, gave medians that differed from these by 10 ms at most (ds-sdk at 0 ms and
+10,000: 221 there, 211 here) and by 4 ms or less in 14 of the 18 cells.
 
-- **The answer is drawn at the same time in every column.** In a separate run at 0 ms and
-  100,000, six keystrokes a pane at 500 ms, each library's end event came 206.7 to 210.2 ms after
-  the keystroke in every column, within 0.2 ms after the change to the rows where they changed. At
+- **The requests end at the same time in every column.** In a separate run at 0 ms and 100,000,
+  six keystrokes a pane at 500 ms, each library's end event came 206.7 to 210.2 ms after the
+  keystroke in every column, within 0.2 ms after the change to the rows where they changed. At
   200 ms, `widget` twice at 700 ms in the htmx and ds-sdk panes, the end events came 407.5 to
-  410.8 ms after the keystroke. The rest of a sample is the wait for the browser's next paint after
-  the end event.
-- **When that paint comes depends on what else the page is doing.** Frames came 16.6 to 16.8 ms
-  apart while the pane kept asking for them (120 frame callbacks in ds-sdk's pane). ds-sdk and
-  ds-raw are served by the same handler, yet three runs at 0 ms and 1,000 gave ds-sdk 219, 210 and
-  210 ms, ds-raw 212, 223 and 223 ms, and htmx 223, 220 and 222 ms. No two columns' medians in
-  the table differ by a frame (16.7 ms).
+  410.8 ms after the keystroke. The rest of a sample is the time from the end event to the task
+  after the next paint.
+- **The medians differ by less than a frame.** Frames came 16.6 to 16.8 ms apart (120 frame
+  callbacks in ds-sdk's pane). In the table, the columns' medians at one size and latency differ
+  by 1 to 14 ms. In the table's runs, a pane's 12 samples spanned 2.6 to 18.0 ms from lowest to
+  highest (ds-sdk at 200 ms and 10,000, 408.3 to 410.9; ds-sdk at 0 ms and 100,000, 210.9 to
+  228.9). ds-sdk and ds-raw are served by the same handler. Five runs at 0 ms and 1,000 gave
+  ds-sdk 210, 210, 218, 222 and 211 ms, ds-raw 223, 223, 222, 216 and 222 ms, and htmx 220, 222,
+  222, 210 and 215 ms. The first is the earlier run above, the second the table's, and the last
+  three ran on a build that differed only in the comparison page's Reset and a comment. Where
+  each end event falls against the frames is a likely reason for these differences; it was not
+  measured.
 - **htmx's indicator fade.** htmx's built-in indicator CSS (`includeIndicatorCSS`, on by default,
   `htmx.js:214-225`) fades the indicator in with `transition: opacity 200ms ease-in`. At 200 ms of
   latency the fade runs until just before the answer. In those 12 keystrokes, the paint came 6
@@ -326,10 +332,12 @@ message channel, gave medians within 10 ms of these.
   the field is not bound to one.
 - **Keystrokes faster than the answers.** At 250 ms a character and 500 ms of latency, the same 12
   keystrokes gave 1 sample and 11 without a sample in every column: each key went down before the
-  answer to the one before was drawn. The sample, the last keystroke's, was 712, 714 and 712 ms in
-  ds-sdk, ds-raw and htmx. With `w`, 600 ms, then `i`, at 500 ms of latency, `w`'s answer was drawn
-  about 700 ms in, after `i` went down and before `i`'s search started. `w` gave no sample, and `i`
-  gave 718, 712 and 713 ms: the earlier answer did not stop `i`'s clock.
+  answer to the one before was drawn. Each column sent 12 searches. The browser reported each of
+  the first 11 as failed when the next one started, about 250 ms after it began and before its
+  500 ms wait was over; the 12th was answered. The sample, the last keystroke's, was 714, 713 and
+  713 ms in ds-sdk, ds-raw and htmx. With `w`, 600 ms, then `i`, at 500 ms of latency, `w`'s answer
+  reached the page about 700 ms in, after `i` went down and before `i`'s search started. `w` gave no
+  sample, and `i` gave 718, 712 and 713 ms: the earlier answer did not stop `i`'s clock.
 
 ### Task 5's benchmark lines
 
