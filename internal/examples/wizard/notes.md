@@ -312,8 +312,9 @@ and every pane behaved the same.
 Checked in headless Brave at 0 ms of latency, gzip on and off, with the keyboard alone, Tab, Enter
 and typing, after one programmatic focus on Workspace name: Next on the empty step 1; fill in step 1
 and press Enter in Email; Next on step 2; type a host on step 3 and Back; Back; Next from the
-button; Next; Next on step 3 untested; Test; Next; Back from step 4; Next; Create. After each answer
-the check read `document.activeElement` in each pane. In all three panes, every good Next and every
+button; Next; Next on step 3 untested; Test; Next, after a second programmatic focus on Host, since
+Test left focus on `<body>`; Back from step 4; Next; Create. After each answer the check read
+`document.activeElement` in each pane. In all three panes, every good Next and every
 Back put focus on the new step's heading ("Step 2 of 4: Preferences" and the others); the failing
 Next left it on Workspace name and the untested Next on Next. Without the change, every good Next
 and Back left it on `<body>`, in all three panes: the button pressed is hidden in Datastar and
@@ -328,7 +329,7 @@ Bytes, from the same check, gzip off / gzip on; with gzip off each answer was it
 | Next on step 2 | 10 / 35, unchanged | 10 / 35, unchanged | 1,054 / 452, 24 / 17 more |
 | Back to step 1 | none | none | 679 / 332, 24 / 16 more |
 | Next on step 3, tested | 457 / 281, unchanged | 455 / 279, unchanged | 632 / 346, 24 / 16 more |
-| the page and 13 answers | 8,095 / 3,475, 144 / 59 more | 8,085 / 3,465, 144 / 59 more | 12,788 / 5,690, 216 / 149 more |
+| the page and every answer: 10 in Datastar, 13 in htmx | 8,095 / 3,475, 144 / 59 more | 8,085 / 3,465, 144 / 59 more | 12,788 / 5,690, 216 / 149 more |
 
 The other answers, a failing or untested Next, Test and Create, did not change in any column.
 
@@ -462,8 +463,12 @@ without counting.
   htmx's survives, but only as last sent by Next or Back.
 - **Focus after a step change needs a target in every column.** The button pressed is hidden in
   Datastar and replaced in htmx, so without one focus falls to `<body>`. Datastar names the
-  heading once, in the page, and its answers carry nothing; htmx names it in each answer that
-  changes step, 24 B, as its edit-in-place demo marks the field it focuses.
+  heading once, in the page, 144 B (59 B with gzip) at every page load, and its answers carry
+  nothing; htmx names it in each answer that changes step, 24 B (15 to 18 B with gzip), as its
+  edit-in-place demo marks the field it focuses. Over the sequence above, with 2 page loads and
+  7 htmx answers that change step, that comes to 288 B in each Datastar column against 168 B in
+  htmx with gzip off, and 118 B against 118 B with gzip on (counted from the figures of Focus after
+  a step change, each htmx answer matched to the same kind of answer there).
 - **A failing step answers 422 in htmx,** which the browser logs as an error in the console;
   Datastar answers 200, which it does not.
 - No column keeps a workaround.
