@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -307,6 +308,34 @@ func TestCompareTiming(t *testing.T) {
 					t.Errorf("%s iframe %q lacks %s", col, frame, want)
 				}
 				assertInOrder(t, pane, "<iframe", `id="timing-`+string(col)+`"`, "keystroke → drawn", `id="wire-`+string(col)+`"`)
+			}
+		})
+	}
+}
+
+func TestCompareOpenAsUser(t *testing.T) {
+	for _, open := range []bool{true, false} {
+		t.Run(fmt.Sprint("open=", open), func(t *testing.T) {
+			ex, _ := testExample("demo", nil, nil)
+			ex.OpenAsUser = open
+			r := newPagesLab(t, Config{}, ex)
+			code, body := get(t, r, "/x/demo", sess1)
+			if code != http.StatusOK {
+				t.Fatalf("GET /x/demo = %d, want 200", code)
+			}
+			for _, col := range Columns {
+				pane := paneSection(t, body, col)
+				head := pane[:strings.Index(pane, "</header>")]
+				href := `href="/x/demo/` + string(col) + `/?user=Bea"`
+				if open {
+					for _, want := range []string{href, `target="_blank"`, "open as Bea"} {
+						if !strings.Contains(head, want) {
+							t.Errorf("%s pane head lacks %s: %s", col, want, head)
+						}
+					}
+				} else if strings.Contains(head, "open as") || strings.Contains(head, "?user=") {
+					t.Errorf("%s pane head has an open-as link: %s", col, head)
+				}
 			}
 		})
 	}

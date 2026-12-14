@@ -140,7 +140,7 @@ templ Compare(ex Example, prefs Prefs, notes string) {
 			<p class="lede compare-lede">{ ex.Lede }</p>
 			<main class="panes">
 				for _, col := range Columns {
-					@pane(ex.Slug, col, ex.Impls[col], ex.Timing)
+					@pane(ex.Slug, col, ex.Impls[col], ex.Timing, ex.OpenAsUser)
 				}
 			</main>
 			if notes != "" {
@@ -155,14 +155,18 @@ templ Compare(ex Example, prefs Prefs, notes string) {
 
 // pane is column col of example slug, implemented by impl, on its comparison
 // page: a heading with a toggle that hides the pane, the column's page in an
-// iframe, and its panels. The ids of the panels the page's script fills end
-// in the column's name. With a timing other than [NoTiming], the iframe
+// iframe, and its panels. With openAsUser, the heading also carries the link
+// that opens the column as another user. The ids of the panels the page's
+// script fills end in the column's name. With a timing other than [NoTiming], the iframe
 // carries it in data-timing for the pane's script, and a timing line under
 // it shows the pane's keystroke timings.
-templ pane(slug string, col Column, impl Impl, timing Timing) {
+templ pane(slug string, col Column, impl Impl, timing Timing, openAsUser bool) {
 	<section class="pane" id={ colID("pane", col) } data-column={ string(col) }>
 		<header class="pane-head">
 			<h2>{ col.Label() }</h2>
+			if openAsUser {
+				<a class="open-as" href={ templ.URL(panePath(slug, col) + "/?user=Bea") } target="_blank" rel="noopener" data-open-as>open as Bea</a>
+			}
 			<label class="hide">
 				<input type="checkbox" class="hide-toggle"/>
 				hide

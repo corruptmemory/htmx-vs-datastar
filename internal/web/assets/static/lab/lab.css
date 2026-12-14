@@ -154,6 +154,11 @@ body.compare {
   font-size: 1.1rem;
 }
 
+.pane-head .open-as {
+  margin-inline-start: auto;
+  font-size: 0.8rem;
+}
+
 .pane-head .hide {
   display: inline-flex;
   gap: 0.2rem;

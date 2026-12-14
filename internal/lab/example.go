@@ -97,6 +97,14 @@ type Example struct {
 	// time from the pane's last keystroke in a text field to its results
 	// drawn, measured in the pane.
 	Timing Timing
+	// OpenAsUser, when set, gives each pane's header a link, "open as Bea",
+	// that opens the column in a new window at its path with a user query
+	// parameter: /x/<slug>/<column>/?user=Bea. Each use moves the link on to
+	// the next name for that column, from Bea, Cy, Dee, Eli, Fay, Gus, Hal
+	// and Ivy, then Bea again. The new window shares the browser's lab
+	// session, so its requests show in the comparison page's wire panel and
+	// its client state shows nowhere.
+	OpenAsUser bool
 	// Close, when not nil, stops whatever the example runs, such as its
 	// columns' state actors. [Lab.Close] calls it once.
 	Close func()

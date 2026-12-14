@@ -532,6 +532,30 @@
     }
   });
 
+  // --- Open as another user. A pane's "open as" link moves on to the next
+  // name after each use. The browser reads the link's href after the
+  // listeners return, so the move is a task queued from the listener: the
+  // click itself follows the name the link showed.
+
+  const userNames = ["Bea", "Cy", "Dee", "Eli", "Fay", "Gus", "Hal", "Ivy"];
+
+  function nextUser(e) {
+    const link = e.target.closest("a[data-open-as]");
+    if (!link) {
+      return;
+    }
+    setTimeout(() => {
+      const current = link.textContent.replace(/^open as /, "");
+      const next = userNames[(userNames.indexOf(current) + 1) % userNames.length];
+      const url = new URL(link.getAttribute("href"), location.href);
+      url.searchParams.set("user", next);
+      link.setAttribute("href", url.pathname + url.search);
+      link.textContent = "open as " + next;
+    });
+  }
+  document.addEventListener("click", nextUser);
+  document.addEventListener("auxclick", nextUser);
+
   // --- Source tabs.
 
   document.addEventListener("click", (e) => {
