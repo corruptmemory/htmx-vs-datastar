@@ -49,7 +49,8 @@ text changes for a screen reader to announce the change. In the browser a proper
 - A failing Next or Create answers with two events: `{"step": <failing step>}`, then the failing
   step's fields with their messages and `data-init="el.focus()"` on the first invalid field. The
   signals go first, so the step is shown before the field in it is focused; an element under
-  `display: none` cannot take focus.
+  `display: none` cannot take focus. A failure on step 3 sends a third event, an empty
+  `#conn-result`, so that a result an earlier test left does not stay beside the new messages.
 - That fields patch uses mode `replace`, the SDK's `WithModeReplace()` and ds-raw's
   `dsraw.Patch{Mode: "replace"}`, in place of the default `outer`, which morphs. `data-init` runs
   when an element is patched in and when the attribute changes, and the morph sets an attribute
@@ -206,10 +207,13 @@ marked Host invalid, focused it and emptied the result line, at once, in all thr
 Test did the same, focus on Host again. Port 0 did the same on Port with "Enter a port from 1 to
 65535.".
 
-**A failing Next on step 3 after a test.** Datastar patches only the fields, so the result line
-kept "Connected to db.example.com:5432." beside "Host names have no spaces."; htmx renders the
-whole step, so its result line emptied. Emptying it in Datastar would take one more event on that
-path; not done, since the line still describes the last test.
+**A failing Next on step 3 after a test.** The Datastar columns send a third event after the
+failing step's signals and fields: an empty `#conn-result`. The result line is empty beside "Host
+names have no spaces." as in htmx, whose answer renders the whole step (from the tests,
+`TestNextValidates` and `TestCreateOutOfOrder`; not seen in the browser). Before that event,
+Datastar left "Connected to db.example.com:5432." there. The sequence above has no failing Next on
+step 3, so no figure in it changes; the event's size is not measured (before the third event;
+re-measured in Task 4).
 
 ### What a reload kept
 
