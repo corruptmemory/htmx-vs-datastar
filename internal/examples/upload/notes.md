@@ -334,11 +334,11 @@ its `/watch` stream follow the long job's shape in every column.
 From the source panel. Every column also uses `internal/domain/jobs` and
 `internal/domain/uploads`, which the panel names without counting.
 
-- **ds-sdk:** 200 lines (`ds/views.templ` 93, `dssdk/handlers.go` 107), nothing shared in the
+- **ds-sdk:** 208 lines (`ds/views.templ` 93, `dssdk/handlers.go` 115), nothing shared in the
   repository.
-- **ds-raw:** 211 lines (`ds/views.templ` 93, `dsraw/handlers.go` 118) + 196 shared
+- **ds-raw:** 219 lines (`ds/views.templ` 93, `dsraw/handlers.go` 126) + 196 shared
   (`internal/dsraw` 85, `internal/sse` 111).
-- **htmx:** 227 lines (`hx/handlers.go` 117, `hx/views.templ` 110) + 111 shared (`internal/sse`).
+- **htmx:** 235 lines (`hx/handlers.go` 125, `hx/views.templ` 110) + 111 shared (`internal/sse`).
 
 Each column reads the file and turns errors into messages in its own two small functions, `read`
 and `problem`, the same in all three.

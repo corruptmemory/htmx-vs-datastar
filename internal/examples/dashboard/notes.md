@@ -191,15 +191,15 @@ file in any column ends inside what the counter takes for a comment
 (`internal/examples/all_test.go`). Every column also uses `internal/domain/metrics`, which the
 panel names without counting.
 
-- **ds-sdk:** 91 lines (`ds/views.templ` 55, `dssdk/handlers.go` 36), nothing shared in the
+- **ds-sdk:** 99 lines (`ds/views.templ` 55, `dssdk/handlers.go` 44), nothing shared in the
   repository. It relies on datastar-go, whose package holds 995 lines of code outside the panel.
-- **ds-raw:** 103 lines (`ds/views.templ` 55, `dsraw/handlers.go` 48) + 193 shared
-  (`internal/dsraw` 82, `internal/sse` 111). Of the shared lines this example uses 51 of
-  `internal/dsraw` (all but `ReadSignals` and `PatchSignals`) and 57 of `internal/sse` (the writer,
-  not the splitter and parser the wire inspector uses). Its handler is 12 lines longer than
-  ds-sdk's: it renders each view to a string before sending it, and answers 500 when the stream
-  cannot start.
-- **htmx:** 115 lines (`hx/handlers.go` 48, `hx/views.templ` 67) + 111 shared (`internal/sse`), of
+- **ds-raw:** 113 lines (`ds/views.templ` 55, `dsraw/handlers.go` 58) + 196 shared
+  (`internal/dsraw` 85, `internal/sse` 111). Of the shared lines this example uses 51 of
+  `internal/dsraw` (all but `ReadSignals`, `PatchSignals` and `ExecuteScript`) and 57 of
+  `internal/sse` (the writer, not the splitter and parser the wire inspector uses). Its handler is
+  14 lines longer than ds-sdk's: it renders each view to a string before sending it, and answers
+  500 when the stream cannot start.
+- **htmx:** 125 lines (`hx/handlers.go` 58, `hx/views.templ` 67) + 111 shared (`internal/sse`), of
   which it uses the same 57 as ds-raw. Its views hold a card and the stream's message, the same
   card with `hx-swap-oob`, as two templates over one private one.
 

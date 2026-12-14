@@ -220,7 +220,7 @@ so both columns keep their markup.
   pairs) and the finished panel by 38 B: `POST /start` answered 411 B against 487 B, the events were
   419 B to 1,093 B against 495 B to 1,131 B, and the stream 12,777 B against 14,335 B, 11% less. The
   page grew by 20 B, to 1,178 B: 58 B on `<main>` less the form's 38 B. With gzip on the stream sent
-  1,014 B against 1,049 B. The htmx column would be 199 lines against 202.
+  1,014 B against 1,049 B. The htmx column would have been 199 lines against 202, on that build.
 - **Datastar: backtick strings.** A Datastar 1.0.5 expression takes a template literal as a string,
   as it does `'…'` and `"…"`: the compiler skips the text of all three when it rewrites `$` and `@`
   (read from source, `internal/web/assets/static/vendor/datastar/datastar.js:6`). Written
@@ -248,15 +248,15 @@ From the source panel, and the same in the two independent counts described in t
 notes; no file here has a `/*` inside a string. Every column also uses `internal/domain/jobs`,
 which the panel names without counting.
 
-- **ds-sdk:** 131 lines (`ds/views.templ` 60, `dssdk/handlers.go` 71), nothing shared in the
+- **ds-sdk:** 139 lines (`ds/views.templ` 60, `dssdk/handlers.go` 79), nothing shared in the
   repository; datastar-go's package holds 995 lines of code outside the panel.
-- **ds-raw:** 142 lines (`ds/views.templ` 60, `dsraw/handlers.go` 82) + 196 shared
+- **ds-raw:** 150 lines (`ds/views.templ` 60, `dsraw/handlers.go` 90) + 196 shared
   (`internal/dsraw` 85, `internal/sse` 111). Of the shared lines this example uses 71 of
   `internal/dsraw` (all but `PatchSignals` and `ExecuteScript`) and the 57 of `internal/sse` that
   write events. Its handler is 11 lines longer than ds-sdk's, all in `/watch`: it renders each
   panel to a string before sending it, and answers 500 when the stream cannot start. `POST /start`
   is the same code in both columns.
-- **htmx:** 202 lines (`hx/handlers.go` 113, `hx/views.templ` 89) + 111 shared (`internal/sse`), of
+- **htmx:** 210 lines (`hx/handlers.go` 121, `hx/views.templ` 89) + 111 shared (`internal/sse`), of
   which it uses the same 57 as ds-raw. Its extra lines carry the poll mode: the `/progress` route,
   the mode in every route and the switch.
 

@@ -111,10 +111,10 @@ after every answer, in all three panes (Findings).
   so the element stays.
 - A failed save answers 422 with the form and the emptied status line. htmx 4.0.2 swaps every
   response except 204 and 304 (`config.noSwap`, `htmx.org@4.0.2 dist/htmx.js:203`, `:2272-2285`)
-  into the element's own target, so the 422 lands in `hx-target="this"` with no `hx-status`
-  attribute, and its out-of-band element is swapped too; in the browser the messages showed, and the
-  status line emptied, after every failed save. A good save answers 200 with the cleared form, the
-  message out of band and `<ul id="saved" hx-swap-oob="true">`.
+  into the element's own target, so the 422 replaces the form, its default target, with no
+  `hx-status` attribute, and its out-of-band element is swapped too; in the browser the messages
+  showed, and the status line emptied, after every failed save. A good save answers 200 with the
+  cleared form, the message out of band and `<ul id="saved" hx-swap-oob="true">`.
 - `hx-sync` keeps its default, `queue first` (`htmx.org@4.0.2 dist/htmx.js:690`, `:90-117`): no
   second request reached it (Findings).
 - `hx-pending`, the official extension to "show custom content during requests"
@@ -329,17 +329,18 @@ on.
   swaps its inner HTML by default ([docs](https://four.htmx.org/docs), "Partials"), 20 B shorter
   than `<p id="form-msg" role="status" hx-swap-oob="innerHTML">`. It ran the sequence with the same
   results and the status line kept, every answer 20 B smaller (1,436 B for a failed save, 1,256 B
-  for the good one, on the build with the target and indicator attributes). Not adopted: the list already goes out of band with `hx-swap-oob`, and one
-  mechanism in an answer reads more simply; the docs allow both in one response.
+  for the good one, on the build with the target and indicator attributes). Not adopted: the list
+  already goes out of band with `hx-swap-oob`, and one mechanism in an answer reads more simply;
+  the docs allow both in one response.
 
 ### Line counts
 
 From the source panel. Every column also uses `internal/domain/customers`, which the panel names
 without counting.
 
-- **ds-sdk:** 126 lines (`ds/signals.go` 11, `ds/views.templ` 73, `dssdk/handlers.go` 42),
+- **ds-sdk:** 136 lines (`ds/signals.go` 11, `ds/views.templ` 73, `dssdk/handlers.go` 52),
   nothing shared in the repository.
-- **ds-raw:** 138 lines (`ds/signals.go` 11, `ds/views.templ` 73, `dsraw/handlers.go` 54) + 196
+- **ds-raw:** 148 lines (`ds/signals.go` 11, `ds/views.templ` 73, `dsraw/handlers.go` 64) + 196
   shared (`internal/dsraw` 85, `internal/sse` 111).
 - **htmx:** 129 lines (`hx/handlers.go` 34, `hx/views.templ` 95, the `<style>` rules included).
 

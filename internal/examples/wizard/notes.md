@@ -10,9 +10,10 @@ field, the field marked `aria-invalid="true"` with `aria-describedby` naming the
 on the first invalid field. Each column works with a desk of its own, which keeps per session the
 connections tested, the workspaces created and, for htmx, the draft and its step; Reset empties
 it. Datastar keeps the draft in signals: all four steps are in the page, each shown while the
-signal `step` holds its number, Back changes that signal in the browser, and Next, Test and Create
-post every signal as JSON. htmx keeps the draft on the server: the page holds one step, each Next
-or Back posts the step's fields and the answer is the next step, holding the draft's values.
+signal `step` holds its number, Back changes that signal in the browser, Next and Create post every
+signal as JSON, and Test posts the host and port alone. htmx keeps the draft on the server: the page
+holds one step, each Next or Back posts the step's fields and the answer is the next step, holding
+the draft's values.
 
 ## Configuration
 
@@ -25,7 +26,8 @@ changes it sets its text and keeps the element: a live region has to be in the p
 text changes for a screen reader to announce the change. In the browser a property set on
 `#conn-result` stayed on it through every answer in all three panes (Findings).
 
-**Datastar.** One setting replaces a default, the patch mode of a failing step's fields.
+**Datastar.** Two settings replace defaults, the patch mode of a failing step's fields and the
+signals Test sends.
 
 - Signals: `step` and the draft's seven fields, declared on `<main>` with `data-signals` from
   `ds.PageSignals`, whose JSON takes its keys from the draft's `json` tags and its defaults from
@@ -40,11 +42,17 @@ text changes for a screen reader to announce the change. In the browser a proper
 - Next and Create: `data-on:submit="@post('…/next')"` on steps 1 to 3 and `@post('…/create')` on
   step 4; Datastar prevents the form's own submit.
 - Test connection: `data-indicator:_testing data-attr:disabled="$_testing"
-  data-on:click="@post('…/test')" data-text="$_testing ? 'Testing…' : 'Test connection'"`.
-  `data-indicator` "creates a signal and sets its value to `true` while a fetch request is in
-  flight" (attributes); `_testing` starts with an underscore, so requests leave it out
-  (`exclude = /(^|\.)_/`, read from source,
+  data-on:click="@post('…/test', {filterSignals: {include: /^(host|port)$/}})"
+  data-text="$_testing ? 'Testing…' : 'Test connection'"`. `data-indicator` "creates a signal and
+  sets its value to `true` while a fetch request is in flight" (attributes); `_testing` starts with
+  an underscore, so requests leave it out (`exclude = /(^|\.)_/`, read from source,
   `datastar@v1.0.5 library/src/plugins/actions/fetch.ts:40`).
+- Test sends the host and port alone. By default a request carries "all existing signals, except
+  those beginning with an underscore"
+  ([actions reference](https://data-star.dev/reference/actions)), and `/test` reads only `host`
+  and `port`, so the action takes the docs' `filterSignals` option, whose `include` replaces the
+  default `/.*/`; the default `exclude` stays. Next and Create send every signal: the server checks
+  the whole draft. Measured on the sequence below (Lighter markup).
 - The review: each `<dd>` reads the signals with `data-text`, so step 4 needs no request.
 - A failing Next or Create answers with two events: `{"step": <failing step>}`, then the failing
   step's fields with their messages and `data-init="el.focus()"` on the first invalid field. The
@@ -217,10 +225,12 @@ panes:
 - step 4 showed the draft, and Create showed "Workspace Acme Ops is ready." with Start over.
 
 A property set on `#conn-result` was still on it after every answer on step 3, in all three panes:
-two Tests, the untested Next, and in a second run a Test of "bad host" twice, of port 0, of
-db.example.com again, and a Next with "bad host". The Datastar consoles stayed empty. The htmx
-console logged the browser's "Failed to load resource: the server responded with a status of 422"
-for each 422.
+two Tests, the untested Next, and in a second run, at 200 ms of latency, gzip off and on, a Test of
+db.example.com, a Next with "bad host", whose Datastar answer empties the line with a third event,
+a Test of "bad host" twice, of port 0, of db.example.com again, and a Next with "bad host" again.
+The Datastar consoles stayed empty. The htmx console logged the browser's "Failed to load
+resource: the server responded with a status of 422" for each 422, and once a run, at info level,
+"Autofocus processing was blocked because a document already has a focused element."
 
 **Malformed host or port.** A Test of "bad host" showed "Host names have no spaces." beside Host,
 marked Host invalid, focused it and emptied the result line, at once, in all three panes; a second
@@ -228,12 +238,14 @@ Test did the same, focus on Host again. Port 0 did the same on Port with "Enter 
 65535.".
 
 **A failing Next on step 3 after a test.** The Datastar columns send a third event after the
-failing step's signals and fields: an empty `#conn-result`. The result line is empty beside "Host
-names have no spaces." as in htmx, whose answer renders the whole step (from the tests,
-`TestNextValidates` and `TestCreateOutOfOrder`; not seen in the browser). Before that event,
-Datastar left "Connected to db.example.com:5432." there. The sequence above has no failing Next on
-step 3, so no figure in it changes; the event's size is not measured (before the third event;
-re-measured in Task 4).
+failing step's signals and fields: an empty `#conn-result`. In the second run, after "Connected to
+db.example.com:5432.", a Next with "bad host" showed "Host names have no spaces." beside Host,
+marked Host invalid, focused it and emptied the result line, in all three panes; htmx's answer
+renders the whole step. Before that event, Datastar left "Connected to db.example.com:5432." there.
+The third event was 87 B in ds-sdk and 86 B in ds-raw, 97 B and 96 B as flushed with gzip on, in
+answers of 662 B and 659 B (448 B and 445 B with gzip); htmx's 422 was 1,124 B (488 B). Each event's
+size is the growth of the wire panel's byte count from the event before. The sequence above has no
+failing Next on step 3, so no figure in it changes.
 
 ### What a reload kept
 
@@ -253,8 +265,9 @@ re-measured in Task 4).
   holding the seven fields and `"step": 3` beside `"tested"` and `"workspaces"`. After Create the
   draft was gone.
 - **Browser, Datastar columns:** the signals. At step 3 the client panel showed `step`, the seven
-  draft fields and `"_testing": false`. Every POST carried the eight non-underscore signals as JSON,
-  108 B with the empty step 1 and up to 155 B with the whole draft.
+  draft fields and `"_testing": false`. Next and Create carried the eight non-underscore signals as
+  JSON, 108 B with the empty step 1 and up to 151 B with the whole draft; Test carried `host` and
+  `port` alone, 35 B and 39 B.
 - **Browser, htmx:** the current step's fields; at step 3 the client panel showed `host` and
   `port`. Each POST carried the step's fields form-encoded: 17 to 42 B for Next, 18 to 36 B for
   Back, nothing for Create, whose step has no fields.
@@ -263,49 +276,56 @@ re-measured in Task 4).
 
 Datastar's Back made no request. Bytes per answer, gzip off / gzip on, as the wire panel counts
 them (response bodies); with gzip off each answer was the same size on the wire as its raw size,
-and every pane behaved the same.
+and every pane behaved the same. Measured in headless Brave at 200 ms of latency, one run each with
+gzip off and on.
 
 | step | ds-sdk | ds-raw | htmx |
 |---|---|---|---|
-| page, step 1 | 4,365 / 1,264 | 4,365 / 1,264 | 1,336 / 590 |
+| page, step 1 | 4,554 / 1,358 | 4,554 / 1,358 | 1,336 / 590 |
 | Next on step 1, empty | 701 / 376 | 699 / 374 | 816 / 372 (422) |
 | Next on step 1, empty, again | 701 / 376 | 699 / 374 | 816 / 372 (422) |
-| Next on step 1 | 485 / 284 | 483 / 282 | 1,260 / 484 |
-| Next on step 2 | 10 / 35 | 10 / 35 | 1,030 / 435 |
-| Back from step 3 | none | none | 1,252 / 482 |
-| Back from step 2 | none | none | 655 / 316 |
-| Next on step 1 | 485 / 284 | 483 / 282 | 1,252 / 482 |
-| Next on step 2 | 10 / 35 | 10 / 35 | 1,033 / 439 |
+| Next on step 1 | 485 / 284 | 483 / 282 | 1,284 / 502 |
+| Next on step 2 | 10 / 35 | 10 / 35 | 1,054 / 452 |
+| Back from step 3 | none | none | 1,276 / 499 |
+| Back from step 2 | none | none | 679 / 332 |
+| Next on step 1 | 485 / 284 | 483 / 282 | 1,276 / 500 |
+| Next on step 2 | 10 / 35 | 10 / 35 | 1,057 / 454 |
 | Next on step 3, untested | 425 / 220 | 425 / 220 | 1,076 / 460 (422) |
 | Test db.invalid | 435 / 231 | 435 / 231 | 448 / 237 |
 | Test db.example.com | 422 / 224 | 422 / 224 | 435 / 233 |
-| reload at step 3 | 4,365 / 1,264 | 4,365 / 1,264 | 1,744 / 732 |
+| reload at step 3 | 4,554 / 1,358 | 4,554 / 1,358 | 1,744 / 732 |
 | Next on step 1, after the reload | 485 / 284 | 483 / 282 | none |
 | Next on step 2, after the reload | 10 / 35 | 10 / 35 | none |
-| Next on step 3 | 457 / 281 | 455 / 279 | 618 / 336 |
+| Next on step 3 | 457 / 281 | 455 / 279 | 642 / 353 |
 | Create | 134 / 132 | 134 / 132 | 132 / 131 |
-| 14 requests after the page | 9,125 / 4,061 | 9,113 / 4,049 | 12,567 / 5,511 |
-| the page and 14 requests | 13,490 / 5,325 | 13,478 / 5,313 | 13,903 / 6,101 |
+| 14 requests after the page | 9,314 / 4,155 | 9,302 / 4,143 | 12,735 / 5,629 |
+| the page and 14 requests | 13,868 / 5,513 | 13,856 / 5,501 | 14,071 / 6,219 |
+| request bodies | 1,552 | 1,552 | 351 |
+| all of it | 15,420 / 7,065 | 15,408 / 7,053 | 14,422 / 6,570 |
 
-- The Datastar page holds all four steps, 4,365 B against htmx's 1,336 B for one step; htmx sends
-  each step as it is reached, 618 to 1,260 B a Next or Back. With the first page counted, the
-  sequence came to 13,490 B in ds-sdk and 13,478 B in ds-raw against htmx's 13,903 B, gzip off,
-  and 5,325 B and 5,313 B against 6,101 B with gzip.
-- The 14 requests include the reload, whose page is 4,365 B in Datastar, all four steps, against
+- The Datastar page holds all four steps, 4,554 B against htmx's 1,336 B for one step; htmx sends
+  each step as it is reached, 642 to 1,284 B a Next or Back. With the first page counted, the
+  answers came to 13,868 B in ds-sdk and 13,856 B in ds-raw against htmx's 14,071 B, gzip off,
+  and 5,513 B and 5,501 B against 6,219 B with gzip.
+- Request bodies are not compressed: 1,552 B in each Datastar column against htmx's 351 B. With
+  them, the page, requests and answers came to 15,420 B in ds-sdk and 15,408 B in ds-raw against
+  htmx's 14,422 B, gzip off, and 7,065 B and 7,053 B against 6,570 B with gzip. Request headers,
+  which HTTP/2 compresses, are not counted.
+- The 14 requests include the reload, whose page is 4,554 B in Datastar, all four steps, against
   htmx's 1,744 B for step 3. Without it, the Datastar answers came to 4,760 B in ds-sdk against
-  htmx's 10,823 B, gzip off.
+  htmx's 10,991 B, gzip off.
 - A Datastar Next answers with events, except from step 2 and an untested one from step 3. A good
   Next from step 1 or 3 is the signals patch, 57 B, then that step's fields without messages,
   428 B or 400 B; from step 2 it is `{"step":3}` as JSON, 10 B, and 35 B with gzip, whose own
   header and trailer outweigh its saving on so small an answer. An untested Next from step 3 is
   step 3's fields and the request for a test as HTML, 425 B. A failing Next on step 1 sends 644 B
-  of fields with messages. Requests carried 108 to 155 B of signals, against htmx's 0 to 42 B.
+  of fields with messages. Requests carried 35 to 151 B of signals, against htmx's 0 to 42 B.
 - A Test answered 422 to 435 B in Datastar, as HTML, and 435 to 448 B in htmx. Both carry step 3's
   fields, about 400 B, so a good test clears the messages a malformed one left; Datastar's answer
   also holds the result line's element, htmx's the result as text and the fields' `hx-swap-oob`.
   Create's answer was 134 B in Datastar and 132 B in htmx. A malformed host is answered at once,
   with events in Datastar: 605 B in ds-sdk and 603 B in ds-raw (381 B and 379 B with gzip), and
-  478 B in htmx (251 B), 422.
+  486 B in htmx (255 B), 422 (the second run).
 
 ### Focus after a step change
 
@@ -320,7 +340,9 @@ Next left it on Workspace name and the untested Next on Next. Without the change
 and Back left it on `<body>`, in all three panes: the button pressed is hidden in Datastar and
 replaced in htmx.
 
-Bytes, from the same check, gzip off / gzip on; with gzip off each answer was its raw size:
+Bytes, from the same check, gzip off / gzip on; with gzip off each answer was its raw size. The
+check ran before Test sent the host and port alone, which adds 45 B (35 B with gzip) to the Datastar
+page:
 
 | answer | ds-sdk | ds-raw | htmx |
 |---|---|---|---|
@@ -350,11 +372,13 @@ The other answers, a failing or untested Next, Test and Create, did not change i
 - **Known gaps.** Test connection disables its button while the test runs, and Create replaces
   the step with the done view; after each, focus was on `<body>` in all three panes.
 
-### Lighter markup: two adopted, the others not
+### Lighter markup: three adopted, the others not
 
-Raw bytes unless stated; "counted" means worked out from the answers above, not run. The adopted
-two were measured against the build before them on the same day, in all three panes, gzip off and
-on, with every check of the sequence coming out the same.
+Raw bytes unless stated; "counted" means worked out from the answers above, not run. Each adopted
+change, and each one built and not adopted, was measured against the build before it on the same
+day, in all three panes, gzip off and on, with every check of the sequence coming out the same.
+"Lighter" counts the page, the requests and the answers of the sequence above; when gzip off and on
+disagree, gzip on decides.
 
 - **htmx, adopted: the Test button's defaults.** `hx-include="closest form"` and
   `hx-indicator="this"` repeat what htmx does without them (Configuration), and cost 46 B wherever
@@ -362,6 +386,14 @@ on, with every check of the sequence coming out the same.
   gzip), the untested Next 1,122 B (477 B), the reload at step 3 1,790 B (751 B), and the
   14 requests 12,751 B (5,586 B). Without them the button was still disabled and read "Testing…"
   during each test, and each test carried the host and port, 25 B and 29 B as before.
+- **Datastar, adopted: Test sends the host and port alone.** With
+  `{filterSignals: {include: /^(host|port)$/}}` on Test connection, the page grew by 45 B, 4,554 B
+  against 4,509 B (1,358 B against 1,323 B with gzip), paid at both page loads; the two Tests
+  carried 35 B and 39 B against 151 B and 155 B, and every answer was the same size. Over the
+  sequence the page, requests and answers came to 15,420 B in ds-sdk and 15,408 B in ds-raw against
+  15,562 B and 15,550 B, gzip off, 142 B less, and to 7,065 B and 7,053 B against 7,227 B and
+  7,215 B with gzip, 162 B less. In the second run the five Tests carried 33 B to 39 B against
+  139 B to 145 B. Next and Create send every signal: the server checks the whole draft.
 - **Datastar, adopted: no step patch on an untested Next.** The untested Next from step 3 was a
   stream of three events, `{"step": 3}` for a page already at step 3, the fields and the result
   line: 580 B in ds-sdk and 577 B in ds-raw (414 B and 411 B with gzip), against 425 B (220 B) as
@@ -375,13 +407,17 @@ on, with every check of the sequence coming out the same.
   `swapEmpty:true`: `<p id="conn-result" role="status" hx-swap-oob="innerHTML"></p>`, 62 B for
   each such answer, against the modifier's 15 B for each render of step 3 (counted). Not adopted:
   the modifier keeps the answer to one shape for every test.
-- **htmx: `hx-target:inherited` and `hx-swap:inherited` on the form,** which htmx 4 reads for its
-  descendants (`htmx.org@4.0.2 dist/htmx.js:288-300`), would let Back drop its own `hx-target` and
-  `hx-swap`, 41 B, for 20 B more on the form: 21 B less on steps 2 to 4, 20 B more on step 1
-  (counted), 129 B less over the 14 requests above. The docs offer inheritance "to avoid code
-  duplication" ([docs](https://four.htmx.org/docs), "Attribute Inheritance"), and here it would
-  remove one repetition a step. Not adopted, the column's choice: each element that posts names
-  its own target and swap, so Back reads without looking up the tree.
+- **htmx, not adopted: `hx-target:inherited` and `hx-swap:inherited` on the form,** which htmx 4
+  reads for the form and its descendants (`htmx.org@4.0.2 dist/htmx.js:288-300`), so that Back
+  drops its own `hx-target` and `hx-swap`. The docs offer inheritance "to avoid code duplication"
+  ([docs](https://four.htmx.org/docs), "Attribute Inheritance"). Built, with
+  `hx-target:inherited="#wizard" hx-swap:inherited="outerMorph"` on the form: every check of the
+  sequence and of the second run came out the same, focus included. Steps 2 to 4 were 21 B smaller
+  and step 1 20 B larger, gzip off, but with gzip on every answer grew, by 2 B to 11 B, and the page
+  by 7 B: Next on step 1 answered 1,263 B (504 B) against 1,284 B (502 B), the reload at step 3
+  1,723 B (743 B) against 1,744 B (732 B). Over the sequence the page and answers came to 88 B less
+  gzip off and 75 B more gzip on; the requests were unchanged. Not adopted: gzip on decides, and
+  with it the column is heavier.
 - **Datastar: clearing only what a failure marks.** A good Next from step 1 or 3 morphs the step's
   whole fields block in. Patching just its two inputs and two message lines, by id, in one event
   would save 184 B from step 1 and 167 B from step 3 (counted from the measured events). Not
@@ -411,25 +447,21 @@ on, with every check of the sequence coming out the same.
   the property set on `#conn-result` was gone after the first, in both panes. In the default mode
   the line kept its element, but the second Test left focus on `<body>`. Not adopted: the line must
   stay the element a screen reader watches, and the first invalid field must take focus.
-- **Datastar: `filterSignals` on Test.** `/test` reads only `host` and `port`; an
-  `{filterSignals: {include: /^(host|port)$/}}` option would cut a test's request from about 150 B
-  to about 40 B, for about 45 B on the page (counted). Not adopted: the docs' default sends every
-  signal, and Next and Create need them all.
 
 ### Line counts
 
 From the source panel. Every column also uses `internal/domain/wizard`, which the panel names
 without counting.
 
-- **ds-sdk:** 273 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dssdk/handlers.go` 113),
+- **ds-sdk:** 297 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dssdk/handlers.go` 137),
   nothing shared in the repository.
-- **ds-raw:** 298 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dsraw/handlers.go` 138) + 196
+- **ds-raw:** 324 lines (`ds/signals.go` 16, `ds/views.templ` 144, `dsraw/handlers.go` 164) + 196
   shared (`internal/dsraw` 85, `internal/sse` 111).
-- **htmx:** 233 lines (`hx/handlers.go` 95, `hx/views.templ` 138, the `<style>` rules included).
+- **htmx:** 272 lines (`hx/handlers.go` 129, `hx/views.templ` 143, the `<style>` rules included).
 
 ### The SDK against the standard library
 
-- The ds-raw handler is 25 lines longer than ds-sdk's: it renders each element to a string before
+- The ds-raw handler is 27 lines longer than ds-sdk's: it renders each element to a string before
   sending it, passes the patch mode, and answers 500 when a stream cannot start, where the SDK's
   `NewSSE` panics (each column's `TestStreamSetupFailure`). The plain answers are the same code in
   both columns.
@@ -450,8 +482,8 @@ without counting.
 - **Clearing steps 1 and 3 is a cost chosen for Back.** The Datastar page keeps every step, so a
   step left shows whatever was last patched into it; a good Next from step 1 or 3 sends that
   step's fields again without messages, 428 or 400 B, so that Back shows no stale message. htmx
-  renders only the current step, from the draft, and pays for each step it shows instead, 618 to
-  1,260 B a Next or Back.
+  renders only the current step, from the draft, and pays for each step it shows instead, 642 to
+  1,284 B a Next or Back.
 - **Each library's morph needs care on one path.** Datastar's leaves an unchanged `data-init`
   alone, so a failing step's fields are replaced. htmx's keeps an input's live value only while its
   `value` attribute is unchanged, so the test's answer sends the fields holding the draft, not what
@@ -465,10 +497,11 @@ without counting.
   Datastar and replaced in htmx, so without one focus falls to `<body>`. Datastar names the
   heading once, in the page, 144 B (59 B with gzip) at every page load, and its answers carry
   nothing; htmx names it in each answer that changes step, 24 B (15 to 18 B with gzip), as its
-  edit-in-place demo marks the field it focuses. Over the sequence above, with 2 page loads and
-  7 htmx answers that change step, that comes to 288 B in each Datastar column against 168 B in
-  htmx with gzip off, and 118 B against 118 B with gzip on (counted from the figures of Focus after
-  a step change, each htmx answer matched to the same kind of answer there).
+  edit-in-place demo marks the field it focuses. Over the sequence of Requests and bytes for the
+  sequence, with 2 page loads and 7 htmx answers that change step, that comes to 288 B in each
+  Datastar column against 168 B in htmx with gzip off, and 118 B against 118 B with gzip on
+  (counted from the figures of Focus after a step change, each htmx answer matched to the same kind
+  of answer there).
 - **A failing step answers 422 in htmx,** which the browser logs as an error in the console;
   Datastar answers 200, which it does not.
 - No column keeps a workaround.
