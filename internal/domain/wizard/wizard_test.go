@@ -408,6 +408,12 @@ func TestCreate(t *testing.T) {
 }
 
 func TestDrafts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		testDrafts(t)
+	})
+}
+
+func testDrafts(t *testing.T) {
 	d := NewDesk(clock.System{}, 1)
 	defer d.Close()
 	if got, step := d.Draft(sess); step != 1 || got != defaults() {
@@ -672,22 +678,24 @@ func TestMergeStep(t *testing.T) {
 	all := map[int]Draft{1: account, 2: prefs, 3: connection, 4: noise(account, "x"), 0: noise(connection, "y")}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			d := NewDesk(clock.System{}, 1)
-			defer d.Close()
-			var got Draft
-			for _, step := range tc.steps {
-				var n int
-				var err error
-				if got, n, err = d.MergeStep(sess, step, all[step]); err != nil || n != 1 {
-					t.Fatalf("MergeStep(%d) = step %d, %v; want step 1, nil", step, n, err)
+			synctest.Test(t, func(t *testing.T) {
+				d := NewDesk(clock.System{}, 1)
+				defer d.Close()
+				var got Draft
+				for _, step := range tc.steps {
+					var n int
+					var err error
+					if got, n, err = d.MergeStep(sess, step, all[step]); err != nil || n != 1 {
+						t.Fatalf("MergeStep(%d) = step %d, %v; want step 1, nil", step, n, err)
+					}
 				}
-			}
-			if got != tc.want {
-				t.Errorf("merged draft = %+v, want %+v", got, tc.want)
-			}
-			if kept, _ := d.Draft(sess); kept != tc.want {
-				t.Errorf("kept draft = %+v, want %+v", kept, tc.want)
-			}
+				if got != tc.want {
+					t.Errorf("merged draft = %+v, want %+v", got, tc.want)
+				}
+				if kept, _ := d.Draft(sess); kept != tc.want {
+					t.Errorf("kept draft = %+v, want %+v", kept, tc.want)
+				}
+			})
 		})
 	}
 }
@@ -705,33 +713,37 @@ func goodWith(account, prefs, connection Draft) Draft {
 // TestMergeStepKeepsStep checks that MergeStep reports the step SetStep made
 // current, and leaves it alone.
 func TestMergeStepKeepsStep(t *testing.T) {
-	d := NewDesk(clock.System{}, 1)
-	defer d.Close()
-	if err := d.SetStep(sess, 3); err != nil {
-		t.Fatal(err)
-	}
-	if _, n, err := d.MergeStep(sess, 1, goodDraft()); n != 3 || err != nil {
-		t.Errorf("MergeStep = step %d, %v; want step 3, nil", n, err)
-	}
-	if dr, n := d.Draft(sess); n != 3 || dr.Workspace != "Brook Labs" || dr.Host != "" {
-		t.Errorf("Draft = %+v step %d", dr, n)
-	}
-	if dr, n := d.Draft(sess2); n != 1 || dr != defaults() {
-		t.Errorf("other session = %+v step %d", dr, n)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		d := NewDesk(clock.System{}, 1)
+		defer d.Close()
+		if err := d.SetStep(sess, 3); err != nil {
+			t.Fatal(err)
+		}
+		if _, n, err := d.MergeStep(sess, 1, goodDraft()); n != 3 || err != nil {
+			t.Errorf("MergeStep = step %d, %v; want step 3, nil", n, err)
+		}
+		if dr, n := d.Draft(sess); n != 3 || dr.Workspace != "Brook Labs" || dr.Host != "" {
+			t.Errorf("Draft = %+v step %d", dr, n)
+		}
+		if dr, n := d.Draft(sess2); n != 1 || dr != defaults() {
+			t.Errorf("other session = %+v step %d", dr, n)
+		}
+	})
 }
 
 // TestStepCallsAfterClose checks that MergeStep and SetStep fail with
 // ErrClosed once the desk is closed.
 func TestStepCallsAfterClose(t *testing.T) {
-	d := NewDesk(clock.System{}, 1)
-	d.Close()
-	if dr, n, err := d.MergeStep(sess, 1, goodDraft()); !errors.Is(err, ErrClosed) || n != 0 || dr != (Draft{}) {
-		t.Errorf("MergeStep after Close = %+v, %d, %v; want zero values and ErrClosed", dr, n, err)
-	}
-	if err := d.SetStep(sess, 2); !errors.Is(err, ErrClosed) {
-		t.Errorf("SetStep after Close = %v, want ErrClosed", err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		d := NewDesk(clock.System{}, 1)
+		d.Close()
+		if dr, n, err := d.MergeStep(sess, 1, goodDraft()); !errors.Is(err, ErrClosed) || n != 0 || dr != (Draft{}) {
+			t.Errorf("MergeStep after Close = %+v, %d, %v; want zero values and ErrClosed", dr, n, err)
+		}
+		if err := d.SetStep(sess, 2); !errors.Is(err, ErrClosed) {
+			t.Errorf("SetStep after Close = %v, want ErrClosed", err)
+		}
+	})
 }
 
 func TestHasTestedAfterClose(t *testing.T) {

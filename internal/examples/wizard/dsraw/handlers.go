@@ -27,12 +27,13 @@ import (
 //     a new draft, so a reload starts over.
 //   - POST /next leaves the signals' step, from 1 to 3. When a step up to it
 //     fails, it shows that step and replaces its fields with their
-//     messages, and, on step 3, empties #conn-result. When step 3 passes untested, it answers text/html, step
-//     3's fields cleared and #conn-result asking for a test, which
-//     Datastar patches by their ids. Otherwise it shows the next step and,
-//     leaving step 1 or 3, clears the step's messages. Leaving step 2,
-//     whose controls offer only valid values, it answers application/json,
-//     the next step alone, which Datastar patches into the signals.
+//     messages, and, on step 3, empties #conn-result. When step 3 passes
+//     untested, it answers text/html, step 3's fields cleared and
+//     #conn-result asking for a test, which Datastar patches by their ids.
+//     Otherwise it shows the next step and, leaving step 1 or 3, clears the
+//     step's messages. Leaving step 2, whose controls offer only valid
+//     values, it answers application/json, the next step alone, which
+//     Datastar patches into the signals.
 //   - POST /test tests the signals' host and port: after one to three
 //     seconds it answers text/html, step 3's fields cleared and
 //     #conn-result saying whether they were reached, which Datastar

@@ -306,25 +306,27 @@ func TestSetActive(t *testing.T) {
 
 // TestSetActiveDeduplicates covers ids that repeat, singly and in bulk.
 func TestSetActiveDeduplicates(t *testing.T) {
-	s := newStore(t, 7)
-	if _, err := s.SetActive(sess, []int{3, 7}, true); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := s.SetActive(sess, []int{3, 3, 7, 3, 7, 9999, 9999}, false); n != 2 || err != nil {
-		t.Errorf("repeated ids = %d, %v; want 2", n, err)
-	}
-	all := make([]int, 0, 20*DefaultCount)
-	for range 20 {
-		for id := 1; id <= DefaultCount; id++ {
-			all = append(all, id)
+	synctest.Test(t, func(t *testing.T) {
+		s := newStore(t, 7)
+		if _, err := s.SetActive(sess, []int{3, 7}, true); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if _, err := s.SetActive(sess, all, true); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := s.SetActive(sess, all, false); n != DefaultCount || err != nil {
-		t.Errorf("every id 20 times = %d, %v; want %d", n, err, DefaultCount)
-	}
+		if n, err := s.SetActive(sess, []int{3, 3, 7, 3, 7, 9999, 9999}, false); n != 2 || err != nil {
+			t.Errorf("repeated ids = %d, %v; want 2", n, err)
+		}
+		all := make([]int, 0, 20*DefaultCount)
+		for range 20 {
+			for id := 1; id <= DefaultCount; id++ {
+				all = append(all, id)
+			}
+		}
+		if _, err := s.SetActive(sess, all, true); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := s.SetActive(sess, all, false); n != DefaultCount || err != nil {
+			t.Errorf("every id 20 times = %d, %v; want %d", n, err, DefaultCount)
+		}
+	})
 }
 
 func TestSnapshotAndReset(t *testing.T) {

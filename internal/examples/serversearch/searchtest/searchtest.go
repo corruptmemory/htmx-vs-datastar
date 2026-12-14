@@ -93,3 +93,16 @@ func AmpersandBrand() (brand, spelled string) {
 	}
 	return "", ""
 }
+
+// EqualRows reports whether a and b hold the same cells, row by row.
+func EqualRows(a, b [][]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if strings.Join(a[i], "\x00") != strings.Join(b[i], "\x00") || len(a[i]) != len(b[i]) {
+			return false
+		}
+	}
+	return true
+}

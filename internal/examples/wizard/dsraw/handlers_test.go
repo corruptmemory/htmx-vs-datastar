@@ -11,13 +11,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/wizard"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/wizard/wizardtest"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/session"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
@@ -332,32 +332,11 @@ type goneCtx struct{ context.Context }
 func (goneCtx) Done() <-chan struct{} { return nil }
 func (goneCtx) Err() error            { return context.Canceled }
 
-// goneAfterWait is a context whose client leaves once the desk has waited on
-// it: Err reports nil until Done has been called, and the request canceled
-// after. A desk that checks Err before it waits sees a live request.
-type goneAfterWait struct {
-	context.Context
-	waited *atomic.Bool
-}
-
-func newGoneAfterWait(ctx context.Context) goneAfterWait {
-	return goneAfterWait{ctx, new(atomic.Bool)}
-}
-
-func (c goneAfterWait) Done() <-chan struct{} { c.waited.Store(true); return nil }
-
-func (c goneAfterWait) Err() error {
-	if c.waited.Load() {
-		return context.Canceled
-	}
-	return nil
-}
-
 func TestTestClientGoneAfterResult(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		desk := wizard.NewDesk(clock.System{}, 1)
 		defer desk.Close()
-		rec := serve(New(base, desk), request(newGoneAfterWait(t.Context()), "POST", "/test", signals(3, nil)))
+		rec := serve(New(base, desk), request(wizardtest.NewGoneAfterWait(t.Context()), "POST", "/test", signals(3, nil)))
 		// The test passed, but the request has ended, so it is answered
 		// as one that could not finish: 503, with no result.
 		if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "conn-result") {
@@ -614,30 +593,12 @@ func serve(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
 	return rec
 }
 
-// TestStepChangeFocusesHeading checks the two halves of focus after a step
-// change. The page's #wizard, on a signal patch that changes step, focuses
-// the heading of the step now shown, and each heading takes focus with
-// tabindex="-1"; Back changes step in the browser. Every answer that moves
-// the wizard to another step patches step, and an answer that keeps the
-// step patches none, so focus stays on the control pressed.
+// TestStepChangeFocusesHeading checks that every answer that moves the
+// wizard to another step patches step, which the page's #wizard answers by
+// focusing the heading of the step now shown (TestWizardMarkup checks that
+// markup), and that an answer that keeps the step patches none, so focus
+// stays on the control pressed.
 func TestStepChangeFocusesHeading(t *testing.T) {
-	desk := wizard.NewDesk(clock.System{}, 1)
-	defer desk.Close()
-	page := html.UnescapeString(serve(New(base, desk), request(t.Context(), "GET", "/", "")).Body.String())
-	for _, s := range []string{
-		`<div id="wizard" data-on-signal-patch="patch.step && el.querySelector('#step-' + $step + ' h2').focus()">`,
-		`<button type="button" class="button" data-on:click="$step = $step - 1">Back</button>`,
-	} {
-		if !strings.Contains(page, s) {
-			t.Errorf("page lacks %s", s)
-		}
-	}
-	for n := 1; n <= wizard.Steps; n++ {
-		if h2 := regexp.MustCompile(`<form id="step-` + strconv.Itoa(n) + `"[^>]*><h2 tabindex="-1">`); !h2.MatchString(page) {
-			t.Errorf("step %d's heading takes no focus", n)
-		}
-	}
-
 	tests := []struct {
 		name    string
 		tested  bool // whether the connection is tested first
@@ -649,8 +610,12 @@ func TestStepChangeFocusesHeading(t *testing.T) {
 		{"Next on step 2", false, "/next", signals(2, nil), 3},
 		{"Next on step 3, tested", true, "/next", signals(3, nil), 4},
 		{"Create, untested", false, "/create", signals(4, nil), 3},
+		{"Next on step 1, invalid", false, "/next", signals(1, map[string]any{"email": ""}), 1},
+		{"Next on step 3, invalid", false, "/next", signals(3, map[string]any{"port": "0"}), 3},
+		{"Create, an earlier step invalid", false, "/create", signals(4, map[string]any{"email": ""}), 1},
 		{"Next on step 3, untested", false, "/next", signals(3, nil), 0},
 		{"Test", false, "/test", signals(3, nil), 0},
+		{"Test, invalid", false, "/test", testSignals(map[string]any{"port": "0"}), 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

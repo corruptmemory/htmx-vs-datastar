@@ -28,7 +28,9 @@ type run struct {
 // click runs expr, a Datastar expression of the views' two shapes, with the
 // page's signals before: assignments of $name to a string, boolean or
 // number, then an action, or confirm(message) && action. A confirm asks
-// confirmed, and its message is in asked.
+// confirmed, and its message is in asked. It is no JavaScript engine: it
+// interprets only the expressions in views.templ, and must change when they
+// do.
 func click(t *testing.T, expr string, before map[string]any, confirmed bool) (r run, asked string) {
 	t.Helper()
 	r.signals = map[string]any{}

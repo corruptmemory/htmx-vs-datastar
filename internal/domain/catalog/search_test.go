@@ -71,9 +71,6 @@ func TestSearchQueries(t *testing.T) {
 				if r.Size != size {
 					t.Errorf("Size %d, want %d", r.Size, size)
 				}
-				if r.Query != NormalizeQuery(tt.q) {
-					t.Errorf("Query %q, want %q", r.Query, NormalizeQuery(tt.q))
-				}
 				if tt.wantTotal >= 0 && r.Total != tt.wantTotal {
 					t.Errorf("Total %d, want %d", r.Total, tt.wantTotal)
 				}

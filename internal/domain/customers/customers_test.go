@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -139,7 +139,7 @@ func TestValidation(t *testing.T) {
 						t.Fatalf("err = %v", err)
 					}
 					got := d.List(sess)
-					if len(got) != 2 || got[0].Name != strings.TrimSpace(tt.dr.Name) || got[0].Email != strings.TrimSpace(tt.dr.Email) || got[0].Plan != tt.dr.Plan {
+					if len(got) != 2 || got[0].Name != strings.TrimSpace(tt.dr.Name) || got[0].Email != strings.TrimSpace(tt.dr.Email) || got[0].Plan != tt.dr.Plan || strconv.Itoa(got[0].Seats) != strings.TrimSpace(tt.dr.Seats) {
 						t.Errorf("stored %+v, want the second customer to be %+v", got, tt.dr)
 					}
 					return
@@ -179,76 +179,53 @@ func TestDuplicateInOtherSessionAllowed(t *testing.T) {
 	})
 }
 
-// TestDuplicateWhileWaiting saves one email from four requests whose timers
-// all fire at the same instant. Each starts later than the one before by the
-// difference of the seed's consecutive delays, so that all four delays end
-// together, which needs a seed whose first four delays decrease. The actor
-// serves one save and rejects the other three. A desk that validated in one
-// actor step and stored in a later one would let a second save validate
-// between the two and store both; with four saves racing for 40 rounds on
-// each of three seeds, that shows on every run.
+// TestDuplicateWhileWaiting saves one email twice while both saves wait. The
+// test holds the actor busy until both timers have ended, so both saves are
+// queued for the actor at once, each waiting for its validation step. The
+// actor serves one save and rejects the other. A desk that validated in one
+// actor step and stored in a later one would serve both validations before
+// either store, as the actor takes queued requests in order, and store both.
 func TestDuplicateWhileWaiting(t *testing.T) {
-	const saves = 4
-	tested := 0
-	for seed := uint64(1); seed <= 5000 && tested < 3; seed++ {
-		ref := NewDesk(clock.System{}, seed)
-		var delays [saves]time.Duration
-		ref.do(func(st *state) {
-			for i := range delays {
-				delays[i] = st.delay()
-			}
-		})
-		ref.Close()
-		if !slices.IsSortedFunc(delays[:], func(a, b time.Duration) int { return int(b - a) }) || len(slices.Compact(slices.Clone(delays[:]))) != saves {
-			continue
+	synctest.Test(t, func(t *testing.T) {
+		d := NewDesk(clock.System{}, 1)
+		defer d.Close()
+		const saves = 2
+		var wg sync.WaitGroup
+		results := make([]error, saves)
+		for i := range results {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, results[i] = d.Save(context.Background(), sess, good("race@example.com"))
+			}()
 		}
-		tested++
-		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
-			// The goroutines wake together and the actor serves them in
-			// whatever order the scheduler gives, so the broken desk is
-			// caught on a share of the rounds; many rounds make that certain.
-			for round := range 40 {
-				synctest.Test(t, func(t *testing.T) {
-					d := NewDesk(clock.System{}, seed)
-					defer d.Close()
-					var wg sync.WaitGroup
-					results := make([]error, saves)
-					for i := range results {
-						wg.Add(1)
-						go func() {
-							defer wg.Done()
-							_, results[i] = d.Save(context.Background(), sess, good("race@example.com"))
-						}()
-						if i+1 < saves {
-							time.Sleep(delays[i] - delays[i+1]) // the next save's timer ends with this one's
-						}
-					}
-					wg.Wait()
-					var stored, rejected int
-					for _, err := range results {
-						var ve *ValidationError
-						switch {
-						case err == nil:
-							stored++
-						case errors.As(err, &ve) && ve.For("email") == "That email address is already saved.":
-							rejected++
-						default:
-							t.Errorf("unexpected error %v", err)
-						}
-					}
-					if stored != 1 || rejected != saves-1 {
-						t.Errorf("round %d: stored %d, rejected %d", round, stored, rejected)
-					}
-					if n := len(d.List(sess)); n != 1 {
-						t.Errorf("round %d: %d customers", round, n)
-					}
-				})
+		synctest.Wait() // both saves wait on their timers
+		release := make(chan struct{})
+		go d.do(func(*state) { <-release })
+		synctest.Wait() // the actor holds the step
+		time.Sleep(maxDelay)
+		synctest.Wait() // both timers ended; both saves wait for the actor
+		close(release)
+		wg.Wait()
+		var stored, rejected int
+		for _, err := range results {
+			var ve *ValidationError
+			switch {
+			case err == nil:
+				stored++
+			case errors.As(err, &ve) && ve.For("email") == "That email address is already saved.":
+				rejected++
+			default:
+				t.Errorf("unexpected error %v", err)
 			}
-		})
-	}
-	if tested == 0 {
-		t.Fatal("no seed has four decreasing delays")
-	}
+		}
+		if stored != 1 || rejected != saves-1 {
+			t.Errorf("stored %d, rejected %d", stored, rejected)
+		}
+		if n := len(d.List(sess)); n != 1 {
+			t.Errorf("%d customers", n)
+		}
+	})
 }
 
 // TestFinishedContextDrawsNoDelay saves with a context that is done already:

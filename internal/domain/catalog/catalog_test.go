@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -23,7 +24,7 @@ func TestDeterministic(t *testing.T) {
 	if !reflect.DeepEqual(a.products, b.products) {
 		t.Error("New(7) twice gave different products")
 	}
-	for i, size := range Sizes {
+	for _, size := range Sizes {
 		pa, _ := a.Packed(size)
 		pb, _ := b.Packed(size)
 		if pa.Hash != pb.Hash || !bytes.Equal(pa.Body, pb.Body) {
@@ -31,7 +32,7 @@ func TestDeterministic(t *testing.T) {
 		}
 		po, _ := other.Packed(size)
 		if po.Hash == pa.Hash {
-			t.Errorf("size %d (%d): New(8) packed to the same hash as New(7)", size, i)
+			t.Errorf("size %d: New(8) packed to the same hash as New(7)", size)
 		}
 	}
 	if reflect.DeepEqual(a.products[:1000], other.products[:1000]) {
@@ -207,6 +208,20 @@ func TestPacked(t *testing.T) {
 			t.Errorf("size %d: hash %q, want %q", size, p.Hash, want)
 		}
 		hashes[p.Hash] = true
+		keys := `{"size":` + strconv.Itoa(size) + `,"brands":[`
+		if !strings.HasPrefix(string(p.Body), keys) {
+			t.Errorf("size %d: body starts %.40q, want it to start %q", size, p.Body, keys)
+		}
+		order := []string{`"brands":`, `"categories":`, `"sku":`, `"name":`, `"brand":`, `"category":`, `"price":`, `"stock":`}
+		at := 0
+		for _, k := range order {
+			i := bytes.Index(p.Body[at:], []byte(k))
+			if i < 0 {
+				t.Errorf("size %d: key %s missing or out of order", size, k)
+				break
+			}
+			at += i + len(k)
+		}
 		var d struct {
 			Size       int      `json:"size"`
 			Brands     []string `json:"brands"`

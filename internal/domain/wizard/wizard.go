@@ -307,13 +307,13 @@ func key(host, port string) string {
 // Test tries host:port, both trimmed. It first validates step 3 for them and
 // returns a *[ValidationError] with Step 3 at once, without waiting, when
 // they fail. Otherwise it waits from 1 s to 3 s, drawn per test from the
-// seed, on the desk's clock. A host ending ".invalid", in any case, then fails with "Could
-// not reach <host>:<port>: no such host."; port 9 fails with "Could not reach
-// <host>:<port>: connection refused."; anything else succeeds and is
-// remembered for sess. Test returns ctx.Err() when ctx ends first and
-// [ErrClosed] when the desk closes first; a ctx that has ended already is
-// returned before any delay is drawn. A test is remembered by the host's
-// lower case and the port's number.
+// seed, on the desk's clock. A host ending ".invalid", in any case, then
+// fails with "Could not reach <host>:<port>: no such host."; port 9 fails
+// with "Could not reach <host>:<port>: connection refused."; anything else
+// succeeds and is remembered for sess. Test returns ctx.Err() when ctx ends
+// first and [ErrClosed] when the desk closes first; a ctx that has ended
+// already is returned before any delay is drawn. A test is remembered by the
+// host's lower case and the port's number.
 func (d *Desk) Test(ctx context.Context, sess session.ID, host, port string) error {
 	host, port = strings.TrimSpace(host), strings.TrimSpace(port)
 	if errs := Validate(3, Draft{Host: host, Port: port}); len(errs) > 0 {

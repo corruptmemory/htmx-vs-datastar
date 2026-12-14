@@ -66,7 +66,7 @@ func TestSearch(t *testing.T) {
 			if tt.rows >= 0 && len(got) != tt.rows {
 				t.Errorf("%d rows, want %d", len(got), tt.rows)
 			}
-			if w := searchtest.Rows(want); !equalRows(got, w) {
+			if w := searchtest.Rows(want); !searchtest.EqualRows(got, w) {
 				t.Errorf("rows:\n%q\nwant\n%q", got, w)
 			}
 			if tt.name == "a few matches" && (want.Total < 2 || want.Total > catalog.Limit) {
@@ -186,19 +186,6 @@ func search(t *testing.T, query string) (status, rows string) {
 		t.Fatalf("answer %.200q is not the rows then the status line out of band", rec.Body.String())
 	}
 	return m[2], m[1]
-}
-
-// equalRows reports whether a and b hold the same cells.
-func equalRows(a, b [][]string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if strings.Join(a[i], "\x00") != strings.Join(b[i], "\x00") || len(a[i]) != len(b[i]) {
-			return false
-		}
-	}
-	return true
 }
 
 // serve serves a GET of path from h and returns what it wrote.

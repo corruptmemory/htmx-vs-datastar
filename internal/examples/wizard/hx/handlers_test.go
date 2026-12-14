@@ -10,13 +10,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/corruptmemory/htmx-vs-datastar/internal/clock"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/wizard"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/wizard/wizardtest"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/session"
 )
 
@@ -48,20 +48,6 @@ func form(n int, edits url.Values) url.Values {
 	maps.Copy(f, valid[n])
 	maps.Copy(f, edits)
 	return f
-}
-
-// saveDraft keeps draft for sess at step, through the desk's MergeStep and
-// SetStep.
-func saveDraft(t *testing.T, desk *wizard.Desk, step int, draft wizard.Draft) {
-	t.Helper()
-	for n := 1; n < wizard.Steps; n++ {
-		if _, _, err := desk.MergeStep(sess, n, draft); err != nil {
-			t.Fatalf("MergeStep(%d): %v", n, err)
-		}
-	}
-	if err := desk.SetStep(sess, step); err != nil {
-		t.Fatalf("SetStep(%d): %v", step, err)
-	}
 }
 
 func TestHXMarkup(t *testing.T) {
@@ -120,7 +106,7 @@ func TestHXMarkup(t *testing.T) {
 			desk := wizard.NewDesk(clock.System{}, 1)
 			defer desk.Close()
 			if tt.step > 1 {
-				saveDraft(t, desk, tt.step, validDraft)
+				wizardtest.SaveDraft(t, desk, sess, tt.step, validDraft)
 			}
 			rec := serve(New(base, desk), request(t.Context(), "GET", "/", nil))
 			if rec.Code != http.StatusOK {
@@ -196,37 +182,38 @@ func TestHXBackKeepsTyped(t *testing.T) {
 		return d
 	}
 	tests := []struct {
-		name string
-		from int
-		form url.Values
-		want wizard.Draft
+		name    string
+		from    int
+		earlier bool // the form is of an earlier step than the draft's, and lands one before its own
+		form    url.Values
+		want    wizard.Draft
 	}{
-		{"step 3 keeps host and port, unchecked", 3,
+		{"step 3 keeps host and port, unchecked", 3, false,
 			url.Values{"host": {"bad host"}, "port": {"0"}},
 			edited(func(d *wizard.Draft) { d.Host, d.Port = "bad host", "0" })},
-		{"step 2 keeps an unticked digest", 2,
+		{"step 2 keeps an unticked digest", 2, false,
 			url.Values{"timeZone": {"Asia/Tokyo"}, "theme": {"light"}},
 			edited(func(d *wizard.Draft) { d.TimeZone, d.Theme, d.Digest = "Asia/Tokyo", "light", false })},
-		{"step 2 keeps a ticked digest", 2,
+		{"step 2 keeps a ticked digest", 2, false,
 			url.Values{"timeZone": {"UTC"}, "theme": {"system"}, "digest": {"on"}},
 			edited(func(d *wizard.Draft) { d.TimeZone, d.Theme, d.Digest = "UTC", "system", true })},
-		{"a form of an earlier step is merged as that step", 3,
+		{"a form of an earlier step is merged as that step", 3, true,
 			url.Values{"timeZone": {"Asia/Tokyo"}, "theme": {"light"}, "digest": {"on"}},
 			edited(func(d *wizard.Draft) { d.TimeZone, d.Theme, d.Digest = "Asia/Tokyo", "light", true })},
-		{"a form of step 1 keeps its fields while another tab is at step 3", 3,
+		{"a form of step 1 keeps its fields while another tab is at step 3", 3, true,
 			url.Values{"workspace": {"Other Ops"}, "email": {"other@example.com"}},
 			edited(func(d *wizard.Draft) { d.Workspace, d.Email = "Other Ops", "other@example.com" })},
-		{"no form changes nothing", 3, nil, validDraft},
-		{"step 4 has no fields", 4, nil, validDraft},
+		{"no form changes nothing", 3, false, nil, validDraft},
+		{"step 4 has no fields", 4, false, nil, validDraft},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			desk := wizard.NewDesk(clock.System{}, 1)
 			defer desk.Close()
-			saveDraft(t, desk, tt.from, validDraft)
+			wizardtest.SaveDraft(t, desk, sess, tt.from, validDraft)
 			// A form of step 1 or 2 lands one before its own step, not the draft's.
 			lands := tt.from - 1
-			if strings.HasPrefix(tt.name, "a form of ") {
+			if tt.earlier {
 				lands = 1
 			}
 			rec := serve(New(base, desk), request(t.Context(), "POST", "/back", tt.form))
@@ -368,7 +355,7 @@ func TestHXTest(t *testing.T) {
 				defer desk.Close()
 				saved := validDraft
 				saved.Host, saved.Port = "saved.example.com", "6543"
-				saveDraft(t, desk, 3, saved)
+				wizardtest.SaveDraft(t, desk, sess, 3, saved)
 				start := time.Now()
 				rec := serve(New(base, desk), request(t.Context(), "POST", "/test", tt.form))
 				if took := time.Since(start); tt.waits != (took >= time.Second) {
@@ -423,32 +410,11 @@ type goneCtx struct{ context.Context }
 func (goneCtx) Done() <-chan struct{} { return nil }
 func (goneCtx) Err() error            { return context.Canceled }
 
-// goneAfterWait is a context whose client leaves once the desk has waited on
-// it: Err reports nil until Done has been called, and the request canceled
-// after. A desk that checks Err before it waits sees a live request.
-type goneAfterWait struct {
-	context.Context
-	waited *atomic.Bool
-}
-
-func newGoneAfterWait(ctx context.Context) goneAfterWait {
-	return goneAfterWait{ctx, new(atomic.Bool)}
-}
-
-func (c goneAfterWait) Done() <-chan struct{} { c.waited.Store(true); return nil }
-
-func (c goneAfterWait) Err() error {
-	if c.waited.Load() {
-		return context.Canceled
-	}
-	return nil
-}
-
 func TestHXTestClientGoneAfterResult(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		desk := wizard.NewDesk(clock.System{}, 1)
 		defer desk.Close()
-		rec := serve(New(base, desk), request(newGoneAfterWait(t.Context()), "POST", "/test", form(3, nil)))
+		rec := serve(New(base, desk), request(wizardtest.NewGoneAfterWait(t.Context()), "POST", "/test", form(3, nil)))
 		// The test passed, but the request has ended, so it is answered as
 		// one that could not finish, as the Datastar columns answer it: 503,
 		// with no result. A 200 would have templ render for a canceled
@@ -491,7 +457,7 @@ func TestHXCreateOutOfOrder(t *testing.T) {
 				if tt.test {
 					serve(h, request(t.Context(), "POST", "/test", form(3, nil)))
 				}
-				saveDraft(t, desk, 4, tt.draft)
+				wizardtest.SaveDraft(t, desk, sess, 4, tt.draft)
 				rec := serve(h, request(t.Context(), "POST", "/step/4", url.Values{}))
 				body := html.UnescapeString(rec.Body.String())
 				if want := `<div id="wizard"><form id="step-` + strconv.Itoa(tt.shows) + `"`; rec.Code != http.StatusUnprocessableEntity || !strings.HasPrefix(body, want) {
@@ -518,7 +484,7 @@ func TestHXCreate(t *testing.T) {
 		defer desk.Close()
 		h := New(base, desk)
 		serve(h, request(t.Context(), "POST", "/test", form(3, nil)))
-		saveDraft(t, desk, 4, validDraft)
+		wizardtest.SaveDraft(t, desk, sess, 4, validDraft)
 		rec := serve(h, request(t.Context(), "POST", "/step/4", url.Values{}))
 		want := `<div id="wizard" class="wiz-done"><h2>Workspace Acme Ops is ready.</h2><a class="button" href="` + base + `/">Start over</a></div>`
 		if rec.Code != http.StatusOK || rec.Body.String() != want {
@@ -620,7 +586,7 @@ func TestHXBackLandsBeforeTheFormsStep(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			desk := wizard.NewDesk(clock.System{}, 1)
 			defer desk.Close()
-			saveDraft(t, desk, tt.draft, validDraft)
+			wizardtest.SaveDraft(t, desk, sess, tt.draft, validDraft)
 			rec := serve(New(base, desk), request(t.Context(), "POST", "/back", tt.form))
 			if want := `<div id="wizard"><form id="step-` + strconv.Itoa(tt.lands) + `"`; rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), want) {
 				t.Fatalf("POST /back = %d %.80q, want 200 and %s", rec.Code, rec.Body.String(), want)
@@ -673,16 +639,20 @@ func TestHXFocusAfterAStepChange(t *testing.T) {
 		status int
 		shows  int  // the step the answer shows
 		focus  bool // whether its heading takes focus
+		// autofocus is how many times the answer says autofocus: once on a
+		// heading that takes focus, once on the first invalid field, and none
+		// on an answer that leaves focus where it is.
+		autofocus int
 	}{
-		{"Next on step 1", 0, false, "/step/1", valid[1], http.StatusOK, 2, true},
-		{"Next on step 2", 2, false, "/step/2", valid[2], http.StatusOK, 3, true},
-		{"Next on step 3, tested", 3, true, "/step/3", valid[3], http.StatusOK, 4, true},
-		{"Back from step 2", 2, false, "/back", valid[2], http.StatusOK, 1, true},
-		{"Back from step 3", 3, false, "/back", valid[3], http.StatusOK, 2, true},
-		{"Back from step 4", 4, false, "/back", nil, http.StatusOK, 3, true},
-		{"Create, untested", 4, false, "/step/4", nil, http.StatusUnprocessableEntity, 3, true},
-		{"Next on step 3, untested", 3, false, "/step/3", valid[3], http.StatusUnprocessableEntity, 3, false},
-		{"Next on step 1, invalid", 0, false, "/step/1", form(1, url.Values{"email": {""}}), http.StatusUnprocessableEntity, 1, false},
+		{"Next on step 1", 0, false, "/step/1", valid[1], http.StatusOK, 2, true, 1},
+		{"Next on step 2", 2, false, "/step/2", valid[2], http.StatusOK, 3, true, 1},
+		{"Next on step 3, tested", 3, true, "/step/3", valid[3], http.StatusOK, 4, true, 1},
+		{"Back from step 2", 2, false, "/back", valid[2], http.StatusOK, 1, true, 1},
+		{"Back from step 3", 3, false, "/back", valid[3], http.StatusOK, 2, true, 1},
+		{"Back from step 4", 4, false, "/back", nil, http.StatusOK, 3, true, 1},
+		{"Create, untested", 4, false, "/step/4", nil, http.StatusUnprocessableEntity, 3, true, 1},
+		{"Next on step 3, untested", 3, false, "/step/3", valid[3], http.StatusUnprocessableEntity, 3, false, 0},
+		{"Next on step 1, invalid", 0, false, "/step/1", form(1, url.Values{"email": {""}}), http.StatusUnprocessableEntity, 1, false, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -694,7 +664,7 @@ func TestHXFocusAfterAStepChange(t *testing.T) {
 					serve(h, request(t.Context(), "POST", "/test", form(3, nil)))
 				}
 				if tt.draft > 0 {
-					saveDraft(t, desk, tt.draft, validDraft)
+					wizardtest.SaveDraft(t, desk, sess, tt.draft, validDraft)
 				}
 				rec := serve(h, request(t.Context(), "POST", tt.path, tt.form))
 				body := html.UnescapeString(rec.Body.String())
@@ -710,8 +680,8 @@ func TestHXFocusAfterAStepChange(t *testing.T) {
 				}
 				// htmx focuses the first [autofocus] in what it swaps in, so
 				// the heading is the only one when it takes focus.
-				if n := strings.Count(body, "autofocus"); tt.focus && n != 1 {
-					t.Errorf("autofocus appears %d times, want once, on the heading", n)
+				if n := strings.Count(body, "autofocus"); n != tt.autofocus {
+					t.Errorf("autofocus appears %d times, want %d", n, tt.autofocus)
 				}
 			})
 		})
