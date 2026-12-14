@@ -3,7 +3,7 @@
 // posts {lab: "client-state", column, state} to the parent window, at most
 // once every 100 ms, where state holds, for both libraries:
 //
-//   - url: the page's path and query;
+//   - url: the page's path, query and hash;
 //   - controls: [[name, value], ...], the values the page's named controls
 //     hold: each form's as its submission would send them, then those of
 //     named controls outside any form, leaving out buttons, unchecked
@@ -122,7 +122,7 @@
 
   function read() {
     const state = {
-      url: location.pathname + location.search,
+      url: location.pathname + location.search + location.hash,
       controls: controls(),
       disabled: describeAll("button[disabled], input[disabled], select[disabled], textarea[disabled], fieldset[disabled]"),
     };
@@ -169,6 +169,7 @@
     document.addEventListener(type, schedule);
   }
   window.addEventListener("popstate", schedule);
+  window.addEventListener("hashchange", schedule);
   schedule(); // the state on load
 
   // --- Keystroke timing (see above).

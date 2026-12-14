@@ -247,7 +247,7 @@ notes ▸
   when it changes; the lab streams snapshots to the state panel.
 - **Client state.** The pane layout (lab code, outside the example's package) adds a small script
   that reports client state to the parent page with `postMessage`. For both libraries: the URL's
-  path and query, the values of named controls inside and outside forms, and the disabled
+  path, query and hash, the values of named controls inside and outside forms, and the disabled
   controls. For Datastar, also the signals, read from a hidden element carrying
   `data-json-signals`; for htmx, also the elements that carry htmx's request class, and any
   `hx-live` state. The example's own source never contains this script.
