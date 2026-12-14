@@ -271,6 +271,24 @@ func TestListNewestFirstAndSnapshot(t *testing.T) {
 	})
 }
 
+// TestReadsCreateNoState reads a session that never saved: List and
+// Snapshot answer empty and keep no state for it.
+func TestReadsCreateNoState(t *testing.T) {
+	d := NewDesk(clock.System{}, 1)
+	defer d.Close()
+	if l := d.List(sess); l == nil || len(l) != 0 {
+		t.Errorf("List = %#v, want empty and not nil", l)
+	}
+	if m, _ := d.Snapshot(sess).(map[string]any); m["count"] != 0 {
+		t.Errorf("Snapshot = %v, want count 0", m)
+	}
+	var n int
+	d.do(func(st *state) { n = len(st.sessions) })
+	if n != 0 {
+		t.Errorf("reads allocated %d sessions", n)
+	}
+}
+
 func TestWatchSignalsChanges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := NewDesk(clock.System{}, 1)

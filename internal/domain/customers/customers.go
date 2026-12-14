@@ -156,7 +156,16 @@ func (d *Desk) do(fn func(*state)) bool {
 	return true
 }
 
-// sess returns the session's state, creating it.
+// customers returns the session's customers, oldest first, without creating
+// state for a session that has none. The caller must not modify them.
+func (st *state) customers(id session.ID) []Customer {
+	if ss := st.sessions[id]; ss != nil {
+		return ss.customers
+	}
+	return nil
+}
+
+// sess returns the session's state, creating it. Only writers call it.
 func (st *state) sess(id session.ID) *sessState {
 	ss, ok := st.sessions[id]
 	if !ok {
@@ -272,7 +281,7 @@ func validEmail(s string) bool {
 // Close it returns nil.
 func (d *Desk) List(sess session.ID) []Customer {
 	var out []Customer
-	d.do(func(st *state) { out = newestFirst(st.sess(sess).customers) })
+	d.do(func(st *state) { out = newestFirst(st.customers(sess)) })
 	return out
 }
 
@@ -288,7 +297,7 @@ func newestFirst(cs []Customer) []Customer {
 func (d *Desk) Snapshot(sess session.ID) any {
 	var out map[string]any
 	d.do(func(st *state) {
-		all := newestFirst(st.sess(sess).customers)
+		all := newestFirst(st.customers(sess))
 		out = map[string]any{"count": len(all), "customers": all[:min(len(all), snapshotMax)]}
 	})
 	if out == nil {
