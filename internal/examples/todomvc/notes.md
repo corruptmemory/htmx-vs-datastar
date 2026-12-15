@@ -377,8 +377,10 @@ Not adopted:
   delete of an item whose toggle was in flight, but not the click under Completed: the route's
   answer, sent before the click, came after it and showed an empty list while the server held Bread
   completed. With the route applied in the browser, 11,793 B / 5,183 B, 2,653 B and 841 B less than
-  with it on the server, the click under Completed passed, but the toggle-all box's answer, which
-  replaces the list, closed an edit opened while it was in flight.
+  with it on the server, the click under Completed passed, but two others failed: the toggle-all
+  box's answer, which replaces the list, closed an edit opened while it was in flight; and a box
+  clicked while an edit's save was open showed completed beside "3 items left", where the server
+  held two todos active.
 - **Datastar: each action answered with its own patch,** no stream: the page loaded the app with
   `@get('…/app')` and again at each `hashchange`, an add answered with an event stream of its
   signals and the app, every other action with the app as `text/html`, against `_title`: 24,368 B /
