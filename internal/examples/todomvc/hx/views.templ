@@ -83,7 +83,7 @@ templ Main(base string, list []todos.Todo) {
 // ToggleAll is the toggle-all box, checked exactly when every todo of list
 // is completed. A click posts the state it asks for to base +
 // "/todos/all/completed?completed=true" or "false" and is prevented, so the
-// box shows the server's state, which the answer brings.
+// box shows the server's state, which the stream's next message brings.
 templ ToggleAll(base string, list []todos.Todo) {
 	<input
 		id="toggle-all"

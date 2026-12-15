@@ -127,7 +127,8 @@ Answering each action with the app, and answering it into its own item, the reco
 are in The forms tried.
 
 - The app's section: `hx-sse:connect="…/stream"`, `hx-target:inherited="#main"
-  hx-swap:inherited="outerMorph"`, which the stream's messages and every control inherit, and
+  hx-swap:inherited="outerMorph"`, which hold for the section itself, so for the stream's messages,
+  and which every control inherits but the add form, which sets its own (`htmx.js:293`), and
   `hx-on="load, hashchange from:window -> this.dataset.route = location.hash; let f = ['#/active',
   '#/completed'].includes(location.hash) ? location.hash : '#/'; for (const a of
   this.querySelectorAll('.filters a')) a.classList.toggle('selected', a.hash == f)"`, which applies
@@ -172,7 +173,8 @@ are in The forms tried.
 - The form: `hx-post="…/todos" hx-sync="drop" hx-target="#todo-error" hx-swap="innerHTML"
   hx-on::before:request="this.elements.title.ariaBusy = 'true'"
   hx-on::finally:request="this.elements.title.ariaBusy = null; ctx.response?.status == 200 &&
-  this.reset()"`. Its answer goes to the error line: an add carried out answers 200 with no body,
+  this.reset()"`. Its own `hx-target` and `hx-swap` replace the section's inherited `#main` and
+  `outerMorph`, so its answer goes to the error line: an add carried out answers 200 with no body,
   which empties the line, keeping its node, and resets the form; a full list answers 409 with the
   copy, which htmx swaps as it swaps every status but 204 and 304 (`htmx.js:203`); an add of an
   empty title answers 204, which htmx does not swap. `htmx:finally:request` fires once the answer
@@ -193,11 +195,13 @@ are in The forms tried.
 
 Observed in the lab in headless Brave over HTTP/2, in a 1280 × 800 window with the three panes side
 by side, at 0 ms of latency unless stated. Each check is one Playwright script; keys are pressed on
-the focused element, and requests are the browser's request events. A second window is a second
-page of the same browser context, so the same lab session, opening the column's page itself. Bytes
-are the wire inspector's counts of response bodies (`/lab/stream/todomvc`); bytes sent are the
-browser's: the characters of each query after the `?` and each request body's size. Statements read
-from source say so: htmx 4.0.2's `dist/htmx.js`, and Datastar 1.0.5's `library/src/…`.
+the focused element, and requests are the browser's request events. Times are the browser's, from
+its request events or read from the page, unless they are said to be the wire's: the wire
+inspector's record of each request. A second window is a second page of the same browser context, so
+the same lab session, opening the column's page itself. Bytes are the wire inspector's counts of
+response bodies (`/lab/stream/todomvc`); bytes sent are the browser's: the characters of each query
+after the `?` and each request body's size. Statements read from source say so: htmx 4.0.2's
+`dist/htmx.js`, and Datastar 1.0.5's `library/src/…`.
 
 ### The standard sequence
 
@@ -217,15 +221,22 @@ Every pane ended with no todos, its main section and footer hidden. Bytes gzip o
 - Requests: 9 in each pane, the page, one stream and seven actions. Choosing a route sent nothing
   in any pane.
 - Each stream sent 8 events, the app on opening and again after each change. Re-sent whole in one
-  stream, the apps compress against each other: 13,847 B came to 926 B in ds-sdk, 11,548 B to
-  814 B in htmx. The same apps sent as the answers to htmx's actions, each compressed on its own,
-  came to 3,561 B (The forms tried).
+  stream, the apps compress against each other: 13,847 B came to 926 B in ds-sdk, 11,548 B to 814 B
+  in htmx. Sent instead as the answer to each of htmx's seven actions, one app fewer, the apps came
+  to 10,940 B, and to 3,561 B with each answer compressed on its own (The forms tried).
 - An event of the app with three todos, read from each stream with curl, was 2,297 B in ds-sdk and
-  1,869 B in htmx. Its framing was 49 B against 8 B: `event: datastar-patch-elements` and `data:
-  elements ` before each of its two lines, against one `data: `. The eleven controls' actions were
-  1,097 B against 771 B: `data-on:click__prevent="@post(&#39;…&#39;)"` and the like, against
+  1,869 B in htmx. Its framing was 49 B against 8 B: the line `event: datastar-patch-elements`, 31 B
+  with its line end, `data: elements ` before its one data line, 15 B, and three line ends, one of
+  them the SDK's extra blank line; against `data: ` and two line ends. The eleven controls' actions
+  were 1,097 B against 771 B: `data-on:click__prevent="@post(&#39;…&#39;)"` and the like, against
   `hx-post="…"` and, on the four boxes and the three edit fields, `hx-trigger`. Each item's
-  `data-class:editing` came to 120 B; htmx's footer carries `hx-swap-oob="outerMorph"`, 25 B.
+  `data-class:editing`, 40 B, came to 120 B for the three; htmx's messages carry nothing in its
+  place, its column giving the class back from one handler on the section, in the page, after each
+  swap (Configuration). The Datastar reference names no event that follows a patch of elements: the
+  `datastar-fetch` event's types are `started`, `finished`, `error`, `retrying` and `retries-failed`
+  ([actions](https://data-star.dev/reference/actions#events)), and `data-on-signal-patch` follows
+  signals; so the Datastar columns give the class back on each item, with `data-class`. htmx's
+  footer carries `hx-swap-oob="outerMorph"`, 25 B.
 - Datastar answered each add 200 `application/json`, `{"_error":"","_title":""}`, 25 B, 50 B with
   gzip; htmx answered each add 200 with no body. Every other action was answered 204 with no body.
 - Sent: Datastar's add sent `{"title":"Milk"}`, 16 B, against `title=Milk`, 10 B; a box and the
@@ -271,9 +282,9 @@ Every pane ended with no todos, its main section and footer hidden. Bytes gzip o
   was open: the item went and every box, the counter and the list matched the server, in every
   pane. A route chosen at 500 ms showed at once, its link selected, with no request; a box clicked
   under it at once matched the server. The first htmx form failed both (The forms tried).
-- **A second Enter**, at 500 ms, 150 ms after the first, while the add was open (it was answered 352
-  to 353 ms after the second Enter): one add was sent, the page and the server held one todo, and
-  the field was empty, in every pane.
+- **A second Enter**, at 500 ms, 150 ms after the first, while the add was open (the browser's
+  request for it ended 352 to 353 ms after the second Enter): one add was sent, the page and the
+  server held one todo, and the field was empty, in every pane.
 - **The add in flight,** at 500 ms: 150 ms after Enter the field was `aria-busy="true"`, its text
   `rgb(153, 153, 153)` against `rgb(17, 17, 17)`, holding the title, with focus; once the answer
   landed it was empty and no longer busy. Killed 150 ms into its wait, a Datastar add stayed busy
@@ -286,10 +297,12 @@ Every pane ended with no todos, its main section and footer hidden. Bytes gzip o
   in every pane.
 - **A double-click on the toggle-all arrow,** which todomvc-app-css draws from the "Mark all as
   complete" label, with three todos: no edit opened and nothing was logged; every todo ended
-  completed and every box, the counter and the list matched the server, in every pane. Datastar
-  aborted the first of the two toggle-all requests as the second was sent (`requestCancellation:
-  'auto'`). htmx's double-click handler looks for the item before anything else: without that, the
-  label, in no item, made it throw, and htmx logged `htmx:error: Cannot read properties of null`.
+  completed and every box, the counter and the list matched the server, in every pane. In each
+  Datastar pane one of the two toggle-all requests, both `?completed=true`, failed as aborted,
+  `net::ERR_ABORTED`: with `requestCancellation: 'auto'` a request aborts the open one of the same
+  method and URL (read from source, `plugins/actions/fetch.ts:58-62`). htmx's double-click handler
+  looks for the item before anything else: without that, the label, in no item, made it throw, and
+  htmx logged `htmx:error: Cannot read properties of null`.
 - **A hash the app does not route,** `#/elsewhere`, set from `#/` and from `#/active`, and the
   pane's own document reloaded under it: every todo shown, All selected, in every pane. Compared
   with the links' own hashes alone, such a hash selected no link, so each column falls back to All.
@@ -318,20 +331,23 @@ Every pane ended with no todos, its main section and footer hidden. Bytes gzip o
   completed cleared, every box matched the server.
 - **A toggle that is killed,** at 500 ms: item 1's box clicked and Kill 172 to 182 ms after its
   request was sent, while it waited; then item 2's box. Times are from the Kill. Datastar sent item
-  1's toggle again at 1,013 ms, and the wire shows it saved at 1,514 to 1,516 ms. htmx did not send
-  it again. Kill also ended each pane's stream, which each sent for again (Streams that drop). In
-  every pane, once no new request had shown for 3 s, every box matched the state panel.
+  1's toggle again at 1,013 ms; the wire shows it answered 204 at 1,514 ms, and the browser's
+  request ended at 1,516 ms, in both Datastar panes. htmx did not send it again. Kill also ended
+  each pane's stream, which each sent for again (Streams that drop). In every pane, once no new
+  request had shown for 3 s, every box matched the state panel.
 
 ### Streams that drop
 
 - **Kill**, with three todos shown, ended the pane's stream; at once a second window of the same lab
   session opened the column and added "From window 2". Times are from the Kill. Each Datastar pane
-  sent for its stream again at 1,014 to 1,016 ms, at 0 ms and at 500 ms of latency, Datastar
-  waiting `retryInterval`, 1 s, and showed the todo at 1,046 to 1,048 ms at 0 ms and 1,549 to
-  1,560 ms at 500 ms. Each htmx run sent two stream requests after the Kill, the second window's and
-  the pane's: at 49 and 529 ms at 0 ms, at 415 and 546 ms at 500 ms, hx-sse waiting 500 ms ±30%
-  (`hx-sse.js:14-18`, `:199-206`). The htmx pane showed the todo at 534 ms at 0 ms and 1,131 ms at
-  500 ms. A toggle then showed through the new stream, in every pane.
+  sent for its stream again at 1,014 to 1,016 ms, at 0 ms and at 500 ms of latency, Datastar waiting
+  `retryInterval`, 1 s, and showed the todo at 1,046 to 1,048 ms at 0 ms and 1,549 to 1,560 ms at
+  500 ms. Each htmx run sent two stream requests after the Kill, the second window's and the pane's,
+  the pane's after hx-sse's wait of 500 ms ±30% (`hx-sse.js:14-18`, `:199-206`): at 0 ms, the second
+  window's at 49 ms and the pane's at 529 ms; at 500 ms, the pane's at 415 ms and the second
+  window's at 546 ms, the wire showing the second window's page at 519 ms and the pane's stream at
+  916 ms. The htmx pane showed the todo at 534 ms at 0 ms and 1,131 ms at 500 ms. A toggle then
+  showed through the new stream, in every pane.
 
 ### Hand-made requests
 

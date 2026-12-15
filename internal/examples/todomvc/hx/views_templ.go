@@ -179,7 +179,7 @@ func Main(base string, list []todos.Todo) templ.Component {
 // ToggleAll is the toggle-all box, checked exactly when every todo of list
 // is completed. A click posts the state it asks for to base +
 // "/todos/all/completed?completed=true" or "false" and is prevented, so the
-// box shows the server's state, which the answer brings.
+// box shows the server's state, which the stream's next message brings.
 func ToggleAll(base string, list []todos.Todo) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

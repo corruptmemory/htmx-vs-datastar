@@ -275,7 +275,8 @@ var htmxStatus = map[Outcome]int{Done: http.StatusNoContent, Nothing: http.Statu
 // htmxAnswer reads the htmx column's answer. The add form puts its answer
 // in the error line: a refusal's body, or nothing for an add carried out,
 // which also resets the form, so the status alone says whether the field
-// is emptied. Every other answer the page reads carries no body.
+// is emptied. An action on an id the list does not hold is answered with
+// the app, which the page morphs in; every other answer carries no body.
 func htmxAnswer(t testing.TB, rec *httptest.ResponseRecorder, out Outcome, add bool) string {
 	t.Helper()
 	want := htmxStatus[out]
