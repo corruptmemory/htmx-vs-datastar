@@ -698,7 +698,9 @@
 
 /* TodoMVC's page styles itself from the vendored TodoMVC style sheet; this
    adds only its error line, under the new-todo field, of no height while
-   empty. */
+   empty, the new-todo field's look while its add is in flight, and the
+   routes: the page sets data-route to the URL's hash, and the items the
+   route does not show are hidden. */
 .todo-page .todo-error {
   margin: 0;
   padding: 0 16px 0 60px;
@@ -708,4 +710,13 @@
 
 .todo-page .todo-error:not(:empty) {
   padding-block: 8px;
+}
+
+.todo-page .new-todo[aria-busy="true"] {
+  color: #999;
+}
+
+.todo-page[data-route="#/active"] .todo-list li.completed,
+.todo-page[data-route="#/completed"] .todo-list li:not(.completed) {
+  display: none;
 }

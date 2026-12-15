@@ -59,7 +59,7 @@ func serveColumn(t *testing.T, name string, newHandler func(string, *todos.Store
 		todomvctest.Start(t, store, todomvctest.SessA)
 		out.page = todomvctest.Page(t, h, todomvctest.SessA)
 
-		s := todomvctest.OpenStream(t, h, todomvctest.SessA, todomvctest.StreamRequest("#/"))
+		s := todomvctest.OpenStream(t, h, todomvctest.SessA, todomvctest.StreamRequest())
 		for _, r := range []*http.Request{
 			c.Add("Tea"),
 			c.Add("   "),

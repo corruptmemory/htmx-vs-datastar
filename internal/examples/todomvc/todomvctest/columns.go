@@ -44,8 +44,7 @@ type Column struct {
 	// Add, SetCompleted, SetAllCompleted, Rename, Delete and
 	// ClearCompleted return the requests the page sends to add a todo with
 	// title, to set todo id completed or not, to set every todo so, to give
-	// todo id a title, to delete it, and to clear the completed todos, each
-	// with the page showing every todo, the route #/.
+	// todo id a title, to delete it, and to clear the completed todos.
 	Add             func(title string) *http.Request
 	SetCompleted    func(id string, completed bool) *http.Request
 	SetAllCompleted func(completed bool) *http.Request
@@ -58,32 +57,32 @@ type Column struct {
 	// way, or when an add's answer does not empty the field exactly when the
 	// add was carried out.
 	Answer func(t testing.TB, rec *httptest.ResponseRecorder, out Outcome, add bool) string
-	// Shows returns the todos and the footer that h shows sess under route,
-	// such as "#/active", beyond the page, which shows every todo: in
-	// Datastar the first event of a stream opened with that route, in htmx
-	// the answer to the request the route's link sends. The raw HTML comes
-	// last.
-	Shows func(t testing.TB, h http.Handler, sess session.ID, route string) ([]Todo, Footer, string)
+	// Shows returns the todos and the footer that h sends sess beyond the
+	// page: in Datastar the first event of a stream, in htmx the answer to
+	// a delete of a todo the list never held, which is the app as it
+	// stands. The raw HTML comes last.
+	Shows func(t testing.TB, h http.Handler, sess session.ID) ([]Todo, Footer, string)
 	// HandMade are requests the page never sends whose input is malformed.
 	// Each must be answered 400 and change nothing.
 	HandMade []*http.Request
 }
 
 // Datastar returns the Datastar column called name, served at base by the
-// handler new makes. Its add posts the signals, {"title": …}, to /todos; a
-// toggle box posts to /todos/<id>/completed?completed=true or false, the
-// toggle-all box to /todos/all/completed?completed=…, an edit posts
-// {"title": …} to /todos/<id>/title, a destroy button deletes /todos/<id>
-// and "Clear completed" deletes /todos/completed, the others carrying the
-// signals as the page sends them. Its stream is GET /stream with the
-// route as the signal filter. An add carried out is answered 200
-// application/json, signals that empty the field, title, and the error
+// handler new makes. Its add posts the field's text as the signal title,
+// {"title": …}, to /todos; a toggle box posts to
+// /todos/<id>/completed?completed=true or false, the toggle-all box to
+// /todos/all/completed?completed=…, an edit posts {"title": …} to
+// /todos/<id>/title, a destroy button deletes /todos/<id> and "Clear
+// completed" deletes /todos/completed, the others carrying the signals as
+// the page sends them, none, every signal of the page being local. Its
+// stream is GET /stream. An add carried out is answered 200
+// application/json, signals that empty the field, _title, and the error
 // line, _error; an add to a full list sets the error line alone; an add of
 // an empty title, and every other action carried out, is answered 204 with
 // no body, the stream bringing the change.
 func Datastar(name, base string, new func(string, *todos.Store) http.Handler) Column {
 	const jsonCT = "application/json"
-	signals := `{"title":""}`
+	signals := `{}`
 	return Column{
 		Name: name,
 		Base: base,
@@ -109,9 +108,9 @@ func Datastar(name, base string, new func(string, *todos.Store) http.Handler) Co
 			return Request("DELETE", "/todos/completed?datastar="+url.QueryEscape(signals), "", "")
 		},
 		Answer: datastarAnswer,
-		Shows: func(t testing.TB, h http.Handler, sess session.ID, route string) ([]Todo, Footer, string) {
+		Shows: func(t testing.TB, h http.Handler, sess session.ID) ([]Todo, Footer, string) {
 			t.Helper()
-			s := OpenStream(t, h, sess, StreamRequest(route))
+			s := OpenStream(t, h, sess, StreamRequest())
 			defer s.Close()
 			events := s.Events(t)
 			if len(events) != 1 {
@@ -126,6 +125,8 @@ func Datastar(name, base string, new func(string, *todos.Store) http.Handler) Co
 			Request("POST", "/todos", jsonCT, ``),
 			Request("POST", "/todos/1/title", jsonCT, `{"title":`),
 			Request("POST", "/todos/1/title", jsonCT, `["Milk"]`),
+			Request("POST", "/todos/1/title", jsonCT, `{}`),
+			Request("POST", "/todos/1/title", jsonCT, `{"title":null}`),
 			Request("POST", "/todos/x/title", jsonCT, `{"title":"Milk"}`),
 			Request("POST", "/todos/1/completed?completed=maybe", jsonCT, signals),
 			Request("POST", "/todos/1/completed", jsonCT, signals),
@@ -136,17 +137,14 @@ func Datastar(name, base string, new func(string, *todos.Store) http.Handler) Co
 			Request("POST", "/todos/all/completed?completed=yes", jsonCT, signals),
 			Request("DELETE", "/todos/x", "", ""),
 			Request("DELETE", "/todos/-2", "", ""),
-			Request("GET", "/stream?datastar="+url.QueryEscape(`{"filter":`), "", ""),
-			Request("GET", "/stream?datastar="+url.QueryEscape(`{"filter":3}`), "", ""),
 		},
 	}
 }
 
-// StreamRequest returns the request a Datastar page sends for its stream
-// under route, such as "#/active": the route is the signal filter.
-func StreamRequest(route string) *http.Request {
-	b, _ := json.Marshal(map[string]string{"filter": route})
-	return httptest.NewRequest("GET", "/stream?datastar="+url.QueryEscape(string(b)), nil)
+// StreamRequest returns the request a Datastar page sends for its stream,
+// with the signals it sends, none.
+func StreamRequest() *http.Request {
+	return httptest.NewRequest("GET", "/stream?datastar="+url.QueryEscape(`{}`), nil)
 }
 
 // datastarAnswer reads a Datastar column's answer: 200 application/json
@@ -177,19 +175,18 @@ func datastarAnswer(t testing.TB, rec *httptest.ResponseRecorder, out Outcome, a
 	if !ok || line == nil {
 		t.Fatalf("answer %q sets no _error signal", rec.Body.String())
 	}
-	title, emptied := signals["title"]
+	title, emptied := signals["_title"]
 	if want := out == Done; emptied != want || emptied && (title == nil || *title != "") {
 		t.Errorf("answer %q: want the field emptied: %v", rec.Body.String(), want)
 	}
 	if len(signals) > 2 || len(signals) == 2 && !emptied {
-		t.Errorf("answer %q sets signals beyond _error and title", rec.Body.String())
+		t.Errorf("answer %q sets signals beyond _error and _title", rec.Body.String())
 	}
 	return *line
 }
 
-// PaneURL is the URL htmx sends as HX-Current-URL for a pane at base showing
-// route.
-func PaneURL(base, route string) string { return "https://127.0.0.1:8445" + base + "/" + route }
+// PaneURL is the URL htmx sends as HX-Current-URL for a pane at base.
+func PaneURL(base string) string { return "https://127.0.0.1:8445" + base + "/" }
 
 // HTMX returns the htmx column, served at base by the handler new makes. Its
 // add posts the form field title to /todos; a toggle box posts to
@@ -197,7 +194,7 @@ func PaneURL(base, route string) string { return "https://127.0.0.1:8445" + base
 // /todos/all/completed?completed=…, an edit posts its field title to
 // /todos/<id>/title, a destroy button deletes /todos/<id> and "Clear
 // completed" deletes /todos/completed. Each request carries the pane's URL
-// in HX-Current-URL, whose fragment is the route. An action carried out is
+// in HX-Current-URL, as htmx sends it. An action carried out is
 // answered 200 text/html, an add of an empty title 204 with no body, an add
 // to a full list 409 with [Full] as its body, which the form puts in the
 // error line, and an id the list does not hold 404. An add answered 200
@@ -206,7 +203,7 @@ func HTMX(base string, new func(string, *todos.Store) http.Handler) Column {
 	const form = "application/x-www-form-urlencoded"
 	at := func(r *http.Request) *http.Request {
 		r.Header.Set("HX-Request", "true")
-		r.Header.Set("HX-Current-URL", PaneURL(base, ""))
+		r.Header.Set("HX-Current-URL", PaneURL(base))
 		return r
 	}
 	return Column{
@@ -228,17 +225,16 @@ func HTMX(base string, new func(string, *todos.Store) http.Handler) Column {
 		Delete:         func(id string) *http.Request { return at(Request("DELETE", "/todos/"+id, "", "")) },
 		ClearCompleted: func() *http.Request { return at(Request("DELETE", "/todos/completed", "", "")) },
 		Answer:         htmxAnswer,
-		Shows: func(t testing.TB, h http.Handler, sess session.ID, route string) ([]Todo, Footer, string) {
+		Shows: func(t testing.TB, h http.Handler, sess session.ID) ([]Todo, Footer, string) {
 			t.Helper()
-			r := FilterRequest(base, route)
-			rec := Serve(h, sess, r)
-			if rec.Code != http.StatusOK {
-				t.Fatalf("GET /todos under %q = %d %.200q, want 200", route, rec.Code, rec.Body.String())
+			rec := Serve(h, sess, at(Request("DELETE", "/todos/999999", "", "")))
+			if rec.Code != http.StatusNotFound {
+				t.Fatalf("DELETE /todos/999999 = %d %.200q, want 404", rec.Code, rec.Body.String())
 			}
 			raw := rec.Body.String()
 			f, ok := ParseFooter(t, raw)
 			if !ok {
-				t.Fatalf("answer under %q carries no footer: %.300q", route, raw)
+				t.Fatalf("answer carries no footer: %.300q", raw)
 			}
 			return ParseTodos(t, raw), f, raw
 		},
@@ -246,6 +242,8 @@ func HTMX(base string, new func(string, *todos.Store) http.Handler) Column {
 			at(Request("POST", "/todos", form, "title=%zz")),
 			at(Request("POST", "/todos", form, "title=Milk&title=Bread")),
 			at(Request("POST", "/todos/1/title", form, "title=a&title=b")),
+			at(Request("POST", "/todos/1/title", form, "")),
+			at(Request("POST", "/todos/1/title", form, "name=Milk")),
 			at(Request("POST", "/todos/x/title", form, "title=Milk")),
 			at(Request("POST", "/todos/1/completed?completed=maybe", "", "")),
 			at(Request("POST", "/todos/1/completed", "", "")),
@@ -258,15 +256,6 @@ func HTMX(base string, new func(string, *todos.Store) http.Handler) Column {
 			at(Request("DELETE", "/todos/-2", "", "")),
 		},
 	}
-}
-
-// FilterRequest returns the request an htmx page at base sends when its
-// route becomes route, such as "#/active".
-func FilterRequest(base, route string) *http.Request {
-	r := httptest.NewRequest("GET", "/todos", nil)
-	r.Header.Set("HX-Request", "true")
-	r.Header.Set("HX-Current-URL", PaneURL(base, route))
-	return r
 }
 
 // htmxStatus is the status the htmx column answers each outcome with.

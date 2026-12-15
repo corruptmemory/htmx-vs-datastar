@@ -69,6 +69,7 @@ var (
 	itemRE      = regexp.MustCompile(`(?s)<li\b([^>]*)>\s*<div class="view">(.*?)</li>`)
 	toggleRE    = regexp.MustCompile(`<input class="toggle" type="checkbox"([^>]*)>`)
 	actionRE    = regexp.MustCompile(`/todos/(\d+)/completed\?completed=(true|false)`)
+	allActionRE = regexp.MustCompile(`/todos/all/completed\?completed=(true|false)`)
 	labelRE     = regexp.MustCompile(`(?s)<label>(.*?)</label>`)
 	destroyRE   = regexp.MustCompile(`<button class="destroy"([^>]*)></button>`)
 	editRE      = regexp.MustCompile(`<input class="edit" value="([^"]*)"`)
@@ -134,7 +135,25 @@ func ParseMain(t testing.TB, s string) (Main, bool) {
 	if box == nil || !allLabelRE.MatchString(s) {
 		t.Fatalf("main section without a toggle-all box labelled \"Mark all as complete\": %.300q", s)
 	}
-	return Main{Hidden: hiddenRE.MatchString(m[1]), AllChecked: checkedRE.MatchString(box[1]), Todos: ParseTodos(t, s)}, true
+	checked := CheckToggleAll(t, box[0])
+	return Main{Hidden: hiddenRE.MatchString(m[1]), AllChecked: checked, Todos: ParseTodos(t, s)}, true
+}
+
+// CheckToggleAll reads box, the toggle-all box's tag, and returns whether it
+// is checked. Its action must ask for the state it lacks,
+// /todos/all/completed?completed=false when checked and =true when not;
+// CheckToggleAll fails t otherwise.
+func CheckToggleAll(t testing.TB, box string) bool {
+	t.Helper()
+	checked := checkedRE.MatchString(box)
+	action := allActionRE.FindStringSubmatch(box)
+	if action == nil {
+		t.Fatalf("toggle-all box %q sends no state to /todos/all/completed", box)
+	}
+	if action[1] != strconv.FormatBool(!checked) {
+		t.Errorf("toggle-all box, checked %v, asks for completed=%s", checked, action[1])
+	}
+	return checked
 }
 
 // ParseFooter reads the footer in s, if s holds one. The footer must hold

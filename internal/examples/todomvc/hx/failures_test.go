@@ -8,6 +8,4 @@ import (
 
 func TestWriteFailureLogged(t *testing.T) { todomvctest.CheckWriteFailure(t, column) }
 
-func TestClosedStore(t *testing.T) {
-	todomvctest.CheckClosed(t, column, todomvctest.FilterRequest(base, "#/active"))
-}
+func TestClosedStore(t *testing.T) { todomvctest.CheckClosed(t, column) }

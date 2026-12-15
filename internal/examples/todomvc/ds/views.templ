@@ -8,14 +8,19 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
 )
 
-// Page is TodoMVC at base, showing list under the route #/: the new-todo
-// field, focused on load, an empty error line, and [App]. The route is the
-// local signal _filter, the URL's hash, which follows each hashchange. The
-// page keeps a stream open at base + "/stream", carrying the route as the
-// signal filter, and opens it again whenever the route changes, the same
-// URL aborting the stream before it; its patches replace the app. Enter in
-// the new-todo field posts the signals, its title, to base + "/todos",
-// unless an add is still in flight, while the local signal _adding is true.
+// Page is TodoMVC at base, showing list: the new-todo field, focused on
+// load, an empty error line, and [App]. The route is the local signal
+// _filter, the URL's hash, which follows each hashchange; the page applies
+// it in the browser, as the section's attribute data-route, by which the
+// style sheet hides the items the route does not show, and as the class
+// selected on the route's link. The page keeps a stream open at base +
+// "/stream", whose patches replace the app. The new-todo field's text is
+// the local signal _title. Enter in the field posts it as the signal title
+// to base + "/todos", unless an add is still in flight, while the local
+// signal _adding is true and the field is aria-busy. A double-click on a
+// todo's label opens its edit field, focused with the caret at its end.
+// Enter ends the edit, keeping the text, and Escape puts the title back;
+// either moves focus to the new-todo field.
 templ Page(base string, list []todos.Todo) {
 	@lab.DatastarPage("TodoMVC") {
 		<link rel="stylesheet" href="/static/vendor/todomvc/index.css"/>
@@ -25,15 +30,19 @@ templ Page(base string, list []todos.Todo) {
 			class="todoapp todo-page"
 			data-signals="{_editing: '', _error: '', _filter: location.hash}"
 			data-on:hashchange__window="$_filter = location.hash"
-			data-effect={ fmt.Sprintf("@get('%s/stream', {payload: {filter: $_filter}, retry: 'always', retryMaxCount: Infinity, retryMaxWait: 5000})", base) }
+			data-attr:data-route="$_filter"
+			data-effect="for (const a of el.querySelectorAll('.filters a')) a.classList.toggle('selected', a.hash == ($_filter || '#/'))"
+			data-init={ fmt.Sprintf("@get('%s/stream', {retry: 'always', retryMaxCount: Infinity, retryMaxWait: 5000})", base) }
+			data-on:dblclick="const li = evt.target.closest('li'); if (evt.target.tagName == 'LABEL' && li) { li.classList.add('editing'); $_editing = li.id; const e = li.querySelector('.edit'); e.focus(); e.selectionStart = e.selectionEnd = e.value.length }"
+			data-on:keydown="const e = evt.target; if (e.classList.contains('edit') && (evt.key == 'Enter' || evt.key == 'Escape')) { if (evt.key == 'Escape') e.value = e.defaultValue; document.querySelector('.new-todo').focus() }"
 		>
 			<header class="header">
 				<h1>todos</h1>
-				// data-bind creates the title signal.
-				<input class="new-todo" placeholder="What needs to be done?" autofocus data-bind:title data-indicator:_adding data-on:keydown={ fmt.Sprintf("evt.key == 'Enter' && !$_adding && @post('%s/todos')", base) }/>
+				// data-bind creates the _title signal.
+				<input class="new-todo" placeholder="What needs to be done?" autofocus data-bind:_title data-indicator:_adding data-attr:aria-busy="$_adding && 'true'" data-on:keydown={ fmt.Sprintf("evt.key == 'Enter' && !$_adding && @post('%s/todos', {payload: {title: $_title}})", base) }/>
 				<p class="todo-error" role="status" data-text="$_error"></p>
 			</header>
-			@App(base, list, All)
+			@App(base, list)
 		</section>
 		<footer class="info">
 			<p>Double-click to edit a todo</p>
@@ -41,12 +50,14 @@ templ Page(base string, list []todos.Todo) {
 	}
 }
 
-// App is list under route f: the main section, with the toggle-all box and
-// the todos f shows, and the footer, with the counter, the routes' links
-// and "Clear completed". Both are hidden while list is empty; "Clear
-// completed" is hidden while no todo is completed, and the toggle-all box
-// is checked exactly when every todo is. Their ids, "main" and "footer",
-// are what a patch matches them by.
+// App is list: the main section, with the toggle-all box and every todo,
+// each completed one with the class completed, and the footer, with the
+// counter, the routes' links, All selected, and "Clear completed". Both
+// are hidden while list is empty; "Clear completed" is hidden while no
+// todo is completed, and the toggle-all box is checked exactly when every
+// todo is. Their ids, "main" and "footer", are what a patch matches them
+// by; a patch leaves the page's links as they are, with the route's
+// selected.
 //
 // A click on a box posts the state it asks for to base +
 // "/todos/<id>/completed?completed=true" or "false", or for the toggle-all
@@ -55,48 +66,40 @@ templ Page(base string, list []todos.Todo) {
 // button deletes base + "/todos/<id>", and "Clear completed" deletes base +
 // "/todos/completed".
 //
-// A double-click on a todo's label opens its edit field, focused with the
-// caret at its end; the local signal _editing holds the item's id, so the
-// item keeps its class editing through patches. Enter ends the edit,
-// keeping the text, and Escape puts the title back; either moves focus to
-// the new-todo field. The edit field's blur closes it and, when its text
-// differs from the title, posts the text as the signal title to base +
+// An item's class editing follows the local signal _editing, which holds
+// the id of the item being edited, so the item keeps it through patches.
+// The edit field's blur closes it and, when its text differs from the
+// title, posts the text as the signal title to base +
 // "/todos/<id>/title".
-templ App(base string, list []todos.Todo, f Filter) {
+templ App(base string, list []todos.Todo) {
 	<section id="main" class="main" hidden?={ len(list) == 0 }>
 		<input id="toggle-all" class="toggle-all" type="checkbox" checked?={ allCompleted(list) } data-on:click__prevent={ fmt.Sprintf("@post('%s/todos/all/completed?completed=%t')", base, !allCompleted(list)) }/>
 		<label for="toggle-all">Mark all as complete</label>
-		<ul
-			class="todo-list"
-			data-on:dblclick="const li = evt.target.closest('li'); if (evt.target.tagName == 'LABEL' && li) { li.classList.add('editing'); $_editing = li.id; const e = li.querySelector('.edit'); e.focus(); e.selectionStart = e.selectionEnd = e.value.length }"
-			data-on:keydown="const e = evt.target; if (e.classList.contains('edit') && (evt.key == 'Enter' || evt.key == 'Escape')) { if (evt.key == 'Escape') e.value = e.defaultValue; document.querySelector('.new-todo').focus() }"
-		>
+		<ul class="todo-list">
 			for _, td := range list {
-				if f.Shows(td) {
-					<li
-						id={ "todo-" + strconv.Itoa(td.ID) }
-						if td.Completed {
-							class="completed"
-						}
-						data-class:editing="$_editing == el.id"
-					>
-						<div class="view">
-							<input class="toggle" type="checkbox" checked?={ td.Completed } data-on:click__prevent={ fmt.Sprintf("@post('%s/todos/%d/completed?completed=%t')", base, td.ID, !td.Completed) }/>
-							<label>{ td.Title }</label>
-							<button class="destroy" data-on:click={ fmt.Sprintf("@delete('%s/todos/%d')", base, td.ID) }></button>
-						</div>
-						<input class="edit" value={ td.Title } data-on:blur={ fmt.Sprintf("$_editing = ''; el.value != el.defaultValue && @post('%s/todos/%d/title', {payload: {title: el.value}})", base, td.ID) }/>
-					</li>
-				}
+				<li
+					id={ "todo-" + strconv.Itoa(td.ID) }
+					if td.Completed {
+						class="completed"
+					}
+					data-class:editing="$_editing == el.id"
+				>
+					<div class="view">
+						<input class="toggle" type="checkbox" checked?={ td.Completed } data-on:click__prevent={ fmt.Sprintf("@post('%s/todos/%d/completed?completed=%t')", base, td.ID, !td.Completed) }/>
+						<label>{ td.Title }</label>
+						<button class="destroy" data-on:click={ fmt.Sprintf("@delete('%s/todos/%d')", base, td.ID) }></button>
+					</div>
+					<input class="edit" value={ td.Title } data-on:blur={ fmt.Sprintf("$_editing = ''; el.value != el.defaultValue && @post('%s/todos/%d/title', {payload: {title: el.value}})", base, td.ID) }/>
+				</li>
 			}
 		</ul>
 	</section>
 	<footer id="footer" class="footer" hidden?={ len(list) == 0 }>
 		<span class="todo-count"><strong>{ strconv.Itoa(active(list)) }</strong>{ " " + itemsLeft(active(list)) }</span>
-		<ul class="filters">
-			<li><a href="#/" if f == All { class="selected" }>All</a></li>
-			<li><a href="#/active" if f == Active { class="selected" }>Active</a></li>
-			<li><a href="#/completed" if f == Completed { class="selected" }>Completed</a></li>
+		<ul class="filters" data-ignore-morph>
+			<li><a href="#/" class="selected">All</a></li>
+			<li><a href="#/active">Active</a></li>
+			<li><a href="#/completed">Completed</a></li>
 		</ul>
 		<button class="clear-completed" hidden?={ active(list) == len(list) } data-on:click={ fmt.Sprintf("@delete('%s/todos/completed')", base) }>Clear completed</button>
 	</footer>

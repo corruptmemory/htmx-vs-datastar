@@ -1,11 +1,11 @@
-TodoMVC, as its [app spec](https://github.com/tastejs/todomvc/blob/master/app-spec.md) (MIT) describes
-it, in full, with one departure: the todos live on the server, a list for each lab session and
-column, not in the browser's `localStorage`. As the app spec asks, an edit in progress is not kept
-across a reload. The page is the app spec's structure, with the class names that the TodoMVC style
-sheet, [todomvc-app-css](https://github.com/tastejs/todomvc-app-css) 2.4.3 (CC-BY-4.0), expects; the
-sheet is vendored unchanged and linked from this example's pages alone, since it styles `body`. The
-example's one addition, its error line, is styled in `components.css` under the example's page,
-`.todo-page`.
+TodoMVC, as its [app spec](https://github.com/tastejs/todomvc/blob/master/app-spec.md) (MIT)
+describes it, in full, with one departure: the todos live on the server, a list for each lab session
+and column, not in the browser's `localStorage`. As the app spec asks, an edit in progress is not
+kept across a reload. The page is the app spec's structure, with the class names that the TodoMVC
+style sheet, [todomvc-app-css](https://github.com/tastejs/todomvc-app-css) 2.4.3 (CC-BY-4.0),
+expects; the sheet is vendored unchanged and linked from this example's pages alone, since it styles
+`body`. `components.css` adds, under the example's page, `.todo-page`, the error line, the new-todo
+field's look while an add is in flight, and the two rules that hide the items a route does not show.
 
 Enter in the new-todo field adds a todo and empties the field. A title loses its control characters
 and outer spaces and is cut to 200 code points; a title left empty adds nothing and leaves the field
@@ -28,11 +28,14 @@ the session's todos; Reset empties them.
 
 **Both columns.**
 
-- The server applies the route. A hash never reaches the server with a page's request, so the page
-  is rendered under `#/`; under another route, the first answer after it loads shows that route's
-  todos and selects its link. Datastar sends the route to its stream as the signal `filter`; htmx
-  sends the page's URL, hash included, in its `HX-Current-URL` header, from which the server reads
-  the route.
+- The browser applies the route; the server never learns it. The page sets the attribute
+  `data-route` on its section to the URL's hash when it loads and at each `hashchange`, and the
+  class `selected` on the route's link. `components.css` hides `li.completed` under `#/active` and
+  `li:not(.completed)` under `#/completed`. The server sends every todo, each completed one with the
+  class `completed` that the app spec asks for, and the link All selected; every answer leaves the
+  page's links alone, by `data-ignore-morph` in Datastar and `hx-morph-skip` in htmx, so the route's
+  link stays selected. A route change sends no request. The server applying the route is measured in
+  The forms tried.
 - A box sends the state it asks for, `?completed=true` or `false`, never "toggle", so a request sent
   twice leaves the same state. Its click is prevented, so it shows only what the server last sent,
   and a click changes it once the answer that has the change arrives. The toggle-all box does the
@@ -40,38 +43,48 @@ the session's todos; Reset empties them.
 - An edit saves from its field's blur alone. Enter moves focus to the new-todo field, which ends
   the edit by that blur; Escape puts the title back first, so the blur finds nothing changed and
   sends nothing. One edit therefore sends at most one save. A double-click and a key in an edit
-  field are handled by one handler each on the list, as events bubble up to it.
+  field are handled by one handler each on the app's section, as events bubble up to it, so the
+  patches and answers that carry the list carry no handler.
 - Requests the page never sends: an id that is not a whole number of 0 or more gives 400 `bad todo
-  id`, a `completed` other than `true` or `false` gives 400, an id the list does not hold gives 404,
-  and anything asked of a closed store 503.
+  id`, a `completed` other than `true` or `false` gives 400, an edit's save with no title at all,
+  signals without `title` or a form without the field, gives 400 where it would otherwise save an
+  empty title and delete the todo, an id the list does not hold gives 404, and anything asked of a
+  closed store 503.
 - An add to a full list: Datastar answers 200 with the error line as a signal, since it patches
   nothing from any other status; htmx answers 409 with the copy.
 - While an add is in flight, a second Enter sends nothing. The field empties only when the answer
   arrives, so that a refused add keeps its text; until then a second Enter would send the same
-  title again.
+  title again. So that the wait shows, the field is `aria-busy="true"` while the add is in flight,
+  and `components.css` greys its text under `.todo-page .new-todo[aria-busy="true"]`.
 
 **Datastar.** The columns follow Datastar's [TodoMVC](https://data-star.dev/examples/todomvc)
 example: a section that keeps a stream open, a stream that sends the whole app after each change,
-an `@post` or `@delete` for each control, and a box whose click is prevented. That example keeps its
-filter on the server, chosen by buttons, and its blur cancels an edit; these columns follow the app
-spec instead, with the hash routes and a blur that saves. Its add field is emptied as the add is
-sent; here the answer empties it, so a refused add keeps the text. The stream's options are the
-[actions](https://data-star.dev/reference/actions#options) reference's; the one handler on the list
-for each event is [event bubbling](https://data-star.dev/examples/event_bubbling)'s.
+an `@post` or `@delete` for each control, and a box whose click is prevented. Where they depart from
+it is in Findings, Datastar's TodoMVC. The stream's options are the
+[actions](https://data-star.dev/reference/actions#options) reference's; the one handler on the app's
+section for each event is [event bubbling](https://data-star.dev/examples/event_bubbling)'s.
 
-- The stream: `data-effect="@get('…/stream', {payload: {filter: $_filter}, retry: 'always',
-  retryMaxCount: Infinity, retryMaxWait: 5000})"` on the app's section. The retry options replace
-  `retry: 'auto'`, which does not reopen a stream the server ends cleanly, `retryMaxCount: 10`,
-  which ends the stream for good at its eleventh drop, and `retryMaxWait: 30000`, as the live
-  dashboard's and the shared live list's streams do. `payload` replaces the signals the request
-  would carry with the route alone. `data-effect` in place of `data-init` runs the `@get` again
-  whenever `_filter` changes; the URL is the same, so `requestCancellation: 'auto'`, kept, aborts
-  the stream under the old route (`fetch.ts:58-63`). `openWhenHidden` keeps its default, `false`
-  for `@get`.
+- The stream: `data-init="@get('…/stream', {retry: 'always', retryMaxCount: Infinity,
+  retryMaxWait: 5000})"` on the app's section. The retry options replace `retry: 'auto'`, which
+  does not reopen a stream the server ends cleanly, `retryMaxCount: 10`, which ends the stream for
+  good at its eleventh drop, and `retryMaxWait: 30000`, as the live dashboard's and the shared live
+  list's streams do. `openWhenHidden` keeps its default, `false` for `@get`. The stream sends the
+  page's signals, none, as `?datastar=%7B%7D`, and reads nothing from them.
 - `data-signals="{_editing: '', _error: '', _filter: location.hash}"` on the section, with
-  `data-on:hashchange__window="$_filter = location.hash"`. The new-todo field is `data-bind:title`,
-  which creates the `title` signal, `data-indicator:_adding` and `data-on:keydown="evt.key ==
-  'Enter' && !$_adding && @post('…/todos')"`; the error line is `data-text="$_error"`.
+  `data-on:hashchange__window="$_filter = location.hash"`, `data-attr:data-route="$_filter"` and
+  `data-effect="for (const a of el.querySelectorAll('.filters a')) a.classList.toggle('selected',
+  a.hash == ($_filter || '#/'))"`, which apply the route
+  ([data-attr](https://data-star.dev/reference/attributes#data-attr),
+  [data-effect](https://data-star.dev/reference/attributes#data-effect)). The footer's
+  `<ul class="filters">` carries `data-ignore-morph`
+  ([data-ignore-morph](https://data-star.dev/reference/attributes#data-ignore-morph)).
+- The new-todo field is `data-bind:_title`, which creates the local `_title` signal,
+  `data-indicator:_adding`, `data-attr:aria-busy="$_adding && 'true'"` and `data-on:keydown="evt.key
+  == 'Enter' && !$_adding && @post('…/todos', {payload: {title: $_title}})"`; the error line is
+  `data-text="$_error"`. Every signal of the page is local, so an action sends `{}` and a `@delete`
+  `?datastar=%7B%7D`; the add sends the field's text alone, as the signal `title`, in its `payload`,
+  as an edit's save sends its field's. `data-attr` writes `aria-busy=""` for `true`, so the
+  expression gives the string `'true'`, and `false`, which removes the attribute.
 - `_adding` guards the add, as in the shared live list's add form. Without it, the second add
   aborts the first, the URL being the same (`requestCancellation: 'auto'`). At 500 ms latency a
   second Enter 150 ms after the first aborted the first add in the lab's wait, so one todo was
@@ -91,7 +104,7 @@ for each event is [event bubbling](https://data-star.dev/examples/event_bubbling
 - An edit's save: `data-on:blur="$_editing = ''; el.value != el.defaultValue &&
   @post('…/todos/3/title', {payload: {title: el.value}})"`, whose `payload` sends the field's text
   as the signal `title`.
-- An add carried out answers 200 `application/json`, `{"_error":"","title":""}`, which Datastar
+- An add carried out answers 200 `application/json`, `{"_error":"","_title":""}`, which Datastar
   patches into the signals. Every other action carried out, and an add of an empty title, answers
   204 with no body, as the TodoMVC example's actions do: the stream brings the change. A full list
   answers 200 `{"_error":"The list is full: 500 todos."}` alone. Datastar patches nothing from an
@@ -100,52 +113,359 @@ for each event is [event bubbling](https://data-star.dev/examples/event_bubbling
 - Actions keep their defaults, `retry: 'auto'` and `requestCancellation: 'auto'`; two boxes' URLs
   differ, so a second box clicked while the first is open does not abort the first.
 
-**htmx.** htmx has no TodoMVC example. The column follows four.htmx.org's record patterns, [delete
-in place](https://four.htmx.org/patterns/delete-in-place/) and [edit in
-place](https://four.htmx.org/patterns/edit-in-place/): an inherited target, the record, which the
-answer replaces, `outerHTML`. The counter and the rest go out of band
-([hx-swap-oob](https://four.htmx.org/reference/attributes/hx-swap-oob/)). The add form is the
-[reset on submit](https://four.htmx.org/patterns/reset-on-submit/) pattern, kept for an add
-carried out, with [hx-status](https://four.htmx.org/reference/attributes/hx-status/) for a refusal.
+**htmx.** htmx has no TodoMVC example. The column answers every action with the whole app, which
+the page morphs in ([morphing swaps](https://four.htmx.org/docs/morphing-swaps-guide), "Using Morph
+Swaps"), as the Datastar columns' stream does; the add form is the [reset on
+submit](https://four.htmx.org/patterns/reset-on-submit/) pattern, kept for an add carried out, with
+[hx-status](https://four.htmx.org/reference/attributes/hx-status/) for a refusal. Answering each
+action into its own item, the record patterns' way, is in The forms tried.
 
-- The app's section: `hx-get="…/todos" hx-trigger="load[location.hash.length > 2], hashchange
-  from:window"`, which asks for the list under the route when the page loads under a route other
-  than `#/` and whenever the route changes, and `hx-target:inherited="#todo-list"
-  hx-swap:inherited="innerHTML swapEmpty:true"`, which the toggle-all box and "Clear completed"
-  inherit. htmx sends `HX-Current-URL` on every request
-  ([HX-Current-URL](https://four.htmx.org/reference/headers/HX-Current-URL/)).
-- `swapEmpty:true` replaces the default of skipping the main swap of an answer that is empty once
-  its out-of-band parts are taken out
-  ([allowEmptySwapAfterOOB](https://four.htmx.org/reference/config/htmx-config-allowEmptySwapAfterOOB/),
-  `false`). Without it, a route or an action whose answer shows no item would leave the items on
-  the page, and an item that leaves its route or is deleted would stay.
-- The list: `hx-target:inherited="closest li" hx-swap:inherited="outerHTML swapEmpty:true"`, so each
-  item's box, destroy button and edit field answer into their item, which the answer replaces or,
-  with no item, removes.
-- A box is `id="toggle-3" hx-post="…/todos/3/completed?completed=true" hx-trigger="click prevent"`
-  ([hx-trigger](https://four.htmx.org/reference/attributes/hx-trigger/), `prevent`). The answer
-  replaces the item, so the box is new and follows its `checked` attribute; its id is how htmx gives
-  focus back to it after the swap. htmx's morph copies the `checked` attribute only, and a box once
-  clicked no longer follows the attribute (the shared live list's notes, Checked state), so boxes
-  are replaced, never morphed: the item, and the toggle-all box out of band, `hx-swap-oob="true"`.
-- The footer goes out of band as `hx-swap-oob="outerMorph"`, which keeps its links and its button,
-  so focus on them stays through an answer. The main section goes out of band whole, replaced, when
-  it shows or hides: with an add of the first todo, and with an action that leaves the list empty.
+- The app's section: `hx-target:inherited="#main" hx-swap:inherited="outerMorph"`, which every
+  control inherits, and `hx-on="load, hashchange from:window -> this.dataset.route = location.hash;
+  for (const a of this.querySelectorAll('.filters a')) a.classList.toggle('selected', a.hash ==
+  (location.hash || '#/'))"`, which applies the route
+  ([hx-on](https://four.htmx.org/reference/attributes/hx-on/)). The footer's `<ul class="filters">`
+  carries `hx-morph-skip`
+  ([hx-morph-skip](https://four.htmx.org/reference/attributes/hx-morph-skip/)).
+- Each answer is `<section id="main">` for the target and `<footer id="footer"
+  hx-swap-oob="outerMorph">`
+  ([hx-swap-oob](https://four.htmx.org/reference/attributes/hx-swap-oob/)). Each `<li>` carries
+  `id="todo-…"`, which the morph matches items by, so that it keeps each item's elements, and the
+  focus on them, when an item before it goes; the morph also keeps the footer's links and button.
+- htmx's morph copies the `checked` attribute only (`htmx.js:2205-2228`), and a box whose click was
+  prevented no longer follows the attribute (Findings, Checked state). The morph also takes away
+  the class `editing` from an item being edited, the server never sending it, while it leaves the
+  text of a focused field alone (`htmx.js:2213-2215`). So the section also carries
+  `hx-on::after:settle="for (const b of this.querySelectorAll('[type=checkbox]')) b.checked =
+  b.defaultChecked; let e = document.activeElement; e.classList.contains('edit') &&
+  e.closest('li').classList.add('editing')"`, which sets every box to its attribute once an answer
+  is in and gives the item whose edit field has focus its class back.
+  [htmx:after:settle](https://four.htmx.org/reference/events/htmx-after-settle/) fires on each
+  swap's target, `#main` or an out-of-band element, all inside the section (`htmx.js:1502`). For a
+  morph it fires in the same task as the swap, with no wait between them (`htmx.js:1383-1502`), so
+  the page is never drawn with the edit field hidden, and the field keeps focus.
+- A box is `hx-post="…/todos/3/completed?completed=true" hx-trigger="click prevent"`
+  ([hx-trigger](https://four.htmx.org/reference/attributes/hx-trigger/), `prevent`), as is the
+  toggle-all box at `/todos/all/completed`.
 - An edit field is `name="title" hx-post="…/todos/3/title" hx-trigger="blur[this.value !=
-  this.defaultValue]"`; the list's `hx-on:dblclick`, `hx-on:keydown` and `hx-on:focusout` open and
-  close it. The keydown handler calls `event.preventDefault()` for Enter and Escape: it moves focus
-  to the new-todo field, and the browser sends the rest of the key there, where Enter would submit
-  the add form, adding whatever the field holds. The Datastar columns' new-todo field is no form
-  and acts on `keydown` alone, so they need no such line.
-- The form: `hx-post="…/todos" hx-sync="drop" hx-swap="beforeend"
-  hx-status:409="target:#todo-error swap:innerHTML" hx-on::after:request="ctx.response.status ==
-  200 && this.reset()"`. An add carried out answers 200 with its item and `<p id="todo-error"
-  hx-swap-oob="innerHTML"></p>`, which empties the error line and keeps its node; an add of an
-  empty title answers 204, which htmx does not swap.
+  this.defaultValue]"`; the section's `hx-on:dblclick`, `hx-on:keydown` and `hx-on:focusout` open
+  and close it. The keydown handler calls `event.preventDefault()` for Enter and Escape: it moves
+  focus to the new-todo field, and the browser sends the rest of the key there, where Enter would
+  submit the add form, adding whatever the field holds. The Datastar columns' new-todo field is no
+  form and acts on `keydown` alone, so they need no such line.
+- The form: `hx-post="…/todos" hx-sync="drop" hx-status:409="target:#todo-error swap:innerHTML"
+  hx-on::before:request="this.elements.title.ariaBusy = 'true'"
+  hx-on::finally:request="this.elements.title.ariaBusy = null; ctx.response?.status == 200 &&
+  this.reset()"`. It inherits the section's target and swap, so an add carried out is morphed in
+  like any action; its answer also carries `<p id="todo-error" hx-swap-oob="innerHTML"></p>`, which
+  empties the error line and keeps its node. An add of an empty title answers 204, which htmx does
+  not swap. `htmx:finally:request` fires once the answer is swapped, or once the request fails
+  ([htmx:finally:request](https://four.htmx.org/reference/events/htmx-finally-request/)), so the
+  field is busy for the whole add; `ctx.response` is missing when the request failed.
 - `hx-sync="drop"` ([hx-sync](https://four.htmx.org/reference/attributes/hx-sync/)) drops a submit
   while the form's add is in flight. It replaces the default with no `hx-sync`, `queue first`
   (`htmx.js:690`); the hx-sync reference calls `drop` the default, but the code queues. htmx
   collects the form when the submit fires (`htmx.js:490`). Under `queue first`, at 500 ms latency,
   a second Enter 150 ms after the first queued a second add of the same title, sent once the first
-  was answered: the server added it, and its item went to the list the first answer had just
-  replaced out of band, so the page showed one todo while the server held two.
+  was answered, and the server added the todo twice.
+
+## Findings
+
+Observed in the lab in headless Brave over HTTP/2, in a 1280 × 800 window with the three panes side
+by side, at 0 ms of latency unless stated. Each check is one Playwright script; keys are pressed on
+the focused element, and requests are the browser's request events. A second window is a second
+page of the same browser context, so the same lab session, opening the column's page itself. Bytes
+are the wire inspector's counts of response bodies (`/lab/stream/todomvc`); bytes sent are the
+browser's: the characters of each query after the `?` and each request body's size. Statements read
+from source say so: htmx 4.0.2's `dist/htmx.js`, and Datastar 1.0.5's `library/src/…`.
+
+### The standard sequence
+
+Reset, which reloads the panes and so opens each page; then in each pane: add "Milk", "Bread" and
+"Eggs" with Enter; complete item 2 with its box; double-click item 1's label, type " now" at the end
+and press Enter; choose Active, then All; click "Mark all as complete"; click "Clear completed".
+Every pane ended with no todos, its main section and footer hidden. Bytes gzip off / gzip on:
+
+| | ds-sdk | ds-raw | htmx |
+|---|---|---|---|
+| page | 2,749 / 1,250 | 2,749 / 1,250 | 2,878 / 1,256 |
+| stream, 8 events | 13,847 / 926 | 13,839 / 925 | |
+| 7 answers | 75 / 150 | 75 / 150 | 10,940 / 3,561 |
+| sent | 131 | 131 | 73 |
+| all of it | 16,802 / 2,457 | 16,794 / 2,456 | 13,891 / 4,890 |
+
+- Requests: 9 in each Datastar pane, the page, one stream and seven actions; 8 in htmx, the page
+  and seven actions. Choosing a route sent nothing in any pane.
+- Each Datastar stream sent 8 events, the app on opening and again after each change; each htmx
+  answer carried the app after its change. The app went out after each change in all three, but
+  the stream's events compressed against each other, 13,847 B to 926 B, and htmx's answers each on
+  its own, 10,940 B to 3,561 B. The two answers that carried three todos and changed one were
+  1,881 B and 1,889 B in htmx, 525 B and 530 B with gzip.
+- Datastar answered each add 200 `application/json`, `{"_error":"","_title":""}`, 25 B, 50 B with
+  gzip, and every other action 204 with no body.
+- Sent: Datastar's add sent `{"title":"Milk"}`, 16 B, against `title=Milk`, 10 B; a box and the
+  toggle-all box sent `{}`, 2 B, where htmx's send no body; the stream and "Clear completed" sent
+  `datastar=%7B%7D` in the query, 15 characters each. The edit's save sent `{"title":"Milk now"}`,
+  20 B, against `title=Milk+now`, 14 B.
+- The page was 129 B longer in htmx, 6 B with gzip.
+
+### Typed text, focus and answers in flight
+
+- **The app spec, point by point**, in every pane at 0 ms and at 500 ms, one script for each: the
+  main section and footer hidden with no todos; Enter adds a trimmed todo and empties the field,
+  focus kept; spaces add nothing, the field keeping them and its focus; each box, "Mark all as
+  complete" and its mirroring of the boxes; a double-click opens the edit field, focused, holding
+  the title, caret at the end; Enter saves, with one request; leaving the field saves the trimmed
+  edit, with one request; Escape puts the title back, focus goes to the new-todo field, and the blur
+  sends nothing; an edit left empty deletes the todo; the counter's words; "Clear completed"; the
+  routes, each with its link selected and the state panel's client state showing the hash; a todo
+  completed under Active, or made active under Completed, leaves the view; the pane's own document
+  reloaded under `#/completed` keeps it; Back steps through the routes to the page's first URL.
+- **Focus on load.** Each column opened as its own window in a new lab session, at 0 ms and at
+  500 ms: focus was in the new-todo field once the page was drawn, two animation frames after the
+  load event, and 2 s later, after a Datastar stream's first patch; so too with three todos under
+  `#/active` loaded by the URL, which showed that route. At the load event itself focus was still
+  on the page's body in 7 of the 12 loads, all of them Datastar's: the browser applies `autofocus`
+  when it next draws the page.
+- **An answer that lands during an edit,** at 500 ms: item 1's box clicked, or "Mark all as
+  complete", then at once item 2's label double-clicked and " more" typed, while the request was
+  open. The answer showed 461 to 484 ms after the typing ended; item 2's edit field kept focus,
+  sampled every 20 ms, and its text, `Bread more`, caret at 10, in every pane. Escape then ended the
+  edit, sending nothing, and every box, the counter and the list matched the server, in every pane.
+  With htmx's item kept out of the morph instead, Bread's box stayed clear after "Mark all as
+  complete" (The forms tried).
+- **An edit's save, then a box:** item 1's edit, " x" typed, then item 2's box clicked while the
+  save was open: both were saved and shown, and focus was on item 2's box, in every pane.
+- **Two boxes**, at 500 ms: item 2's box clicked 100 ms after item 1's, while item 1's request was
+  open: both saved and shown, in every pane.
+- **A box, then its item's destroy button**, at 500 ms, the destroy button clicked while the toggle
+  was open: the item went and every box, the counter and the list matched the server, in every
+  pane. A route chosen at 500 ms showed at once, its link selected, with no request; a box clicked
+  under it at once matched the server. The first htmx form failed both (The forms tried).
+- **A second Enter**, at 500 ms, 150 ms after the first, while the add was open (it was answered 352
+  to 353 ms after the second Enter): one add was sent, the page and the server held one todo, and
+  the field was empty, in every pane.
+- **The add in flight,** at 500 ms: 150 ms after Enter the field was `aria-busy="true"`, its text
+  `rgb(153, 153, 153)` against `rgb(17, 17, 17)`, holding the title, with focus; once the answer
+  landed it was empty and no longer busy. Killed 150 ms into its wait, a Datastar add stayed busy
+  600 ms after the Kill and was sent again, which added the todo; 4.1 s after the Kill the field was
+  empty and idle. htmx's was idle 600 ms after the Kill, the field keeping its text and the server
+  not holding the todo.
+- **Keyboard on the boxes,** at 0 ms and 500 ms: Tab from the new-todo field to item 2's box and
+  Space completed it, focus staying on the box once the answer landed; Shift+Tab twice reached the
+  toggle-all box, and Space completed every todo, then made every todo active, focus staying on it,
+  in every pane.
+- **htmx's autofocus** (read in the browser): with focus on item 2's box, `htmx.swap()` morphing
+  the page's header, unchanged, moved focus to the new-todo field, which carries `autofocus`;
+  replacing the counter, which holds no such field, left focus on the box. The column's answers go
+  to `#main` and the footer only.
+
+### Checked state
+
+- **What each column needed.** Every box's click is prevented, so a box shows only what the server
+  sent. In Datastar the `checked` attribute is enough: its morph sets `.checked` when the attribute
+  appears or goes (read from source, `library/src/plugins/watchers/patchElements.ts:686-722`).
+  htmx's morph copies the attribute only (`htmx.js:2205-2228`), and in Brave a box whose click was
+  prevented no longer follows its attribute: clicked so, then given `checked`, a box stayed clear;
+  checked, clicked so, then losing `checked`, it stayed checked. So htmx's column sets every box to
+  its attribute after each answer (Configuration). The first htmx form replaced each box it changed,
+  `outerHTML`, and needed nothing.
+- **Boxes against the server,** at 0 ms and at 500 ms: after item 2's box, "Mark all as complete"
+  and the same again, every box's `.checked` and the toggle-all box's matched the server, in every
+  pane.
+- **A box clicked, then an answer whose control has gone,** at 0 ms: the toggle-all box clicked
+  twice, Milk and Bread completed by their boxes, then Eggs, the one active todo, deleted by its
+  destroy button, which the answer removed. The toggle-all box showed checked, its `.checked` and
+  its attribute agreeing, in every pane, and after Bread was made active and the completed cleared,
+  every box matched the server.
+- **A toggle that is killed,** at 500 ms: item 1's box clicked and Kill 163 to 183 ms after its
+  request was sent, while it waited; then item 2's box. Times are from the Kill. Datastar sent item
+  1's toggle again at 1,011 to 1,016 ms, and the wire shows it saved at 1,513 to 1,516 ms. htmx did
+  not send it again. In every pane, once no new request had shown for 3 s, every box matched the
+  state panel.
+
+### Streams that drop
+
+- **Kill**, with three todos shown, ended the Datastar pane's stream; at once a second window of the
+  same lab session opened the column and added "From window 2". The pane sent for its stream again
+  1,014 to 1,016 ms after the Kill, at 0 ms and at 500 ms of latency, Datastar waiting
+  `retryInterval`, 1 s. It showed the todo 1,050 to 1,061 ms after the Kill at 0 ms and 1,557 to
+  1,596 ms at 500 ms, and a toggle then showed through the new stream. The htmx column keeps no
+  stream: Kill there ends only a request in flight (Checked state; Typed text, focus and answers in
+  flight).
+
+### Hand-made requests
+
+From the pane, with `fetch`, at 0 ms and at 500 ms. No request got a 500, and none that was refused
+changed the list.
+
+- `<b>&amp;"'` typed showed as typed in the label and the edit field, with no `<b>` element; each
+  column's `TestEscaped` finds it escaped.
+- Control characters only: 204, nothing added. 10,000 characters: added, cut to 200.
+- An unknown id, toggled, renamed or deleted: 404, Datastar's `todos: no such todo`, htmx's the app
+  as it stands.
+- A save with no title, `{}` or a form without the field: 400, `bad signals: no title` or `bad
+  form: no title`. Before, it saved an empty title, which deletes the todo; each column's
+  `TestHandMade` has both.
+- An id of `-1` or `x`: 400 `bad todo id`. A state of `maybe`, or none for toggle all: 400 `bad
+  completed: want true or false`. Malformed signals, and a title that is not a string: 400 `bad
+  signals: …`. In htmx, two titles: 400 `bad form: one title at most`; a malformed form: 400.
+- **The 501st todo:** 499 added with `fetch`, the 500th typed, then "One more" and Enter. Nothing
+  was added, the field kept its text and its focus, and the error line, the same node, said "The
+  list is full: 500 todos.", in every pane at 0 ms and 500 ms. Datastar answered 200
+  `{"_error":"The list is full: 500 todos."}`, htmx 409 with the copy. After a delete, Enter added
+  it, and the field and the error line emptied.
+
+### Console
+
+Datastar itself logged nothing. The browser logged each request that Kill ended, `Failed to load
+resource: net::ERR_HTTP2_PROTOCOL_ERROR`, and htmx logged `htmx:error: Failed to fetch` for its own,
+a toggle or an add. Each answer of 400 or more logged `Failed to load resource: the server responded
+with a status of …`: the hand-made ones in every column, and htmx's 409 for the 501st todo, which
+shows each time a full list refuses an add. Datastar's refusal is a 200 and logs nothing.
+
+### The forms tried
+
+Each was built in ds-sdk for Datastar and in htmx, run through the standard sequence, gzip on and
+off, and compared with the build it differs from in that form only; gzip on decides. Figures are all
+of the sequence, gzip off / gzip on. The reference, "the first", is the build with none of the
+adopted forms below: 25,334 B / 4,367 B in ds-sdk, 14,411 B / 6,008 B in htmx. The first's htmx
+answered each action into its own item, `hx-target:inherited="closest li"`, with the counts, the
+toggle-all box and the footer out of band, and its two columns applied the route on the server. With
+every adopted form the sequence came to 16,802 B / 2,457 B in ds-sdk and 13,891 B / 4,890 B in htmx
+(The standard sequence). Each form names its reference.
+
+Adopted:
+
+- **htmx: the whole app morphed,** each answer `<section id="main">`, morphed into the page's, and
+  the footer morphed out of band, with the box fix and the item being edited kept out of the
+  morph, against the first: 23,163 B / 8,343 B, 8,752 B and 2,335 B more. The first failed
+  four checks that this passed (Typed text, focus and answers in flight): the route's answer that
+  replaced the list after a box was clicked under it, under Active and under Completed; the delete
+  of an item whose toggle was in flight; and the toggle-all box's answer, which closed an edit
+  opened while it was in flight.
+- **Both: the route applied in the browser,** against the server applying it, each with the other
+  adopted forms but the busy field. Datastar: 20,505 B / 2,705 B against 25,327 B / 4,339 B,
+  4,822 B and 1,634 B less: one stream for the whole sequence instead of three, 8 events instead of
+  10, and 131 B sent instead of 242 B. htmx: 18,660 B / 6,844 B against 23,163 B / 8,343 B,
+  4,503 B and 1,499 B less: no request for a route, two fewer.
+- **Datastar: the field's text a local signal, `_title`,** sent by the add alone, as `{payload:
+  {title: $_title}}`, its answer emptying `_title`, against the first: 25,327 B / 4,339 B, 7 B and
+  28 B less: the page 30 B longer, each add's answer 1 B longer, and 40 B fewer sent, every action
+  but the add sending `{}` where it sent `{"title":""}`.
+- **Both: the field `aria-busy` while an add is in flight,** against the first: Datastar
+  25,375 B / 4,384 B, 41 B and 17 B more; htmx 14,513 B / 6,045 B, 102 B and 37 B more, all on the
+  page.
+- **htmx: the class `editing` given back after each answer,** in place of the item being edited
+  kept out of the morph, `hx-morph-skip` set by the double-click and taken away by the focusout,
+  against the latter, each with the forms above: 18,113 B / 6,712 B against 18,743 B / 6,872 B,
+  630 B and 160 B less, the list's handlers being shorter in every answer. Kept out of the morph, an
+  item answered during its edit kept its old state once Escape ended the edit: after "Mark all as
+  complete", Bread's box stayed clear beside "0 items left" while the server held it completed.
+- **Both: the edit handlers on the app's section,** in place of the list, which every patch and
+  answer carries, against the build with every form above: Datastar 16,802 B / 2,457 B against
+  20,546 B / 2,723 B, 3,744 B and 266 B less; htmx 14,011 B / 4,914 B against 18,113 B / 6,712 B,
+  4,102 B and 1,798 B less.
+- **htmx: no id on the list,** which nothing uses once the answers go to `#main`, against the build
+  with every form above: 13,891 B / 4,890 B against 14,011 B / 4,914 B, 120 B and 24 B less.
+
+Not adopted:
+
+- **htmx: each item answered by its id,** every item, the counts and the footer out of band and the
+  list's own target none, so that an answer whose item has gone still lands, against the first:
+  14,446 B / 6,024 B, 35 B and 16 B more. It passed the answers in flight under Active and the
+  delete of an item whose toggle was in flight, but not the click under Completed: the route's
+  answer, sent before the click, came after it and showed an empty list while the server held Bread
+  completed. With the route applied in the browser, 11,793 B / 5,183 B, 2,653 B and 841 B less than
+  with it on the server, the click under Completed passed, but the toggle-all box's answer, which
+  replaces the list, closed an edit opened while it was in flight.
+- **Datastar: each action answered with its own patch,** no stream: the page loaded the app with
+  `@get('…/app')` and again at each `hashchange`, an add answered with an event stream of its
+  signals and the app, every other action with the app as `text/html`, against `_title`: 24,368 B /
+  8,587 B, 959 B less and 4,248 B more. It passed the app spec's checks at 0 ms and 500 ms, the edit
+  and the toggles in flight, the killed toggle, the double Enter and the box focus, and the answers
+  in flight ended as the server held. With gzip, one stream's patches compress against each other,
+  and separate answers do not.
+- **htmx: the busy look from htmx's own class,** `.todo-page .htmx-request .new-todo { color:
+  #999; }`, which htmx puts on the form while its request is open, in place of the two handlers that
+  set `aria-busy`: 14,411 B / 6,008 B, the same as the first, the rule being in `components.css`.
+  The field greyed while the add was in flight, but nothing marked it busy for assistive technology,
+  which the busy check asks for.
+- **htmx: the box fix on `htmx:after:swap`,** which fires on the element that sent the request, or
+  on the target when that element has gone (`htmx.js:1317-1321`), against the morph above:
+  23,161 B / 8,344 B, 2 B less and 1 B more. It passed the clicked-box check as well.
+
+### Datastar's TodoMVC
+
+[Datastar's TodoMVC](https://data-star.dev/examples/todomvc) keeps a stream open on its section,
+`data-init="@get('/examples/todomvc/updates')"`, which sends the whole section after each change;
+each control sends an action, answered 204, and the stream brings the change. Each box is
+`data-init="el.checked = true"` (or `false`) with `data-on:click__prevent="@post('…/N/toggle')"`.
+The columns take that shape and depart from it by name:
+
+- **Routes in the URL's hash.** The example keeps its filter on the server, set by
+  `@put('/examples/todomvc/mode/0')` (1, 2), and the URL does not change. The app spec routes by the
+  hash, `#/`, `#/active` and `#/completed`, kept on reload and undone by Back, so the columns read
+  the hash in the browser and apply it there.
+- **The edit in the browser.** The example opens an edit with `@get('/examples/todomvc/N')`, which
+  the stream answers with the item's edit field, and a blur cancels it. The app spec puts an edit
+  field in every item and saves on blur, an empty title deleting the todo; the columns open the
+  field in the browser and save on its blur.
+- **The add.** The example binds the signal `input`, which every action then sends, adds with
+  `@patch('/examples/todomvc/-1')` and empties the field as the add is sent. The columns bind the
+  local `_title`, sent by the add alone in its `payload`, add with `@post('…/todos')`, and leave the
+  emptying to the answer, so that a refused add keeps its text.
+- **The state a box asks for.** The example toggles, `/N/toggle`, and names toggle all and clear
+  completed by the id `-1`. The columns send the state the click asks for, `?completed=true` or
+  `false`, and give toggle all and clear completed their own paths.
+- **The `checked` attribute.** The columns write `checked` on each box in place of the example's
+  `data-init`, with the same prevented click: the morph sets `.checked` when the attribute appears
+  or goes.
+- **The look.** The example has its own style and icons and counts "items pending"; the columns use
+  todomvc-app-css and the app spec's "items left".
+
+### Line counts
+
+From the source panel. Every column also uses `internal/domain/todos`, which the panel names
+without counting.
+
+- **ds-sdk:** 261 lines (`ds/signals.go` 13, `ds/views.templ` 81, `dssdk/handlers.go` 167), nothing
+  shared in the repository.
+- **ds-raw:** 270 lines (`ds/signals.go` 13, `ds/views.templ` 81, `dsraw/handlers.go` 176) + 146
+  shared (`internal/dsraw` 85, `internal/sse` 61).
+- **htmx:** 267 lines (`hx/handlers.go` 156, `hx/views.templ` 111), nothing shared.
+
+### The SDK against the standard library
+
+- The ds-raw handler is 9 lines longer than ds-sdk's: it renders the app to a string before sending
+  it, and answers 500 when a stream cannot start.
+- The SDK ends each event with one more blank line, 1 B an event: 8 B over the sequence.
+  `TestSDKAndRawEmitSameEvents` runs, in both columns, the page, then with a stream open an add, an
+  add of spaces, a todo completed and made active, all completed and made active, a rename, a
+  rename to nothing, a delete and the same delete again and "Clear completed", then a full list's
+  refusal and the hand-made requests. It finds the same page, the same events and the same answers,
+  but for the JSON decoder's own words after `bad signals: `.
+
+### What was awkward
+
+- **htmx drops an answer whose target has gone.** The first htmx form answered each control into
+  its item, `closest li`, which htmx finds when the request starts. When the item was replaced
+  before the answer came, by a route's answer or by an earlier toggle's, htmx dropped the answer
+  (`htmx.js:613`, `if (ctx.target?.isConnected === false) return;`), and the page no longer matched
+  the server. Answering into `#main`, which the morph keeps, never loses its target.
+- **A morph and a box once clicked**, in htmx: its morph copies the `checked` attribute only, and
+  a box whose click was prevented no longer follows the attribute, so the column sets every box
+  after each answer. Datastar's morph sets `.checked` itself.
+- **An edit through a morph,** in both: the morph takes away the class `editing`, which the server
+  never sends. Datastar's `data-class` puts it back as the class changes; htmx's column puts it back
+  after each answer, in the same task as the morph, before the page is drawn.
+- **Routes the server never sees.** A hash never reaches the server, so each column applies the
+  route with a line of script, and keeps its link selected through every answer with
+  `data-ignore-morph` or `hx-morph-skip`.
+- **htmx: Enter that ends an edit submits the add form,** as the handler moves focus to the
+  new-todo field before the key's default action; the handler prevents it.
+- **htmx's `hx-sync` default** is `queue first` in the code, where the reference calls it `drop`,
+  so a second Enter during an add added the todo twice until the form set `drop`.
+- **Datastar sends every signal that is not local with every action.** The columns keep every
+  signal local and send the add's title by `payload`, as an edit's save does.
+- **htmx's refusals show in the console** as failed resources, being 409s; Datastar's are 200.

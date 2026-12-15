@@ -7,7 +7,6 @@ import (
 	"html"
 	"log"
 	"net/http"
-	"net/url"
 	"strconv"
 
 	"github.com/a-h/templ"
@@ -20,26 +19,22 @@ import (
 // session's list:
 //
 //   - GET / renders the page, every todo shown.
-//   - GET /todos answers the items under the page's route, with the footer,
-//     its link for the route selected, out of band.
 //   - POST /todos adds a todo with the form field title.
 //   - POST /todos/{id}/completed and POST /todos/all/completed set todo id,
 //     or every todo, completed or not, as the query parameter completed
 //     says: true or false.
 //   - POST /todos/{id}/title gives todo id the form field title; a title
-//     left empty deletes the todo.
+//     left empty deletes the todo, and a form without the field is
+//     answered 400.
 //   - DELETE /todos/{id} deletes todo id, and DELETE /todos/completed every
 //     completed todo.
 //
-// The page's route is the fragment of the URL in htmx's HX-Current-URL
-// header. The answer to each action is the content for the request's own
-// target, then what [Changed] carries out of band: an add's the new item, a
-// todo's its item, or nothing when the route no longer shows it or it has
-// gone, and the others' every item the route shows. An add carried out also empties
-// the error line; an add of an empty title is answered 204 with no body,
-// and one to a full list 409 with the reason. An id not in the list is
-// answered 404, with the answer for a todo that has gone. Malformed input
-// is answered 400, and anything asked of a closed store 503.
+// The answer to each action is the app after it, as [Changed] renders it,
+// every todo shown, the page applying its route; an add carried out also
+// empties the error line. An add of an empty title is answered 204 with no
+// body, and one to a full list 409 with the reason. An id not in the list
+// is answered 404, with the app as it stands. Malformed input is answered
+// 400, and anything asked of a closed store 503.
 func New(base string, store *todos.Store) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -50,22 +45,13 @@ func New(base string, store *todos.Store) http.Handler {
 		}
 		render(w, r, http.StatusOK, Page(base, list))
 	})
-	mux.HandleFunc("GET /todos", func(w http.ResponseWriter, r *http.Request) {
-		list, err := store.List(session.From(r.Context()))
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		f := route(r)
-		render(w, r, http.StatusOK, templ.Join(Items(base, list, f), Footer(base, list, f, true)))
-	})
 	mux.HandleFunc("POST /todos", func(w http.ResponseWriter, r *http.Request) {
 		title, ok := formTitle(w, r)
 		if !ok {
 			return
 		}
 		sess := session.From(r.Context())
-		td, err := store.Add(sess, title)
+		_, err := store.Add(sess, title)
 		switch {
 		case errors.Is(err, todos.ErrEmpty):
 			w.WriteHeader(http.StatusNoContent)
@@ -84,13 +70,7 @@ func New(base string, store *todos.Store) http.Handler {
 			fail(w, err)
 			return
 		}
-		// The first todo shows the main section, sent whole.
-		f, whole := route(r), len(list) == 1
-		var item templ.Component = templ.NopComponent
-		if !whole && f.Shows(td) {
-			item = Item(base, td)
-		}
-		render(w, r, http.StatusOK, templ.Join(item, Changed(base, list, f, whole), ErrorCleared()))
+		render(w, r, http.StatusOK, templ.Join(Changed(base, list), ErrorCleared()))
 	})
 	mux.HandleFunc("POST /todos/all/completed", func(w http.ResponseWriter, r *http.Request) {
 		if completed, ok := wanted(w, r); ok {
@@ -105,7 +85,7 @@ func New(base string, store *todos.Store) http.Handler {
 		}
 		if completed, ok := wanted(w, r); ok {
 			sess := session.From(r.Context())
-			changedTodo(w, r, base, store, sess, id, store.SetCompleted(sess, id, completed))
+			changed(w, r, base, store, sess, store.SetCompleted(sess, id, completed))
 		}
 	})
 	mux.HandleFunc("POST /todos/{id}/title", func(w http.ResponseWriter, r *http.Request) {
@@ -117,9 +97,13 @@ func New(base string, store *todos.Store) http.Handler {
 		if !ok {
 			return
 		}
+		if _, ok := r.PostForm["title"]; !ok {
+			http.Error(w, "bad form: no title", http.StatusBadRequest)
+			return
+		}
 		sess := session.From(r.Context())
 		_, err := store.Rename(sess, id, title)
-		changedTodo(w, r, base, store, sess, id, err)
+		changed(w, r, base, store, sess, err)
 	})
 	mux.HandleFunc("DELETE /todos/completed", func(w http.ResponseWriter, r *http.Request) {
 		sess := session.From(r.Context())
@@ -128,39 +112,15 @@ func New(base string, store *todos.Store) http.Handler {
 	mux.HandleFunc("DELETE /todos/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if id, ok := todoID(w, r); ok {
 			sess := session.From(r.Context())
-			changedTodo(w, r, base, store, sess, id, store.Delete(sess, id))
+			changed(w, r, base, store, sess, store.Delete(sess, id))
 		}
 	})
 	return mux
 }
 
-// changed answers an action on the whole list whose outcome is err: every
-// item the page's route shows, for the list, then what [Changed] carries.
-// When the list is left empty the main section is sent whole, hidden.
+// changed answers an action whose outcome is err with [Changed]. An id not
+// in the list is answered 404, with the app as it stands.
 func changed(w http.ResponseWriter, r *http.Request, base string, store *todos.Store, sess session.ID, err error) {
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	list, err := store.List(sess)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	f, whole := route(r), len(list) == 0
-	var items templ.Component = templ.NopComponent
-	if !whole {
-		items = Items(base, list, f)
-	}
-	render(w, r, http.StatusOK, templ.Join(items, Changed(base, list, f, whole)))
-}
-
-// changedTodo answers an action on todo id whose outcome is err: the todo's
-// item, for the item, or nothing when the page's route no longer shows it
-// or it has gone, then what [Changed] carries. An id not in the list is
-// answered 404, as a todo that has gone. When the list is left empty the
-// main section is sent whole, hidden.
-func changedTodo(w http.ResponseWriter, r *http.Request, base string, store *todos.Store, sess session.ID, id int, err error) {
 	status := http.StatusOK
 	if errors.Is(err, todos.ErrNotFound) {
 		status = http.StatusNotFound
@@ -173,25 +133,7 @@ func changedTodo(w http.ResponseWriter, r *http.Request, base string, store *tod
 		fail(w, err)
 		return
 	}
-	f, whole := route(r), len(list) == 0
-	var item templ.Component = templ.NopComponent
-	for _, td := range list {
-		if td.ID == id && f.Shows(td) {
-			item = Item(base, td)
-		}
-	}
-	render(w, r, status, templ.Join(item, Changed(base, list, f, whole)))
-}
-
-// route returns the page's route, the fragment of the URL in r's
-// HX-Current-URL header: [All] when there is none or the app does not
-// route it.
-func route(r *http.Request) Filter {
-	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
-	if err != nil || u.Fragment == "" {
-		return All
-	}
-	return ParseFilter("#" + u.Fragment)
+	render(w, r, status, Changed(base, list))
 }
 
 // formTitle returns r's form field title, empty when there is none. When

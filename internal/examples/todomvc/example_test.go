@@ -34,9 +34,9 @@ func TestNewExample(t *testing.T) {
 		add        string   // what the page's add sends to
 	}{
 		{lab.DSSDK, []string{dir + "ds/signals.go", dir + "ds/views.templ", dir + "dssdk/handlers.go"}, nil,
-			`@post('/x/todomvc/ds-sdk/todos')`},
+			`@post('/x/todomvc/ds-sdk/todos', {payload: {title: $_title}})`},
 		{lab.DSRaw, []string{dir + "ds/signals.go", dir + "ds/views.templ", dir + "dsraw/handlers.go"}, []string{"internal/dsraw", "internal/sse"},
-			`@post('/x/todomvc/ds-raw/todos')`},
+			`@post('/x/todomvc/ds-raw/todos', {payload: {title: $_title}})`},
 		{lab.HTMX, []string{dir + "hx/handlers.go", dir + "hx/views.templ"}, nil,
 			`hx-post="/x/todomvc/htmx/todos"`},
 	}

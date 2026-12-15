@@ -21,25 +21,26 @@ import (
 // session's list:
 //
 //   - GET / renders the page, every todo shown.
-//   - GET /stream sends a patch of the app under the route the signal
-//     filter names, then another each time the session's list changes,
-//     until the request ends or the store is closed.
+//   - GET /stream sends a patch of the app, then another each time the
+//     session's list changes, until the request ends or the store is
+//     closed. The page applies the route.
 //   - POST /todos reads the signal title and adds a todo with it.
 //   - POST /todos/{id}/completed and POST /todos/all/completed set todo id,
 //     or every todo, completed or not, as the query parameter completed
 //     says: true or false.
 //   - POST /todos/{id}/title reads the signal title and gives it to todo
-//     id; a title left empty deletes the todo.
+//     id; a title left empty deletes the todo, and signals without a title
+//     are answered 400.
 //   - DELETE /todos/{id} deletes todo id, and DELETE /todos/completed every
 //     completed todo.
 //
 // An add carried out is answered with application/json, which Datastar
-// patches into the signals: an empty field, title, and an empty error line,
-// _error. An add to a full list is answered with the error line alone, so
-// the field keeps its text. Every other action carried out, and an add of
-// an empty title, is answered 204 with no body: the stream brings the
-// change. An id not in the list is answered 404, malformed input 400, and
-// anything asked of a closed store 503.
+// patches into the signals: an empty field, _title, and an empty error
+// line, _error. An add to a full list is answered with the error line
+// alone, so the field keeps its text. Every other action carried out, and
+// an add of an empty title, is answered 204 with no body: the stream
+// brings the change. An id not in the list is answered 404, malformed
+// input 400, and anything asked of a closed store 503.
 func New(base string, store *todos.Store) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -51,11 +52,6 @@ func New(base string, store *todos.Store) http.Handler {
 		render(w, r, ds.Page(base, list))
 	})
 	mux.HandleFunc("GET /stream", func(w http.ResponseWriter, r *http.Request) {
-		var sig ds.Signals
-		if err := datastar.ReadSignals(r, &sig); err != nil {
-			http.Error(w, "bad signals: "+err.Error(), http.StatusBadRequest)
-			return
-		}
 		sess := session.From(r.Context())
 		changes, stop, err := store.Updates(sess)
 		if err != nil {
@@ -64,7 +60,6 @@ func New(base string, store *todos.Store) http.Handler {
 		}
 		defer stop()
 		sse := datastar.NewSSE(w, r)
-		f := ds.ParseFilter(sig.Filter)
 		for {
 			list, err := store.List(sess)
 			if err != nil {
@@ -72,7 +67,7 @@ func New(base string, store *todos.Store) http.Handler {
 			}
 			// Patches the elements with the ids main and footer, morphing
 			// each.
-			if err := sse.PatchElementTempl(ds.App(base, list, f)); err != nil {
+			if err := sse.PatchElementTempl(ds.App(base, list)); err != nil {
 				logStream(r, err)
 				return
 			}
@@ -123,12 +118,16 @@ func New(base string, store *todos.Store) http.Handler {
 		if !ok {
 			return
 		}
-		var sig ds.Signals
+		var sig ds.Edit
 		if err := datastar.ReadSignals(r, &sig); err != nil {
 			http.Error(w, "bad signals: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-		_, err := store.Rename(session.From(r.Context()), id, sig.Title)
+		if sig.Title == nil {
+			http.Error(w, "bad signals: no title", http.StatusBadRequest)
+			return
+		}
+		_, err := store.Rename(session.From(r.Context()), id, *sig.Title)
 		act(w, err)
 	})
 	mux.HandleFunc("DELETE /todos/completed", func(w http.ResponseWriter, r *http.Request) {

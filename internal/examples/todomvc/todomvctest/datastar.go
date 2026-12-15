@@ -12,8 +12,8 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
 )
 
-// CheckStream checks a Datastar column's stream: it opens with the app
-// under its route, sends the app again after each change to the session's
+// CheckStream checks a Datastar column's stream: it opens with the app,
+// every todo shown, sends the app again after each change to the session's
 // list and after nothing else, and ends only when its request does.
 func CheckStream(t *testing.T, c Column) {
 	t.Helper()
@@ -23,25 +23,22 @@ func CheckStream(t *testing.T, c Column) {
 		Start(t, store, SessA)
 		h := c.New(c.Base, store)
 
-		all := OpenStream(t, h, SessA, StreamRequest("#/"))
-		if ct := all.Recorder().Header().Get("Content-Type"); ct != "text/event-stream" {
+		s := OpenStream(t, h, SessA, StreamRequest())
+		if ct := s.Recorder().Header().Get("Content-Type"); ct != "text/event-stream" {
 			t.Errorf("stream answered %q, want text/event-stream", ct)
 		}
-		active := OpenStream(t, h, SessA, StreamRequest("#/active"))
 		milk, bread, eggs := Todo{1, "Milk", false}, Todo{2, "Bread", false}, Todo{3, "Eggs", false}
-		check := func(when string, s *Stream, n int, want []Todo, selected string) {
+		check := func(when string, n int, want []Todo) {
 			t.Helper()
 			events := s.Events(t)
 			if len(events) != n {
-				t.Fatalf("%s: %s stream sent %d events, want %d", when, selected, len(events), n)
+				t.Fatalf("%s: stream sent %d events, want %d", when, len(events), n)
 			}
-			app := ParseApp(t, events[n-1])
-			if !Equal(app.Main.Todos, want) || app.Footer.Selected != selected {
-				t.Errorf("%s: %s stream shows %v under %s, want %v", when, selected, app.Main.Todos, app.Footer.Selected, want)
+			if app := ParseApp(t, events[n-1]); !Equal(app.Main.Todos, want) || app.Footer.Selected != "#/" {
+				t.Errorf("%s: stream shows %v, %s selected, want %v, #/ selected", when, app.Main.Todos, app.Footer.Selected, want)
 			}
 		}
-		check("opened", all, 1, []Todo{milk, bread, eggs}, "#/")
-		check("opened", active, 1, []Todo{milk, bread, eggs}, "#/active")
+		check("opened", 1, []Todo{milk, bread, eggs})
 
 		go func() {
 			if err := store.SetCompleted(SessA, 2, true); err != nil {
@@ -50,8 +47,7 @@ func CheckStream(t *testing.T, c Column) {
 		}()
 		synctest.Wait()
 		bread.Completed = true
-		check("Bread completed", all, 2, []Todo{milk, bread, eggs}, "#/")
-		check("Bread completed", active, 2, []Todo{milk, eggs}, "#/active")
+		check("Bread completed", 2, []Todo{milk, bread, eggs})
 
 		go func() {
 			if err := store.SetCompleted(SessA, 2, true); err != nil {
@@ -62,10 +58,10 @@ func CheckStream(t *testing.T, c Column) {
 			}
 		}()
 		synctest.Wait()
-		check("nothing changed in session A", all, 2, []Todo{milk, bread, eggs}, "#/")
+		check("nothing changed in session A", 2, []Todo{milk, bread, eggs})
 
-		if all.Ended() || active.Ended() {
-			t.Error("a stream ended by itself")
+		if s.Ended() {
+			t.Error("the stream ended by itself")
 		}
 	})
 }
@@ -90,7 +86,7 @@ func CheckStreamFailure(t *testing.T, c Column) {
 					})
 				}
 				ssetest.CheckStreamFailureAfter(t, c.New(c.Base, store), sent, func(ctx context.Context) *http.Request {
-					return In(SessA, StreamRequest("#/").WithContext(ctx))
+					return In(SessA, StreamRequest().WithContext(ctx))
 				}, "todomvc", c.Name, "/stream")
 			})
 		})
@@ -103,7 +99,7 @@ func CheckClosedWhileStreaming(t *testing.T, c Column) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		store := todos.New()
-		s := OpenStream(t, c.New(c.Base, store), SessA, StreamRequest("#/"))
+		s := OpenStream(t, c.New(c.Base, store), SessA, StreamRequest())
 		store.Close()
 		synctest.Wait()
 		if !s.Ended() {

@@ -321,43 +321,28 @@ func CheckHandMade(t *testing.T, c Column) {
 	})
 }
 
-// CheckRoutes checks what c shows under each route, beyond its page: the
-// todos the route selects, the counter of every active todo, and the
-// route's link selected. A route the app does not know shows every todo.
+// CheckRoutes checks that c leaves the routes to the page: what it shows
+// beyond its page holds every todo, each completed one carrying the class
+// completed by which the page hides it under #/active, and the others under
+// #/completed, with the counter of every active todo and the link All
+// selected, the page selecting the route's link itself.
 func CheckRoutes(t *testing.T, c Column) {
 	t.Helper()
-	all := []Todo{{1, "Milk", false}, {2, "Bread", true}, {3, "Eggs", false}}
-	tests := []struct {
-		route    string
-		todos    []Todo
-		selected string
-	}{
-		{"", all, "#/"},
-		{"#/", all, "#/"},
-		{"#/active", []Todo{all[0], all[2]}, "#/active"},
-		{"#/completed", []Todo{all[1]}, "#/completed"},
-		{"#/elsewhere", all, "#/"},
-	}
-	for _, tt := range tests {
-		t.Run("route "+tt.route, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				store := todos.New()
-				defer store.Close()
-				Start(t, store, SessA)
-				if err := store.SetCompleted(SessA, 2, true); err != nil {
-					t.Fatal(err)
-				}
-				got, footer, _ := c.Shows(t, c.New(c.Base, store), SessA, tt.route)
-				if !Equal(got, tt.todos) {
-					t.Errorf("shows %v, want %v", got, tt.todos)
-				}
-				want := Footer{Count: Count(2), Selected: tt.selected}
-				if footer != want {
-					t.Errorf("footer %+v, want %+v", footer, want)
-				}
-			})
-		})
-	}
+	synctest.Test(t, func(t *testing.T) {
+		store := todos.New()
+		defer store.Close()
+		Start(t, store, SessA)
+		if err := store.SetCompleted(SessA, 2, true); err != nil {
+			t.Fatal(err)
+		}
+		got, footer, _ := c.Shows(t, c.New(c.Base, store), SessA)
+		if want := []Todo{{1, "Milk", false}, {2, "Bread", true}, {3, "Eggs", false}}; !Equal(got, want) {
+			t.Errorf("shows %v, want %v", got, want)
+		}
+		if want := (Footer{Count: Count(2), Selected: "#/"}); footer != want {
+			t.Errorf("footer %+v, want %+v", footer, want)
+		}
+	})
 }
 
 // CheckEscaped adds [Hostile] through c and checks that the page and what
@@ -370,7 +355,7 @@ func CheckEscaped(t *testing.T, c Column) {
 		defer store.Close()
 		h := c.New(c.Base, store)
 		c.Answer(t, Serve(h, SessA, c.Add(Hostile)), Done, true)
-		_, _, shown := c.Shows(t, h, SessA, "#/")
+		_, _, shown := c.Shows(t, h, SessA)
 		for name, got := range map[string]string{"page": Page(t, h, SessA), "beyond the page": shown} {
 			if strings.Contains(got, Hostile) || strings.Contains(got, "<b>") {
 				t.Errorf("%s shows the title as markup: %.400q", name, got)
@@ -407,24 +392,24 @@ func CheckSessions(t *testing.T, c Column) {
 	})
 }
 
-// CheckClosed checks c over a closed store: the page, the stream or route
-// request, and every action are answered 503, and no stream starts.
-func CheckClosed(t *testing.T, c Column, routeRequest *http.Request) {
+// CheckClosed checks c over a closed store: the page, every request of
+// more, such as a stream's, and every action are answered 503, and no
+// stream starts.
+func CheckClosed(t *testing.T, c Column, more ...*http.Request) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		store := todos.New()
 		store.Close()
 		h := c.New(c.Base, store)
-		for _, r := range []*http.Request{
+		for _, r := range append([]*http.Request{
 			httptest.NewRequest("GET", "/", nil),
-			routeRequest,
 			c.Add("Tea"),
 			c.SetCompleted("1", true),
 			c.SetAllCompleted(true),
 			c.Rename("1", "Tea"),
 			c.Delete("1"),
 			c.ClearCompleted(),
-		} {
+		}, more...) {
 			rec, _ := ssetest.EndsUnaided(t, h, In(SessA, r))
 			if rec.Code != http.StatusServiceUnavailable {
 				t.Errorf("%s %s on a closed store = %d %.80q, want 503", r.Method, r.URL, rec.Code, rec.Body.String())

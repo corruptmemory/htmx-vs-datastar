@@ -11,7 +11,7 @@ func TestStreamFailureLogged(t *testing.T) { todomvctest.CheckStreamFailure(t, c
 func TestWriteFailureLogged(t *testing.T) { todomvctest.CheckWriteFailure(t, column) }
 
 func TestClosedStore(t *testing.T) {
-	todomvctest.CheckClosed(t, column, todomvctest.StreamRequest("#/"))
+	todomvctest.CheckClosed(t, column, todomvctest.StreamRequest())
 }
 
 func TestStoreClosedWhileStreaming(t *testing.T) { todomvctest.CheckClosedWhileStreaming(t, column) }
