@@ -25,8 +25,8 @@ the first row. The styles are in `components.css`, under the example's page, `.h
 - Start, Stop and a rate change are answered 200 `text/html`, the status line's text alone. A rate
   that is not one of the choices is answered 400 `firehose: rate is not one of the choices: 7`, a
   rate change whose input is malformed 400, and anything asked of a closed hose 503.
-- A control is dimmed while its request is in flight, by one rule under `.hose-page`:
-  `.hose-controls :is(.htmx-request, [aria-busy="true"])`.
+- A control is dimmed while its request is in flight, by one rule:
+  `.hose-page .hose-controls :is(.htmx-request, [aria-busy="true"])`.
 
 **Datastar.** The column follows Datastar's fire hose example,
 [DBmon](https://data-star.dev/examples/dbmon): a section that opens its stream with
@@ -43,7 +43,7 @@ mode, `outer`, which morphs it by its id. The stream's options are the
   keeps its default, `false` for `@get` (read from source, `fetch.ts:241`): a hidden page closes its
   stream, and while no stream of the session is open the hose makes no updates.
 - The rate choice: `data-on:change="@post('…/rate', {payload: {rate: +el.value}})"`, whose
-  `payload` is sent in place of the signals, `{"rate":30}`. Start and Stop are
+  `payload` is sent in place of the signals, `{"rate":30}` (The forms tried). Start and Stop are
   `data-on:click="@post('…/start')"` and `@post('…/stop')`, sending the page's signals, `{}`: every
   signal of the page is local.
 - Each control carries `data-indicator:_rate` (`_start`, `_stop`) and
@@ -179,12 +179,30 @@ gzip on, twice:
 
 All three panes at 60 a second together for 30 s, gzip on. The server sent every update it made and
 skipped none, but each pane drew about 21 frames a second where alone it drew 60: after 30 s, 645
-frames for 1,815 updates (ds-sdk), 641 for 1,813 (ds-raw) and 639 for 1,810 (htmx). The panes are
-frames of the comparison page, whose wire panels render every exchange and event as it arrives, and
-the page and its panes share one main thread: the wire panels' work and every pane's take turns on
-it. The frame runs above therefore run one pane with the other two stopped. The wire panels' totals
-rose every 5 s, to 631.1 KB (14.4 MB raw), 630.4 KB and 629.2 KB, and the comparison page's lab
-stream stayed open throughout.
+frames for 1,815 updates (ds-sdk), 641 for 1,813 (ds-raw) and 639 for 1,810 (htmx). That check held
+a lab stream of its own, as the frame runs do. The wire panels' totals rose every 5 s, to 631.1 KB
+(14.4 MB raw), 630.4 KB and 629.2 KB, and the comparison page's lab stream stayed open throughout.
+
+The panes are frames of the comparison page and share its main thread. A second check, holding no
+lab stream of its own, ran the panes at 60 a second for about 10 s at a time, a counter in each pane
+counting its frames and the updates they showed. Frames a second / updates a frame:
+
+| run | ds-sdk | ds-raw | htmx |
+|---|---|---|---|
+| comparison page | 23.2 / 2.56 | 23.4 / 2.55 | 23.9 / 2.49 |
+| comparison page, wire lists hidden | 59.5 / 1.01 | 59.4 / 1.01 | 57.7 / 1.03 |
+| bare page, three panes | 57.2 / 1.04 | 59.7 / 1.00 | 59.5 / 1.00 |
+| bare page, each pane alone | 60.1 / 1.00 | 60.0 / 1.00 | 59.9 / 1.00 |
+
+- Each run's time is the check's, from before its Start click to after its Stop click. On the
+  comparison page with the lists shown the clicks were slow, and the runs lasted 11.2 to 12.1 s.
+- The wire lists were hidden by a style the check added, `display: none`: the page still received
+  every entry and built its rows, but laid out and painted none. Nothing else changed, and every
+  pane drew a frame for each update.
+- The bare page was a file of the lab's own origin whose body held only the three panes' iframes,
+  at the comparison page's iframe size, 380 × 350: no wire panels and no lab stream.
+- So three panes morphing 60 tables a second each kept up on one thread; laying out and painting
+  the wire lists is what slowed them. The frame runs above run one pane with the other two stopped.
 
 ### A pane hidden by its toggle
 
@@ -217,11 +235,11 @@ put the note on its line alone.
   and 1,711 ms in Datastar and 1,062 ms in htmx, the number going on again, 26 to 27 in ds-sdk.
   Datastar waits `retryInterval`, 1 s; htmx 500 ms ±30%. Each pane opened one new stream. The hose
   makes no update while no stream of the session is open, so none was lost in the gap.
-- **A first connection that fails.** The browser failed each pane's first `/updates` request when
-  Reset reloaded the pane, as a connection that failed. Datastar's panes opened their stream 1,098
-  and 1,100 ms after Reset, retrying a network error after `retryInterval`; htmx's at 1,102 ms, by
-  the trigger. Without the trigger the htmx pane sent no second request in 6 s, and after Start it
-  still showed `Update 0`.
+- **A first connection that fails.** The check failed each pane's first `/updates` request when
+  Reset reloaded the pane, aborting it in Playwright as a connection that failed. Datastar's panes
+  opened their stream 1,098 and 1,100 ms after Reset, retrying a network error after
+  `retryInterval`; htmx's at 1,102 ms, by the trigger. Without the trigger the htmx pane sent no
+  second request in 6 s, and after Start it still showed `Update 0`.
 
 ### Rate changes in flight
 
@@ -279,6 +297,30 @@ here, on the same day.
   panel does not count.
 - **Datastar: a busy state on each control,** `data-indicator` and `data-attr:aria-busy`. Without
   them the page was 182 B smaller, 62 B with gzip.
+- **Datastar: the rate as the action's payload,** `@post('…/rate', {payload: {rate: +el.value}})`,
+  measured against Datastar's two other ways to send it: the standard sequence in ds-sdk, gzip off /
+  gzip on, and one rate change's request body (ds-raw's figures differ only by its stream's 100 B
+  less):
+
+  | form | page | sent | all of it | a rate change |
+  |---|---|---|---|---|
+  | `payload` | 9,763 / 2,789 | 19 | 842,965 / 39,945 | `{"rate":30}`, 11 B |
+  | `contentType: 'form'` | 9,788 / 2,793 | 19 | 842,990 / 39,949 | `rate=30`, 7 B |
+  | `data-bind:rate` | 9,748 / 2,768 | 62 | 842,993 / 39,967 | `{"rate":"30"}`, 13 B |
+
+  - `contentType: 'form'` ([actions](https://data-star.dev/reference/actions#options)) posts the
+    fields of the form around the element (read from source, `fetch.ts:151-200`), so the select
+    took `name="rate"` and a `<form>` around its label, and the handlers read the form as htmx's do.
+    The page grew by 25 B, 4 B with gzip, and each rate change sent 4 B less. With gzip it was
+    4 B heavier over the sequence, which changes no rate; one rate change makes up the difference,
+    and each later one saves 4 B.
+  - `data-bind:rate` ([data-bind](https://data-star.dev/reference/attributes#data-bind)) on the
+    select, with `@post('…/rate')` sending the signals. The page was 15 B smaller, 21 B with gzip,
+    but the signal, no longer local, went with every request: `{"rate":"10"}` with Start and with
+    Stop, and in the stream's query, `datastar=%7B%22rate%22%3A%2210%22%7D`, 62 B sent against
+    19 B. A select bound to a signal with no value binds the option's text, a string (read from
+    source, `bind.ts:71`), so the server read `"30"`. It was heavier over the sequence and on each
+    rate change.
 - **htmx: `hx-sync="this:replace"` on the rate choice.** `hx-sync="this:queue last"` also ended on
   the last choice, sending the first change and the last, 2 requests where `replace` sent 3 and
   aborted 2; its page was 3 B larger, 4 B with gzip. `hx-sync="replace"`, the strategy alone, which

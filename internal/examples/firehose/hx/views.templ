@@ -9,15 +9,15 @@ import (
 
 // Page is the fire hose at base for a session whose status is s and whose
 // current table is t: the rate choice, "Updates a second", with s's rate
-// selected, Start and Stop, the status line, a live region, and the table.
-// Choosing a rate posts its field, rate, to base + "/rate", aborting a
-// change still in flight; Start and Stop post to base + "/start" and
+// selected, Start and Stop, the status line, which is a live region, and the
+// table. Choosing a rate posts its field, rate, to base + "/rate", aborting
+// a change still in flight; Start and Stop post to base + "/start" and
 // base + "/stop". Each answer is the session's new status, which the page
-// swaps into the status line, and htmx gives each control its request
-// class while its request is in flight. On load
-// the page opens the update stream at base + "/updates" and keeps it open,
-// asking again a second after a first connection that fails. Each message
-// is a whole table, which the page morphs into the table.
+// swaps into the status line, and htmx gives each control its request class
+// while its request is in flight. On load the page opens the update stream
+// at base + "/updates" and keeps it open, asking again a second after a
+// first connection that fails. Each message is a whole table, which the page
+// morphs into the table.
 templ Page(base string, s firehose.Status, t firehose.Table) {
 	@lab.HTMXPage("Fire hose", []string{"hx-sse"}) {
 		<main class="hose-page">

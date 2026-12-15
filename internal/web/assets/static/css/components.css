@@ -731,14 +731,14 @@
   padding: var(--space-2);
 }
 
-.hose-controls {
+.hose-page .hose-controls {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
 }
 
-.hose-controls :is(.htmx-request, [aria-busy="true"]) {
+.hose-page .hose-controls :is(.htmx-request, [aria-busy="true"]) {
   opacity: 0.6;
   cursor: progress;
 }
