@@ -90,8 +90,8 @@ Chromium-family browser: `/usr/bin/brave-origin` by default, another with
 
 ## Status
 
-Examples 1 to 8b are built, each with its findings in its `notes.md`; examples 9 to 13 are
-planned. The design is in
+Examples 1 to 12 are built, each with its findings in its `notes.md`; example 13 is planned. The
+design is in
 [docs/superpowers/specs/2026-12-12-htmx-vs-datastar-lab-design.md](docs/superpowers/specs/2026-12-12-htmx-vs-datastar-lab-design.md).
 
 ## License
