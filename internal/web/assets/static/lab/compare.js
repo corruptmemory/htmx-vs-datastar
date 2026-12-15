@@ -28,8 +28,9 @@
 // once the pane or this page has been hidden, and "· lab stream reopened,
 // not comparable" once the lab stream has reopened, until the next Reset.
 // Reset and each load of the pane's page empty the counts and put back the
-// line's first text; from Reset until the pane's iframe loads, the frames it
-// posts are ignored.
+// line's first text. The pane counts frames from that same load on, so both
+// counts start together; from Reset until the pane's iframe loads, the
+// frames it posts are ignored.
 "use strict";
 
 (() => {

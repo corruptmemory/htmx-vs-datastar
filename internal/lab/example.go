@@ -73,17 +73,17 @@ const (
 	// frame after the input event.
 	UntilNextFrame Timing = "frame"
 	// CountFrames counts frames shown: each animation frame that follows a
-	// change to the text or nodes of the pane's page counts as one.
-	// Attribute changes do not count, and neither do changes inside the
-	// lab's #lab-signals element. The line under the pane sets them against
-	// updates sent, the events of the pane's update stream (GET <pane
-	// prefix>/updates) that the wire inspector recorded live since the
-	// pane's page last loaded, and updates dropped, sent minus shown, never
-	// below zero. Text or nodes that change for other reasons, such as a
-	// status line, count too, so at low rates frames shown can pass updates
-	// sent. The line says the figures are not comparable when the pane or
-	// the comparison page was hidden, or the lab stream reopened, since the
-	// last Reset.
+	// change to the text or nodes of the pane's page, from the page's load
+	// on, counts as one. Attribute changes do not count, and neither do
+	// changes inside the lab's #lab-signals element. The line under the
+	// pane sets them against updates sent, the events of the pane's update
+	// stream (GET <pane prefix>/updates) that the wire inspector recorded
+	// live since the pane's page last loaded, and updates dropped, sent
+	// minus shown, never below zero. Text or nodes that change for other
+	// reasons, such as a status line, count too, so at low rates frames
+	// shown can pass updates sent. The line says the figures are not
+	// comparable when the pane or the comparison page was hidden, or the
+	// lab stream reopened, since the last Reset.
 	CountFrames Timing = "frames"
 )
 

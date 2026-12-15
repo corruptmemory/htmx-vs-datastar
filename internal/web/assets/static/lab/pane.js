@@ -41,7 +41,9 @@
 //
 // When data-timing is "frames", pane.js instead counts the frames the pane
 // shows, the same way in every column, and posts {lab: "frames", column,
-// shown}, shown being the frames counted since the page loaded. A
+// shown}, shown being the frames counted from the window's load event on. The
+// comparison page clears its counts at the iframe's load, which follows the
+// window's at once, so a pane that reloads starts both counts together. A
 // MutationObserver over the document watches for changes to text and nodes
 // (childList and characterData), leaving out those inside the lab's
 // #lab-signals element; each animation frame that follows such a change
@@ -355,7 +357,8 @@
     return el?.closest("#lab-signals") != null;
   }
 
-  // countFrames counts the frames the pane shows and posts the count.
+  // countFrames counts the frames the pane shows from the window's load on
+  // and posts the count.
   function countFrames() {
     let shown = 0;
     let frameWanted = false; // whether a frame callback is waiting to count
@@ -373,13 +376,19 @@
         postTimer = setTimeout(post, Math.max(0, posted + framesInterval - performance.now()));
       }
     };
-    new MutationObserver((records) => {
+    const observer = new MutationObserver((records) => {
       if (frameWanted || records.every((r) => inSignals(r.target))) {
         return;
       }
       frameWanted = true;
       requestAnimationFrame(counted);
-    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+    });
+    const start = () => observer.observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+    if (document.readyState === "complete") {
+      start();
+    } else {
+      window.addEventListener("load", start, { once: true });
+    }
   }
 
   const mode = window.frameElement?.dataset.timing;
