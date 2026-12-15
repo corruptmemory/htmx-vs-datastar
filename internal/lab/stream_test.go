@@ -157,8 +157,8 @@ func TestLabStreamReplaysRecent(t *testing.T) {
 		s := openStream(t, tl, sess1, 1024)
 		synctest.Wait()
 		evs := s.events()
-		if len(evs) != 6 {
-			t.Fatalf("got %d events on connect, want 3 state and 3 wire", len(evs))
+		if len(evs) != 7 {
+			t.Fatalf("got %d events on connect, want 3 state, 3 wire and replayed", len(evs))
 		}
 		for i, col := range Columns {
 			if evs[i].Name != "state" {
@@ -181,6 +181,9 @@ func TestLabStreamReplaysRecent(t *testing.T) {
 				t.Errorf("wire event %d = seq %d, %s; want seq %d, %s", i, e.Seq, e.Pane.Column, w.seq, w.col)
 			}
 		}
+		if ev := evs[6]; ev.Name != "replayed" || ev.Data != "4" {
+			t.Errorf("event 6 = %+v, want replayed with data 4", ev)
+		}
 
 		addEntry(tl, sess1, HTMX) // Seq 5
 		addEntry(tl, sess2, HTMX) // Seq 6, another session's
@@ -190,6 +193,54 @@ func TestLabStreamReplaysRecent(t *testing.T) {
 			t.Errorf("live events = %+v, want one wire event with seq 5", evs)
 		}
 	})
+}
+
+func TestLabStreamReplayed(t *testing.T) {
+	tests := []struct {
+		name string
+		kept []session.ID // the session of each entry added before the stream opens
+		want string       // the replayed event's data
+		wire int          // the wire events replayed
+	}{
+		{"nothing kept", nil, "0", 0},
+		{"only another session's", []session.ID{sess2, sess2}, "0", 0},
+		{"entries kept", []session.ID{sess1, sess2, sess1, sess2}, "3", 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				tl := newTestLab(t, Config{}, nil)
+				for _, sess := range tt.kept {
+					addEntry(tl, sess, HTMX)
+				}
+				s := openStream(t, tl, sess1, 1024)
+				synctest.Wait()
+				var names []string
+				for _, ev := range s.events() {
+					names = append(names, ev.Name)
+					if ev.Name == "replayed" && ev.Data != tt.want {
+						t.Errorf("replayed event data = %q, want %q", ev.Data, tt.want)
+					}
+				}
+				want := []string{"state", "state", "state"}
+				for range tt.wire {
+					want = append(want, "wire")
+				}
+				want = append(want, "replayed")
+				if !slices.Equal(names, want) {
+					t.Fatalf("events on connect = %v, want %v", names, want)
+				}
+
+				addEntry(tl, sess1, DSRaw)
+				synctest.Wait()
+				evs := s.events()
+				wantSeq := uint64(len(tt.kept) + 1)
+				if len(evs) != 1 || evs[0].Name != "wire" || decodeWire(t, evs[0]).Seq != wantSeq {
+					t.Errorf("live events = %+v, want one wire event with seq %d", evs, wantSeq)
+				}
+			})
+		})
+	}
 }
 
 func TestLabStreamThrottlesState(t *testing.T) {
@@ -283,9 +334,10 @@ func TestLabStreamEnds(t *testing.T) {
 func TestLabStreamEndsWhenDropped(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		tl := newTestLab(t, Config{}, nil)
-		// Room for the header flush and the three state events: the stream's
-		// next flush waits for the test, as a slow browser would make it.
-		s := openStream(t, tl, sess1, 4)
+		// Room for the header flush, the three state events and the replayed
+		// event: the stream's next flush waits for the test, as a slow
+		// browser would make it.
+		s := openStream(t, tl, sess1, 5)
 		synctest.Wait()
 		addEntry(tl, sess1, HTMX)
 		synctest.Wait() // the stream holds entry 1, waiting to flush it
@@ -330,9 +382,10 @@ func TestLabStreamKeepsUp(t *testing.T) {
 		// The first state event: the entries that come meanwhile are
 		// replayed.
 		{"first write", 1},
-		// The first wire event, after the three state events and an empty
-		// replay: they wait on the subscriber's channel.
-		{"first live write", 4},
+		// The first wire event, after the three state events and the
+		// replayed event of an empty replay: they wait on the subscriber's
+		// channel.
+		{"first live write", 5},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

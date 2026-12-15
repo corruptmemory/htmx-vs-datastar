@@ -48,9 +48,22 @@ func sourceCounts(sources []Source) string {
 	return fmt.Sprintf("%d lines", own)
 }
 
-// noTimingYet is a timing line's text until the pane's first keystroke is
-// timed; compare.js puts it back on Reset.
+// noTimingYet is a keystroke timing line's text until the pane's first
+// keystroke is timed; compare.js puts it back on Reset.
 const noTimingYet = "keystroke → drawn: no keystroke timed yet"
+
+// noFramesYet is a frame-counting line's text until the pane shows its first
+// frame; compare.js puts it back on Reset and when the pane's page loads.
+const noFramesYet = "frames shown: none yet"
+
+// timingFirstText returns the first text of the line under a pane whose
+// example measures timing.
+func timingFirstText(timing Timing) string {
+	if timing == CountFrames {
+		return noFramesYet
+	}
+	return noTimingYet
+}
 
 // colID returns the id of the element named kind in column col's pane, such
 // as "wire-ds-sdk".
@@ -157,9 +170,10 @@ templ Compare(ex Example, prefs Prefs, notes string) {
 // page: a heading with a toggle that hides the pane, the column's page in an
 // iframe, and its panels. With openAsUser, the heading also carries the link
 // that opens the column as another user. The ids of the panels the page's
-// script fills end in the column's name. With a timing other than [NoTiming], the iframe
-// carries it in data-timing for the pane's script, and a timing line under
-// it shows the pane's keystroke timings.
+// script fills end in the column's name. With a timing other than
+// [NoTiming], the iframe carries it in data-timing for the pane's script,
+// and a timing line under it shows what the pane measures: its keystroke
+// timings, or its frames shown against the updates sent.
 templ pane(slug string, col Column, impl Impl, timing Timing, openAsUser bool) {
 	<section class="pane" id={ colID("pane", col) } data-column={ string(col) }>
 		<header class="pane-head">
@@ -182,7 +196,7 @@ templ pane(slug string, col Column, impl Impl, timing Timing, openAsUser bool) {
 			></iframe>
 		</div>
 		if timing != NoTiming {
-			<p id={ colID("timing", col) } class="timing">{ noTimingYet }</p>
+			<p id={ colID("timing", col) } class="timing">{ timingFirstText(timing) }</p>
 		}
 		<section class="panel">
 			<h3>wire <span id={ colID("totals", col) } class="totals"></span></h3>

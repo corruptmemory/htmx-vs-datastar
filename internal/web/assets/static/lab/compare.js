@@ -15,6 +15,21 @@
 // number and the number of keystrokes that gave none. Reset empties them and
 // puts back the line's first text, and ignores the timings a pane posts
 // until its iframe has loaded the pane's new page.
+// In an example that counts frames, the same line sets the frames each pane
+// posts it has shown (see pane.js) against the updates sent to it, the
+// events of its update stream (GET <pane prefix>/updates) received live:
+// "frames shown 598 · updates sent 600 · dropped 2", dropped being sent
+// minus shown, never below zero. An update counts on receipt, whether or not
+// its wire row is ever built; replayed entries never count. Text or nodes
+// that change for other reasons than an update count as frames too, so at
+// low rates frames shown can pass updates sent, and while updates flow
+// dropped includes those still in flight. The line is rewritten at most once
+// an animation frame. It adds "· hidden for part of the run, not comparable"
+// once the pane or this page has been hidden, and "· lab stream reopened,
+// not comparable" once the lab stream has reopened, until the next Reset.
+// Reset and each load of the pane's page empty the counts and put back the
+// line's first text; from Reset until the pane's iframe loads, the frames it
+// posts are ignored.
 "use strict";
 
 (() => {
@@ -247,9 +262,10 @@
   );
 
   // receive takes each wire entry as it arrives: it counts in its column's
-  // totals at once, whether or not its row is ever built, and waits in the
-  // column's queue for its row.
+  // totals, and as an update sent when it is one, at once, whether or not
+  // its row is ever built, and waits in the column's queue for its row.
   function receive(entry) {
+    countUpdate(entry);
     const col = entry.pane.column;
     if (!Object.hasOwn(queues, col) || !rows[entry.kind]) {
       return;
@@ -316,8 +332,11 @@
 
   // --- The lab stream. It starts every connection, the first and each
   // reconnection, with each column's state and the session's kept wire
-  // entries, so the panels it fills start over on each open.
+  // entries, then a replayed event, so the panels it fills start over on
+  // each open. Wire entries after the replayed event are live.
 
+  let replaying = true; // whether the stream's wire entries are replayed ones
+  let opened = false; // whether the stream has opened before
   const stream = new EventSource("/lab/stream/" + encodeURIComponent(slug));
   stream.addEventListener("open", () => {
     clearWire();
@@ -325,6 +344,16 @@
       document.getElementById("server-" + col).textContent = "";
     }
     say("");
+    replaying = true;
+    if (opened) {
+      noteReopened();
+    }
+    opened = true;
+  });
+  // The replayed event's data is the Seq of the last entry replayed, or 0.
+  stream.addEventListener("replayed", (e) => {
+    replaying = false;
+    updatesSeq = Math.max(updatesSeq, Number(e.data));
   });
   stream.addEventListener("error", () =>
     say(
@@ -380,8 +409,9 @@
 
   // reloading holds the columns whose iframe is loading a new page after
   // Reset. The old page stays live until the new one arrives, which takes at
-  // least the lab's latency, and its timings would land in the emptied line;
-  // so a reloading column's timings are ignored until the iframe's load.
+  // least the lab's latency, and its timings or frames would land in the
+  // emptied line; so a reloading column's are ignored until the iframe's
+  // load.
   const reloading = new Set();
 
   // median returns the median of the numbers xs, which is not empty.
@@ -434,16 +464,136 @@
     }
   }
 
+  // paneIframe returns the iframe of column col's pane.
+  function paneIframe(col) {
+    return document.querySelector(`#pane-${col} iframe`);
+  }
+
+  // countsFrames reports whether column col's pane counts frames.
+  function countsFrames(col) {
+    return paneIframe(col).dataset.timing === "frames";
+  }
+
   for (const col of columns) {
     const line = document.getElementById("timing-" + col);
     if (line) {
       timingText[col] = line.textContent;
-      timings[col] = { samples: [], misses: 0 };
+      if (!countsFrames(col)) {
+        timings[col] = { samples: [], misses: 0 };
+      }
     }
   }
 
+  // --- Frames shown and updates sent, in an example that counts frames:
+  // the frames each pane posts it has shown, and the events of its update
+  // stream received live.
+
+  const frameCounts = {}; // per column: {shown, sent}, since the pane's page loaded
+  const notComparable = {}; // per column: {hidden, reopened}, since the last Reset
+  let updatesSeq = 0; // the Seq an update's entry must be above to count
+  const framesWaiting = new Set(); // columns whose line waits to be rewritten
+  let framesLineRequest = 0; // the animation frame requested to rewrite them, or 0
+
+  // showFrames writes column col's frames line.
+  function showFrames(col) {
+    const { shown, sent } = frameCounts[col];
+    const { hidden, reopened } = notComparable[col];
+    let text =
+      shown === 0 && sent === 0
+        ? timingText[col]
+        : `frames shown ${shown} · updates sent ${sent} · dropped ${Math.max(0, sent - shown)}`;
+    if (hidden) {
+      text += " · hidden for part of the run, not comparable";
+    }
+    if (reopened) {
+      text += " · lab stream reopened, not comparable";
+    }
+    document.getElementById("timing-" + col).textContent = text;
+  }
+
+  // showFramesSoon rewrites column col's frames line in the next animation
+  // frame, together with any other column's that changed meanwhile.
+  function showFramesSoon(col) {
+    framesWaiting.add(col);
+    if (framesLineRequest !== 0) {
+      return;
+    }
+    framesLineRequest = requestAnimationFrame(() => {
+      framesLineRequest = 0;
+      for (const c of framesWaiting) {
+        showFrames(c);
+      }
+      framesWaiting.clear();
+    });
+  }
+
+  // countUpdate counts entry as an update sent to its pane when it is an
+  // event of the pane's update stream, received live: after the replay, and
+  // with a Seq above the last one counted.
+  function countUpdate(entry) {
+    const counts = frameCounts[entry.pane.column];
+    if (!counts || replaying || entry.kind !== "event" || !entry.path.endsWith("/updates") || entry.seq <= updatesSeq) {
+      return;
+    }
+    updatesSeq = entry.seq;
+    counts.sent++;
+    showFramesSoon(entry.pane.column);
+  }
+
+  // addFrames keeps the frames a pane posts it has shown. A message whose
+  // shown is not a whole number is a fault in pane.js, and is reported.
+  function addFrames(msg) {
+    if (!Number.isInteger(msg.shown) || msg.shown < 0) {
+      console.error("compare.js: a frames message whose shown is not a whole number:", msg);
+      return;
+    }
+    const counts = frameCounts[msg.column];
+    if (!counts || reloading.has(msg.column)) {
+      return; // the example counts no frames, or the frames are the old page's
+    }
+    counts.shown = msg.shown;
+    showFramesSoon(msg.column);
+  }
+
+  // clearFrames empties column col's counts and puts back its line's first
+  // text, with the notes kept since the last Reset.
+  function clearFrames(col) {
+    frameCounts[col] = { shown: 0, sent: 0 };
+    showFrames(col);
+  }
+
+  // noteHidden notes each column whose pane is hidden now, or every column
+  // when this page is.
+  function noteHidden() {
+    for (const col in frameCounts) {
+      if ((document.visibilityState === "hidden" || hideToggles[col].checked) && !notComparable[col].hidden) {
+        notComparable[col].hidden = true;
+        showFramesSoon(col);
+      }
+    }
+  }
+
+  // noteReopened notes on every column that the lab stream reopened.
+  function noteReopened() {
+    for (const col in frameCounts) {
+      notComparable[col].reopened = true;
+      showFramesSoon(col);
+    }
+  }
+
+  for (const col of columns) {
+    if (timingText[col] !== undefined && countsFrames(col)) {
+      frameCounts[col] = { shown: 0, sent: 0 };
+      notComparable[col] = { hidden: false, reopened: false };
+      paneIframe(col).addEventListener("load", () => clearFrames(col));
+      hideToggles[col].addEventListener("change", noteHidden);
+    }
+  }
+  document.addEventListener("visibilitychange", noteHidden);
+  noteHidden();
+
   // messages holds, by its lab field, what to do with a pane's message.
-  const messages = { "client-state": showClientState, timing: addTiming };
+  const messages = { "client-state": showClientState, timing: addTiming, frames: addFrames };
 
   window.addEventListener("message", (e) => {
     const msg = e.data;
@@ -452,10 +602,9 @@
     }
     // A pane posts from its own iframe. A keystroke's miss posted from
     // pagehide arrives once the pane's document is gone, and so with no
-    // source.
-    const frame = document.querySelector(`#pane-${msg.column} iframe`);
+    // source; no other message is taken without one.
     const unloaded = e.source === null && msg.lab === "timing" && msg.ms === null;
-    if (e.source !== frame.contentWindow && !unloaded) {
+    if (e.source !== paneIframe(msg.column).contentWindow && !unloaded) {
       return;
     }
     messages[msg.lab](msg);
@@ -499,16 +648,21 @@
     await post("/lab/reset/" + encodeURIComponent(slug));
     clearWire();
     clearTimings();
+    for (const col in frameCounts) {
+      notComparable[col] = { hidden: false, reopened: false };
+      clearFrames(col);
+    }
+    noteHidden(); // a pane or page hidden now is hidden since the Reset
     for (const col of columns) {
       document.getElementById("client-" + col).textContent = "";
     }
     for (const col of columns) {
-      const frame = document.querySelector(`#pane-${col} iframe`);
-      if (timings[col]) {
+      const iframe = paneIframe(col);
+      if (timings[col] || frameCounts[col]) {
         reloading.add(col);
-        frame.addEventListener("load", () => reloading.delete(col), { once: true });
+        iframe.addEventListener("load", () => reloading.delete(col), { once: true });
       }
-      frame.src = frame.getAttribute("src"); // back to the pane's first page
+      iframe.src = iframe.getAttribute("src"); // back to the pane's first page
     }
     say("reset");
   }

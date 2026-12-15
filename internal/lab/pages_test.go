@@ -276,13 +276,19 @@ func TestCompareRendersPanes(t *testing.T) {
 var iframeTag = regexp.MustCompile(`<iframe[^>]*>`)
 
 func TestCompareTiming(t *testing.T) {
+	const (
+		keystrokeLine = "keystroke → drawn: no keystroke timed yet"
+		framesLine    = "frames shown: none yet"
+	)
 	tests := []struct {
 		timing Timing
 		want   string // the iframes' data-timing; empty for no attribute and no timing line
+		line   string // the timing line's first text
 	}{
-		{NoTiming, ""},
-		{UntilAnswered, "answered"},
-		{UntilNextFrame, "frame"},
+		{NoTiming, "", ""},
+		{UntilAnswered, "answered", keystrokeLine},
+		{UntilNextFrame, "frame", keystrokeLine},
+		{CountFrames, "frames", framesLine},
 	}
 	for _, tt := range tests {
 		t.Run(cmp.Or(string(tt.timing), "none"), func(t *testing.T) {
@@ -294,7 +300,7 @@ func TestCompareTiming(t *testing.T) {
 				t.Fatalf("GET /x/demo = %d, want 200", code)
 			}
 			if tt.want == "" {
-				for _, s := range []string{"data-timing", `id="timing-`, "keystroke"} {
+				for _, s := range []string{"data-timing", `id="timing-`, "keystroke", "frames shown"} {
 					if strings.Contains(body, s) {
 						t.Errorf("page without timing contains %q", s)
 					}
@@ -307,7 +313,13 @@ func TestCompareTiming(t *testing.T) {
 				if want := `data-timing="` + tt.want + `"`; !strings.Contains(frame, want) {
 					t.Errorf("%s iframe %q lacks %s", col, frame, want)
 				}
-				assertInOrder(t, pane, "<iframe", `id="timing-`+string(col)+`"`, "keystroke → drawn", `id="wire-`+string(col)+`"`)
+				line := `<p id="timing-` + string(col) + `" class="timing">` + tt.line + `</p>`
+				assertInOrder(t, pane, "<iframe", line, `id="wire-`+string(col)+`"`)
+				for _, other := range []string{keystrokeLine, framesLine} {
+					if other != tt.line && strings.Contains(pane, other) {
+						t.Errorf("%s pane with timing %q contains %q", col, tt.timing, other)
+					}
+				}
 			}
 		})
 	}

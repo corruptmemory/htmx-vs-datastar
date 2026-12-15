@@ -19,10 +19,10 @@
 //     carry htmx's request class (htmx-request unless htmx.config.requestClass
 //     says otherwise) while their request is in flight, each described.
 //
-// When the pane's iframe carries data-timing, pane.js also times each
-// keystroke in a text field (a text or search input, or a textarea) to its
-// results drawn, and posts {lab: "timing", column, ms} for each sample, or
-// the same with ms: null for a keystroke that gave none. The clock starts at
+// When the pane's iframe carries data-timing "answered" or "frame", pane.js
+// also times each keystroke in a text field (a text or search input, or a
+// textarea) to its results drawn, and posts {lab: "timing", column, ms} for
+// each sample, or the same with ms: null for a keystroke that gave none. The clock starts at
 // the timeStamp of the keystroke's input event, one the browser sent, not a
 // script. It stops when a task, posted from the first frame callback once
 // the mode's moment has come, runs, so a sample includes that frame's paint.
@@ -38,6 +38,18 @@
 // A keystroke gives no sample when another keystroke comes before its clock
 // stops, when its clock has not stopped 5 s after it, or when the pane's page
 // unloads first: pagehide then posts its ms: null.
+//
+// When data-timing is "frames", pane.js instead counts the frames the pane
+// shows, the same way in every column, and posts {lab: "frames", column,
+// shown}, shown being the frames counted since the page loaded. A
+// MutationObserver over the document watches for changes to text and nodes
+// (childList and characterData), leaving out those inside the lab's
+// #lab-signals element; each animation frame that follows such a change
+// counts as one frame shown. Attribute changes, such as a busy class, do not
+// count; text or nodes that change for other reasons than an update, such as
+// a status line, do. The count is posted within 250 ms of any change to it,
+// and no more often than every 250 ms. A document that is hidden draws no
+// frames, so it counts none.
 "use strict";
 
 (() => {
@@ -332,9 +344,49 @@
     });
   }
 
+  // --- Frame counting (see above).
+
+  const framesInterval = 250; // ms between frames messages, at least
+
+  // inSignals reports whether node is the lab's #lab-signals element or
+  // inside it.
+  function inSignals(node) {
+    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    return el?.closest("#lab-signals") != null;
+  }
+
+  // countFrames counts the frames the pane shows and posts the count.
+  function countFrames() {
+    let shown = 0;
+    let frameWanted = false; // whether a frame callback is waiting to count
+    let posted = -Infinity; // when the last frames message went
+    let postTimer = 0;
+    const post = () => {
+      postTimer = 0;
+      posted = performance.now();
+      window.parent.postMessage({ lab: "frames", column, shown }, location.origin);
+    };
+    const counted = () => {
+      frameWanted = false;
+      shown++;
+      if (postTimer === 0) {
+        postTimer = setTimeout(post, Math.max(0, posted + framesInterval - performance.now()));
+      }
+    };
+    new MutationObserver((records) => {
+      if (frameWanted || records.every((r) => inSignals(r.target))) {
+        return;
+      }
+      frameWanted = true;
+      requestAnimationFrame(counted);
+    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+  }
+
   const mode = window.frameElement?.dataset.timing;
-  if (mode && !moments[mode]) {
-    console.error(`pane.js: unknown timing mode "${mode}"; keystrokes are not timed`);
+  if (mode === "frames") {
+    countFrames();
+  } else if (mode && !moments[mode]) {
+    console.error(`pane.js: unknown timing mode "${mode}"; nothing is measured`);
   } else if (mode) {
     moment = moments[mode]();
     // In the capture phase, so the clock starts before any handler of the

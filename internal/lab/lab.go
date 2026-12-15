@@ -104,9 +104,9 @@ func New(cfg Config, clk clock.Clock, store *inspect.Store, examples []Example) 
 //     /x/{slug}/{column} without the trailing slash redirects (308) to it.
 //   - GET /lab/stream/{slug}: the event stream that feeds the comparison
 //     page's panels: a "state" event per column with its Snapshot, then the
-//     session's kept wire entries as "wire" events, then each new entry and
-//     state change as it comes; a column's state events are at least 100ms
-//     apart.
+//     session's kept wire entries as "wire" events and a "replayed" event
+//     with the last one's Seq, then each new entry and state change as it
+//     comes; a column's state events are at least 100ms apart.
 //   - GET /lab/prefs: the session's Prefs as JSON.
 //   - POST /lab/prefs: sets the session's Prefs from the form fields
 //     latency_ms and gzip (on or off), each optional; 204, or 400 when a

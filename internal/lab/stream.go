@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -27,21 +28,25 @@ type stateData struct {
 // comparison page's wire and state panels for the session.
 //
 // On connect it sends a "state" event for each column, in [Columns] order,
-// then a "wire" event for each wire entry the store keeps for the session
-// and example, oldest first; then, live, a wire event for each new entry
-// and a state event when a column's state changes. A wire event's data is
-// an [inspect.Entry] as JSON; a state event's is
+// then the replay: a "wire" event for each wire entry the store keeps for
+// the session and example, oldest first, and a "replayed" event, whose data
+// is the Seq of the last entry replayed, or 0 when none was. Then, live, it
+// sends a wire event for each new entry and a state event when a column's
+// state changes; every wire event after the replayed one is live, and its
+// entry's Seq is above the replayed one's. A wire event's data is an
+// [inspect.Entry] as JSON; a state event's is
 // {"column": "<column>", "server": <the column's Snapshot>}. A column's state
 // events are at least 100ms apart: a change that comes sooner waits for the
 // interval to pass, and its event carries the snapshot taken when it is
 // sent.
 //
-// The replay goes in one write, and so do the live entries waiting when the
-// stream turns to them, so a stream that falls behind catches up in one
-// flush. The stream ends when the request ends, when the store drops it for
-// falling [inspect.SubscriberBuffer] entries behind, or when the lab closes;
-// the browser's EventSource then reconnects and gets the replay again. On
-// return it ends its watches and its subscription.
+// The replay, its replayed event included, goes in one write, and so do the
+// live entries waiting when the stream turns to them, so a stream that falls
+// behind catches up in one flush. The stream ends when the request ends,
+// when the store drops it for falling [inspect.SubscriberBuffer] entries
+// behind, or when the lab closes; the browser's EventSource then reconnects
+// and gets the replay again. On return it ends its watches and its
+// subscription.
 func (l *Lab) serveStream(w http.ResponseWriter, r *http.Request) {
 	ex, ok := l.exampleOf(w, r)
 	if !ok {
@@ -90,12 +95,8 @@ func (s *labStream) run(ctx context.Context, entries <-chan inspect.Entry, chang
 			return
 		}
 	}
-	var last uint64 // the Seq of the last entry replayed
-	replay := s.lab.store.Recent(s.sess, s.ex.Slug)
-	if len(replay) > 0 {
-		last = replay[len(replay)-1].Seq
-	}
-	if s.sendWire(replay) != nil {
+	last, ok := s.sendReplay()
+	if !ok {
 		return
 	}
 	due := s.lab.clk.NewTimer(stateInterval) // fires when a pending column falls due
@@ -129,6 +130,23 @@ func (s *labStream) run(ctx context.Context, entries <-chan inspect.Entry, chang
 			return
 		}
 	}
+}
+
+// sendReplay sends the replay in one write: a wire event for each entry the
+// store keeps for the session and example, then the replayed event. It
+// returns the Seq of the last entry replayed, 0 when none was, and false
+// when the send failed.
+func (s *labStream) sendReplay() (last uint64, ok bool) {
+	replay := s.lab.store.Recent(s.sess, s.ex.Slug)
+	if len(replay) > 0 {
+		last = replay[len(replay)-1].Seq
+	}
+	events, err := wireEvents(s.ex.Slug, replay)
+	if err != nil {
+		return 0, false
+	}
+	events = append(events, sse.Event{Name: "replayed", Data: strconv.FormatUint(last, 10)})
+	return last, s.sw.Send(events...) == nil
 }
 
 // changed handles a change to column i's state: its state event goes now
@@ -194,16 +212,27 @@ func (s *labStream) sendWire(batch []inspect.Entry) error {
 	if len(batch) == 0 {
 		return nil
 	}
+	events, err := wireEvents(s.ex.Slug, batch)
+	if err != nil {
+		return err
+	}
+	return s.sw.Send(events...)
+}
+
+// wireEvents returns a wire event for each entry of batch, entries of
+// example slug. It logs an entry that cannot be encoded, and returns its
+// error.
+func wireEvents(slug string, batch []inspect.Entry) ([]sse.Event, error) {
 	events := make([]sse.Event, len(batch))
 	for i, e := range batch {
 		data, err := json.Marshal(e)
 		if err != nil {
-			log.Printf("lab: wire entry %d of %s: %v", e.Seq, s.ex.Slug, err)
-			return err
+			log.Printf("lab: wire entry %d of %s: %v", e.Seq, slug, err)
+			return nil, err
 		}
 		events[i] = sse.Event{Name: "wire", Data: string(data)}
 	}
-	return s.sw.Send(events...)
+	return events, nil
 }
 
 // waiting returns e and every entry waiting behind it on entries, in order,

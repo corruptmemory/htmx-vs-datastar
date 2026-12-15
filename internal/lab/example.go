@@ -43,19 +43,26 @@ type Impl struct {
 	Domain []string
 }
 
-// Timing says whether, and until when, each pane of an example times a
-// keystroke. A pane's clock starts at the input event of a keystroke in a
-// text field (a text or search input, or a textarea). It stops when a task
-// posted from the first frame callback after the mode's moment runs, so a
-// sample includes that frame's paint. A keystroke gives no sample when
-// another comes before its clock stops, or when its clock has not stopped
-// 5 s after it. The lab's static/lab/pane.js measures, and the comparison
-// page shows each column's last sample, their median and number, and the
+// Timing says what each pane of an example measures, if anything: a
+// keystroke's time to its results drawn, or the frames the pane shows. The
+// lab's static/lab/pane.js measures in the pane, and the comparison page
+// shows each column's figures in a line under its pane.
+//
+// The keystroke modes, [UntilAnswered] and [UntilNextFrame], time a keystroke
+// in a text field (a text or search input, or a textarea). A pane's clock
+// starts at the keystroke's input event. It stops when a task posted from the
+// first frame callback after the mode's moment runs, so a sample includes
+// that frame's paint. A keystroke gives no sample when another comes before
+// its clock stops, or when its clock has not stopped 5 s after it. The line
+// shows each column's last sample, their median and number, and the
 // keystrokes that gave none.
+//
+// [CountFrames] counts the frames a pane shows, against the updates the
+// server sent it.
 type Timing string
 
 const (
-	// NoTiming times nothing.
+	// NoTiming measures nothing.
 	NoTiming Timing = ""
 	// UntilAnswered times a keystroke until the requests it led to have
 	// ended: at least one request has started since the keystroke, and
@@ -65,12 +72,25 @@ const (
 	// UntilNextFrame times a keystroke until its handlers ran: the next
 	// frame after the input event.
 	UntilNextFrame Timing = "frame"
+	// CountFrames counts frames shown: each animation frame that follows a
+	// change to the text or nodes of the pane's page counts as one.
+	// Attribute changes do not count, and neither do changes inside the
+	// lab's #lab-signals element. The line under the pane sets them against
+	// updates sent, the events of the pane's update stream (GET <pane
+	// prefix>/updates) that the wire inspector recorded live since the
+	// pane's page last loaded, and updates dropped, sent minus shown, never
+	// below zero. Text or nodes that change for other reasons, such as a
+	// status line, count too, so at low rates frames shown can pass updates
+	// sent. The line says the figures are not comparable when the pane or
+	// the comparison page was hidden, or the lab stream reopened, since the
+	// last Reset.
+	CountFrames Timing = "frames"
 )
 
 // known reports whether t is one of the [Timing] constants.
 func (t Timing) known() bool {
 	switch t {
-	case NoTiming, UntilAnswered, UntilNextFrame:
+	case NoTiming, UntilAnswered, UntilNextFrame, CountFrames:
 		return true
 	}
 	return false
@@ -93,9 +113,9 @@ type Example struct {
 	Notes string
 	// Impls holds one implementation for each of [Columns], and no others.
 	Impls map[Column]Impl
-	// Timing, when set, has the comparison page show, under each pane, the
-	// time from the pane's last keystroke in a text field to its results
-	// drawn, measured in the pane.
+	// Timing, when set, has the comparison page show, under each pane, what
+	// the pane measures: its keystroke timings, or the frames it shows
+	// against the updates sent.
 	Timing Timing
 	// OpenAsUser, when set, gives each pane's header a link, "open as Bea",
 	// that opens the column in a new window at its path with a user query

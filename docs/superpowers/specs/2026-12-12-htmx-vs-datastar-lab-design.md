@@ -260,8 +260,11 @@ notes ▸
 - **Timing (a design call).** The wire panel shows server-side times for each entry: request
   received, first byte, each event, end. The latency knob is for feeling the difference, not for
   measuring it. Time from a user's action to the updated page is measured in the pane only where
-  the number is the point: examples 8a and 8b (keystroke to results drawn) and 12 (frames shown and
-  updates dropped), by lab code using each library's documented events.
+  the number is the point: examples 8a and 8b (keystroke to results drawn), by lab code using each
+  library's documented events, and 12 (frames shown and updates dropped). Example 12 counts frames
+  shown with a `MutationObserver` and `requestAnimationFrame`, the same in every column, because
+  Datastar documents no event after a patch (a design call). Updates sent are the events of the
+  pane's update stream as the inspector recorded them, and updates dropped are sent minus shown.
 - **Compression (a design call).** One lab-wide switch, off or gzip, on by default, applied by lab
   middleware to every column alike. gzip comes from the standard library and is flushed after each
   event, so streams stay live and keep their compression window across events. No column uses its
@@ -316,7 +319,7 @@ Notes on these:
 | 9 | Infinite scroll and lazy tabs | Rows that load as they scroll into view; tabs whose content loads on first open | Data | Which tab |
 | 10 | Shared live list | A list several users edit at once, every change pushed to every open pane; a count of who is connected | The list, a broadcast hub | None |
 | 11 | TodoMVC | The TodoMVC behaviour: add, toggle, edit on double-click, delete, filters, clear completed, toggle all, counts | Todos | Editing, filter |
-| 12 | Fire hose | A table of 50 rows by 10 columns redrawn from the server at a chosen rate, 1 to 60 a second; frames shown and updates dropped, measured in the pane by lab code | Table values | None |
+| 12 | Fire hose | A table of 50 rows by 10 columns redrawn from the server at a chosen rate, 1 to 60 a second; frames shown, counted in the pane by lab code, against updates sent, counted from the wire capture | Table values | None |
 | 13 | Outside JavaScript | Drag-and-drop reordering with SortableJS saved on the server, and a made-up web component (a star rating) whose events reach the server and whose attributes the server sets | Order, ratings | Drag in progress |
 
 Notes on these:

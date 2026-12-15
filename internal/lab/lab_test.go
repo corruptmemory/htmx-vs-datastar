@@ -229,6 +229,7 @@ func TestValidateTiming(t *testing.T) {
 		{NoTiming, ""},
 		{UntilAnswered, ""},
 		{UntilNextFrame, ""},
+		{CountFrames, ""},
 		{"soon", `example "demo" has an unknown timing "soon"`},
 	}
 	for _, tt := range tests {
