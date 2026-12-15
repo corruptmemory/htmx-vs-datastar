@@ -353,6 +353,21 @@ func (s *Stream) Ended() bool {
 // every other goroutine in the bubble is blocked, as after synctest.Wait.
 func (s *Stream) Recorder() *httptest.ResponseRecorder { return s.rec }
 
+// Messages returns the data of each unnamed event sent so far, as htmx's
+// hx-sse swaps it, failing t for a named event. Call it only while every
+// other goroutine in the bubble is blocked.
+func (s *Stream) Messages(t testing.TB) []string {
+	t.Helper()
+	var out []string
+	for _, e := range ssetest.Parse(t, s.rec.Body.Bytes()) {
+		if e.Name != "" {
+			t.Fatalf("event %q, want unnamed messages only", e.Name)
+		}
+		out = append(out, e.Data)
+	}
+	return out
+}
+
 // Events returns the HTML of each datastar-patch-elements event sent so far,
 // failing t for any other event or one that names a selector or a mode.
 // Call it only while every other goroutine in the bubble is blocked.

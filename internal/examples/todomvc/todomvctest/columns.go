@@ -57,10 +57,15 @@ type Column struct {
 	// way, or when an add's answer does not empty the field exactly when the
 	// add was carried out.
 	Answer func(t testing.TB, rec *httptest.ResponseRecorder, out Outcome, add bool) string
+	// Stream returns the request the page sends for its stream, which sends
+	// the app on opening and after each change.
+	Stream func() *http.Request
+	// Read returns the app's HTML in each message s has sent so far,
+	// failing t for a message the page would not read so. Call it only
+	// while every other goroutine in the bubble is blocked.
+	Read func(s *Stream, t testing.TB) []string
 	// Shows returns the todos and the footer that h sends sess beyond the
-	// page: in Datastar the first event of a stream, in htmx the answer to
-	// a delete of a todo the list never held, which is the app as it
-	// stands. The raw HTML comes last.
+	// page, in the first message of a stream. The raw HTML comes last.
 	Shows func(t testing.TB, h http.Handler, sess session.ID) ([]Todo, Footer, string)
 	// HandMade are requests the page never sends whose input is malformed.
 	// Each must be answered 400 and change nothing.
@@ -108,17 +113,9 @@ func Datastar(name, base string, new func(string, *todos.Store) http.Handler) Co
 			return Request("DELETE", "/todos/completed?datastar="+url.QueryEscape(signals), "", "")
 		},
 		Answer: datastarAnswer,
-		Shows: func(t testing.TB, h http.Handler, sess session.ID) ([]Todo, Footer, string) {
-			t.Helper()
-			s := OpenStream(t, h, sess, StreamRequest())
-			defer s.Close()
-			events := s.Events(t)
-			if len(events) != 1 {
-				t.Fatalf("stream opened with %d events, want 1", len(events))
-			}
-			app := ParseApp(t, events[0])
-			return app.Main.Todos, app.Footer, events[0]
-		},
+		Stream: StreamRequest,
+		Read:   (*Stream).Events,
+		Shows:  shownBy(StreamRequest, (*Stream).Events),
 		HandMade: []*http.Request{
 			Request("POST", "/todos", jsonCT, `{"title":`),
 			Request("POST", "/todos", jsonCT, `{"title":7}`),
@@ -138,6 +135,22 @@ func Datastar(name, base string, new func(string, *todos.Store) http.Handler) Co
 			Request("DELETE", "/todos/x", "", ""),
 			Request("DELETE", "/todos/-2", "", ""),
 		},
+	}
+}
+
+// shownBy returns a [Column]'s Shows for a column whose page asks for its
+// stream with stream and reads its messages with read.
+func shownBy(stream func() *http.Request, read func(*Stream, testing.TB) []string) func(testing.TB, http.Handler, session.ID) ([]Todo, Footer, string) {
+	return func(t testing.TB, h http.Handler, sess session.ID) ([]Todo, Footer, string) {
+		t.Helper()
+		s := OpenStream(t, h, sess, stream())
+		defer s.Close()
+		msgs := read(s, t)
+		if len(msgs) != 1 {
+			t.Fatalf("stream opened with %d messages, want 1", len(msgs))
+		}
+		app := ParseApp(t, msgs[0])
+		return app.Main.Todos, app.Footer, msgs[0]
 	}
 }
 
@@ -193,17 +206,24 @@ func PaneURL(base string) string { return "https://127.0.0.1:8445" + base + "/" 
 // /todos/<id>/completed?completed=true or false, the toggle-all box to
 // /todos/all/completed?completed=…, an edit posts its field title to
 // /todos/<id>/title, a destroy button deletes /todos/<id> and "Clear
-// completed" deletes /todos/completed. Each request carries the pane's URL
-// in HX-Current-URL, as htmx sends it. An action carried out is
-// answered 200 text/html, an add of an empty title 204 with no body, an add
-// to a full list 409 with [Full] as its body, which the form puts in the
-// error line, and an id the list does not hold 404. An add answered 200
-// resets the form and empties the error line.
+// completed" deletes /todos/completed. Its stream is GET /stream, each
+// unnamed message the app. Each request carries the pane's URL in
+// HX-Current-URL, as htmx sends it. An add carried out is answered 200 with
+// no body, which the form puts in the error line, emptying it, and which
+// resets the form; an add to a full list 409 with [Full] as its body; an
+// add of an empty title, and every other action carried out, 204 with no
+// body, the stream bringing the change; and an id the list does not hold
+// 404 with the app as it stands.
 func HTMX(base string, new func(string, *todos.Store) http.Handler) Column {
 	const form = "application/x-www-form-urlencoded"
 	at := func(r *http.Request) *http.Request {
 		r.Header.Set("HX-Request", "true")
 		r.Header.Set("HX-Current-URL", PaneURL(base))
+		return r
+	}
+	stream := func() *http.Request {
+		r := at(Request("GET", "/stream", "", ""))
+		r.Header.Set("Accept", "text/html, text/event-stream")
 		return r
 	}
 	return Column{
@@ -225,19 +245,9 @@ func HTMX(base string, new func(string, *todos.Store) http.Handler) Column {
 		Delete:         func(id string) *http.Request { return at(Request("DELETE", "/todos/"+id, "", "")) },
 		ClearCompleted: func() *http.Request { return at(Request("DELETE", "/todos/completed", "", "")) },
 		Answer:         htmxAnswer,
-		Shows: func(t testing.TB, h http.Handler, sess session.ID) ([]Todo, Footer, string) {
-			t.Helper()
-			rec := Serve(h, sess, at(Request("DELETE", "/todos/999999", "", "")))
-			if rec.Code != http.StatusNotFound {
-				t.Fatalf("DELETE /todos/999999 = %d %.200q, want 404", rec.Code, rec.Body.String())
-			}
-			raw := rec.Body.String()
-			f, ok := ParseFooter(t, raw)
-			if !ok {
-				t.Fatalf("answer carries no footer: %.300q", raw)
-			}
-			return ParseTodos(t, raw), f, raw
-		},
+		Stream:         stream,
+		Read:           (*Stream).Messages,
+		Shows:          shownBy(stream, (*Stream).Messages),
 		HandMade: []*http.Request{
 			at(Request("POST", "/todos", form, "title=%zz")),
 			at(Request("POST", "/todos", form, "title=Milk&title=Bread")),
@@ -258,30 +268,34 @@ func HTMX(base string, new func(string, *todos.Store) http.Handler) Column {
 	}
 }
 
-// htmxStatus is the status the htmx column answers each outcome with.
-var htmxStatus = map[Outcome]int{Done: http.StatusOK, Nothing: http.StatusNoContent, Refused: http.StatusConflict, NotFound: http.StatusNotFound}
+// htmxStatus is the status the htmx column answers each outcome with, an
+// add carried out apart.
+var htmxStatus = map[Outcome]int{Done: http.StatusNoContent, Nothing: http.StatusNoContent, Refused: http.StatusConflict, NotFound: http.StatusNotFound}
 
-// htmxAnswer reads the htmx column's answer. A refusal's body is the error
-// line; an add carried out empties it out of band. The add form resets
-// itself after a 200 answer, so the status alone says whether the field is
-// emptied.
+// htmxAnswer reads the htmx column's answer. The add form puts its answer
+// in the error line: a refusal's body, or nothing for an add carried out,
+// which also resets the form, so the status alone says whether the field
+// is emptied. Every other answer the page reads carries no body.
 func htmxAnswer(t testing.TB, rec *httptest.ResponseRecorder, out Outcome, add bool) string {
 	t.Helper()
-	if want := htmxStatus[out]; rec.Code != want {
-		t.Fatalf("answer %d %.120q, want %d", rec.Code, rec.Body.String(), want)
+	want := htmxStatus[out]
+	if add && out == Done {
+		want = http.StatusOK
 	}
-	if out == Nothing && rec.Body.Len() != 0 {
-		t.Errorf("answer to an empty add %.120q, want no body", rec.Body.String())
+	if rec.Code != want {
+		t.Fatalf("answer %d %.120q, want %d", rec.Code, rec.Body.String(), want)
 	}
 	if ct := rec.Header().Get("Content-Type"); rec.Body.Len() > 0 && !strings.HasPrefix(ct, "text/html") {
 		t.Errorf("answer of type %q, want text/html", ct)
 	}
-	const cleared = `<p id="todo-error" hx-swap-oob="innerHTML"></p>`
-	if got, want := strings.Contains(rec.Body.String(), cleared), add && out == Done; got != want {
-		t.Errorf("answer %.300q empties the error line: %v, want %v", rec.Body.String(), got, want)
-	}
-	if out == Refused {
+	switch out {
+	case Refused:
 		return html.UnescapeString(rec.Body.String())
+	case NotFound:
+		return ""
+	}
+	if rec.Body.Len() != 0 {
+		t.Errorf("answer %d %.120q, want no body", rec.Code, rec.Body.String())
 	}
 	return ""
 }

@@ -12,34 +12,43 @@ import (
 // applies the route, the URL's hash, in the browser, on load and at each
 // hashchange: as the section's attribute data-route, by which the style
 // sheet hides the items the route does not show, and as the class selected
-// on the route's link. Every answer is morphed into the main section,
-// unless its status says otherwise. After each answer every box is set to
-// its checked attribute, which a morph does not do for a box once clicked,
-// and the item whose edit field has focus gets back its class editing,
-// which the morph takes away. A double-click on a todo's label opens its
-// edit field, focused with the caret at its end; Enter ends the edit,
-// keeping the text, and Escape puts the title back, either moving focus to
-// the new-todo field. Leaving the field closes it. The new-todo field's
-// form posts the field title to base + "/todos", the field aria-busy while
-// the add is in flight; an add answered 200 resets the form, and one
-// refused 409 puts the reason in the error line. A submit while an add is
-// in flight is dropped.
+// on the route's link, All's when the app does not route the hash. On load
+// it opens the event stream at base + "/stream" and keeps it open, asking
+// again a second after a first connection that fails. Each message is
+// morphed into the main section, as is any answer the page reads there.
+// After each, every box is set to its checked attribute, which a morph does
+// not do for a box once clicked, and the item whose edit field has focus
+// gets back its class editing, which the morph takes away. A double-click
+// on a todo's label opens its edit field, focused with the caret at its
+// end; Enter ends the edit, keeping the text, and Escape puts the title
+// back, either moving focus to the new-todo field. Leaving the field closes
+// it. The new-todo field's form posts the field title to base + "/todos",
+// the field aria-busy while the add is in flight, and puts the answer in
+// the error line: an add answered 200 empties it and resets the form, and
+// one refused 409 shows the reason. A submit while an add is in flight is
+// dropped.
 templ Page(base string, list []todos.Todo) {
-	@lab.HTMXPage("TodoMVC", nil) {
+	@lab.HTMXPage("TodoMVC", []string{"hx-sse"}) {
 		<link rel="stylesheet" href="/static/vendor/todomvc/index.css"/>
+		// The section opens the event stream, whose messages are morphed into
+		// the main section. A first connection that fails is not retried by
+		// hx-sse, so a network error connects again after 1s; while a stream
+		// exists that does nothing.
 		<section
 			class="todoapp todo-page"
-			hx-on="load, hashchange from:window -> this.dataset.route = location.hash; for (const a of this.querySelectorAll('.filters a')) a.classList.toggle('selected', a.hash == (location.hash || '#/'))"
+			hx-sse:connect={ base + "/stream" }
+			hx-trigger="load, htmx:error delay:1s"
+			hx-on="load, hashchange from:window -> this.dataset.route = location.hash; let f = ['#/active', '#/completed'].includes(location.hash) ? location.hash : '#/'; for (const a of this.querySelectorAll('.filters a')) a.classList.toggle('selected', a.hash == f)"
 			hx-target:inherited="#main"
 			hx-swap:inherited="outerMorph"
 			hx-on::after:settle="for (const b of this.querySelectorAll('[type=checkbox]')) b.checked = b.defaultChecked; let e = document.activeElement; e.classList.contains('edit') && e.closest('li').classList.add('editing')"
-			hx-on:dblclick="if (event.target.tagName == 'LABEL') { let li = event.target.closest('li'); li.classList.add('editing'); let e = li.querySelector('.edit'); e.focus(); e.selectionStart = e.selectionEnd = e.value.length }"
+			hx-on:dblclick="let li = event.target.closest('li'); if (event.target.tagName == 'LABEL' && li) { li.classList.add('editing'); let e = li.querySelector('.edit'); e.focus(); e.selectionStart = e.selectionEnd = e.value.length }"
 			hx-on:keydown="let e = event.target; if (e.classList.contains('edit') && (event.key == 'Enter' || event.key == 'Escape')) { event.preventDefault(); if (event.key == 'Escape') e.value = e.defaultValue; document.querySelector('.new-todo').focus() }"
 			hx-on:focusout="if (event.target.classList.contains('edit')) event.target.closest('li').classList.remove('editing')"
 		>
 			<header class="header">
 				<h1>todos</h1>
-				<form hx-post={ base + "/todos" } hx-sync="drop" hx-status:409="target:#todo-error swap:innerHTML" hx-on::before:request="this.elements.title.ariaBusy = 'true'" hx-on::finally:request="this.elements.title.ariaBusy = null; ctx.response?.status == 200 && this.reset()">
+				<form hx-post={ base + "/todos" } hx-sync="drop" hx-target="#todo-error" hx-swap="innerHTML" hx-on::before:request="this.elements.title.ariaBusy = 'true'" hx-on::finally:request="this.elements.title.ariaBusy = null; ctx.response?.status == 200 && this.reset()">
 					<input class="new-todo" name="title" placeholder="What needs to be done?" autofocus/>
 				</form>
 				<p id="todo-error" class="todo-error" role="status"></p>
@@ -133,17 +142,12 @@ templ Footer(base string, list []todos.Todo, oob bool) {
 	</footer>
 }
 
-// Changed is the answer to an action, list being the todos after it: the
-// main section, which the page morphs, then the footer, morphed out of
-// band.
+// Changed is the app, list being its todos: the main section, which the
+// page morphs, then the footer, morphed out of band. The stream sends it
+// on opening and after each change.
 templ Changed(base string, list []todos.Todo) {
 	@Main(base, list)
 	@Footer(base, list, true)
-}
-
-// ErrorCleared empties the error line out of band, keeping its node.
-templ ErrorCleared() {
-	<p id="todo-error" hx-swap-oob="innerHTML"></p>
 }
 
 // active returns how many todos of list are not completed.

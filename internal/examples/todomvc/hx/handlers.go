@@ -1,5 +1,5 @@
 // Package hx serves TodoMVC in htmx 4, with handlers written on the
-// standard library.
+// standard library and a small shared server-sent events writer.
 package hx
 
 import (
@@ -8,17 +8,22 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/a-h/templ"
 
 	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/todos"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/session"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/sse"
 )
 
 // New returns TodoMVC served at base, over store, which keeps each
 // session's list:
 //
 //   - GET / renders the page, every todo shown.
+//   - GET /stream sends a message of the app, as [Changed] renders it,
+//     then another each time the session's list changes, until the request
+//     ends or the store is closed. The page applies the route.
 //   - POST /todos adds a todo with the form field title.
 //   - POST /todos/{id}/completed and POST /todos/all/completed set todo id,
 //     or every todo, completed or not, as the query parameter completed
@@ -29,12 +34,12 @@ import (
 //   - DELETE /todos/{id} deletes todo id, and DELETE /todos/completed every
 //     completed todo.
 //
-// The answer to each action is the app after it, as [Changed] renders it,
-// every todo shown, the page applying its route; an add carried out also
-// empties the error line. An add of an empty title is answered 204 with no
-// body, and one to a full list 409 with the reason. An id not in the list
-// is answered 404, with the app as it stands. Malformed input is answered
-// 400, and anything asked of a closed store 503.
+// An add carried out is answered 200 with no body, which the page puts in
+// the error line, emptying it; an add to a full list 409 with the reason.
+// Every other action carried out, and an add of an empty title, is
+// answered 204 with no body: the stream brings the change. An id not in
+// the list is answered 404, with the app as it stands. Malformed input is
+// answered 400, and anything asked of a closed store 503.
 func New(base string, store *todos.Store) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +49,45 @@ func New(base string, store *todos.Store) http.Handler {
 			return
 		}
 		render(w, r, http.StatusOK, Page(base, list))
+	})
+	mux.HandleFunc("GET /stream", func(w http.ResponseWriter, r *http.Request) {
+		sess := session.From(r.Context())
+		changes, stop, err := store.Updates(sess)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		defer stop()
+		stream, err := sse.NewWriter(w, r)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		for {
+			list, err := store.List(sess)
+			if err != nil {
+				return
+			}
+			var b strings.Builder
+			if err := Changed(base, list).Render(r.Context(), &b); err != nil {
+				logStream(r, err)
+				return
+			}
+			// An unnamed message is morphed into the main section, the
+			// section that opened the stream naming it as the target.
+			if err := stream.Send(sse.Event{Data: b.String()}); err != nil {
+				logStream(r, err)
+				return
+			}
+			select {
+			case <-r.Context().Done():
+				return
+			case _, ok := <-changes:
+				if !ok {
+					return
+				}
+			}
+		}
 	})
 	mux.HandleFunc("POST /todos", func(w http.ResponseWriter, r *http.Request) {
 		title, ok := formTitle(w, r)
@@ -65,12 +109,9 @@ func New(base string, store *todos.Store) http.Handler {
 			fail(w, err)
 			return
 		}
-		list, err := store.List(sess)
-		if err != nil {
-			fail(w, err)
-			return
-		}
-		render(w, r, http.StatusOK, templ.Join(Changed(base, list), ErrorCleared()))
+		// An empty answer empties the error line; the stream brings the
+		// todo.
+		w.WriteHeader(http.StatusOK)
 	})
 	mux.HandleFunc("POST /todos/all/completed", func(w http.ResponseWriter, r *http.Request) {
 		if completed, ok := wanted(w, r); ok {
@@ -118,13 +159,15 @@ func New(base string, store *todos.Store) http.Handler {
 	return mux
 }
 
-// changed answers an action whose outcome is err with [Changed]. An id not
-// in the list is answered 404, with the app as it stands.
+// changed answers an action whose outcome is err: 204 with no body when the
+// list carried it out, and 404 with the app as it stands, as [Changed]
+// renders it, for an id not in the list.
 func changed(w http.ResponseWriter, r *http.Request, base string, store *todos.Store, sess session.ID, err error) {
-	status := http.StatusOK
-	if errors.Is(err, todos.ErrNotFound) {
-		status = http.StatusNotFound
-	} else if err != nil {
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case !errors.Is(err, todos.ErrNotFound):
 		fail(w, err)
 		return
 	}
@@ -133,7 +176,7 @@ func changed(w http.ResponseWriter, r *http.Request, base string, store *todos.S
 		fail(w, err)
 		return
 	}
-	render(w, r, status, Changed(base, list))
+	render(w, r, http.StatusNotFound, Changed(base, list))
 }
 
 // formTitle returns r's form field title, empty when there is none. When
@@ -200,5 +243,13 @@ func render(w http.ResponseWriter, r *http.Request, status int, c templ.Componen
 func write(w http.ResponseWriter, r *http.Request, s string) {
 	if _, err := w.Write([]byte(s)); err != nil && r.Context().Err() == nil {
 		log.Printf("todomvc htmx %s: %v", r.URL.Path, err)
+	}
+}
+
+// logStream logs err, a failure to write to r's event stream, unless err is
+// nil or r's context is done: a client that has gone is no failure.
+func logStream(r *http.Request, err error) {
+	if err != nil && r.Context().Err() == nil {
+		log.Printf("todomvc htmx %s: stream: %v", r.URL.Path, err)
 	}
 }

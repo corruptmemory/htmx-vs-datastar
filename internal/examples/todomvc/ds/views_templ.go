@@ -22,14 +22,14 @@ import (
 // _filter, the URL's hash, which follows each hashchange; the page applies
 // it in the browser, as the section's attribute data-route, by which the
 // style sheet hides the items the route does not show, and as the class
-// selected on the route's link. The page keeps a stream open at base +
-// "/stream", whose patches replace the app. The new-todo field's text is
-// the local signal _title. Enter in the field posts it as the signal title
-// to base + "/todos", unless an add is still in flight, while the local
-// signal _adding is true and the field is aria-busy. A double-click on a
-// todo's label opens its edit field, focused with the caret at its end.
-// Enter ends the edit, keeping the text, and Escape puts the title back;
-// either moves focus to the new-todo field.
+// selected on the route's link, All's when the app does not route the hash.
+// The page keeps a stream open at base + "/stream", whose patches replace
+// the app. The new-todo field's text is the local signal _title. Enter in
+// the field posts it as the signal title to base + "/todos", unless an add
+// is still in flight, while the local signal _adding is true and the field
+// is aria-busy. A double-click on a todo's label opens its edit field,
+// focused with the caret at its end. Enter ends the edit, keeping the text,
+// and Escape puts the title back; either moves focus to the new-todo field.
 func Page(base string, list []todos.Todo) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -59,7 +59,7 @@ func Page(base string, list []todos.Todo) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<link rel=\"stylesheet\" href=\"/static/vendor/todomvc/index.css\">  <section class=\"todoapp todo-page\" data-signals=\"{_editing: '', _error: '', _filter: location.hash}\" data-on:hashchange__window=\"$_filter = location.hash\" data-attr:data-route=\"$_filter\" data-effect=\"for (const a of el.querySelectorAll('.filters a')) a.classList.toggle('selected', a.hash == ($_filter || '#/'))\" data-init=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<link rel=\"stylesheet\" href=\"/static/vendor/todomvc/index.css\">  <section class=\"todoapp todo-page\" data-signals=\"{_editing: '', _error: '', _filter: location.hash}\" data-on:hashchange__window=\"$_filter = location.hash\" data-attr:data-route=\"$_filter\" data-effect=\"const f = ['#/active', '#/completed'].includes($_filter) ? $_filter : '#/'; for (const a of el.querySelectorAll('.filters a')) a.classList.toggle('selected', a.hash == f)\" data-init=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

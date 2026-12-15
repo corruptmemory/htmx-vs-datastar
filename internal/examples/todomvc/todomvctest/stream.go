@@ -12,9 +12,9 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/sse/ssetest"
 )
 
-// CheckStream checks a Datastar column's stream: it opens with the app,
-// every todo shown, sends the app again after each change to the session's
-// list and after nothing else, and ends only when its request does.
+// CheckStream checks c's stream: it opens with the app, every todo shown,
+// sends the app again after each change to the session's list and after
+// nothing else, and ends only when its request does.
 func CheckStream(t *testing.T, c Column) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
@@ -23,18 +23,18 @@ func CheckStream(t *testing.T, c Column) {
 		Start(t, store, SessA)
 		h := c.New(c.Base, store)
 
-		s := OpenStream(t, h, SessA, StreamRequest())
+		s := OpenStream(t, h, SessA, c.Stream())
 		if ct := s.Recorder().Header().Get("Content-Type"); ct != "text/event-stream" {
 			t.Errorf("stream answered %q, want text/event-stream", ct)
 		}
 		milk, bread, eggs := Todo{1, "Milk", false}, Todo{2, "Bread", false}, Todo{3, "Eggs", false}
 		check := func(when string, n int, want []Todo) {
 			t.Helper()
-			events := s.Events(t)
-			if len(events) != n {
-				t.Fatalf("%s: stream sent %d events, want %d", when, len(events), n)
+			msgs := c.Read(s, t)
+			if len(msgs) != n {
+				t.Fatalf("%s: stream sent %d messages, want %d", when, len(msgs), n)
 			}
-			if app := ParseApp(t, events[n-1]); !Equal(app.Main.Todos, want) || app.Footer.Selected != "#/" {
+			if app := ParseApp(t, msgs[n-1]); !Equal(app.Main.Todos, want) || app.Footer.Selected != "#/" {
 				t.Errorf("%s: stream shows %v, %s selected, want %v, #/ selected", when, app.Main.Todos, app.Footer.Selected, want)
 			}
 		}
@@ -66,10 +66,10 @@ func CheckStream(t *testing.T, c Column) {
 	})
 }
 
-// CheckStreamFailure breaks a Datastar column's stream at its first event,
-// and at its second, sent for a change made a second after the stream
-// opened: each time one log line names the example, the column and the
-// path, and none when the client has gone.
+// CheckStreamFailure breaks c's stream at its first event, and at its
+// second, sent for a change made a second after the stream opened: each
+// time one log line names the example, the column and the path, and none
+// when the client has gone.
 func CheckStreamFailure(t *testing.T, c Column) {
 	t.Helper()
 	for _, sent := range []int{0, 1} {
@@ -86,20 +86,20 @@ func CheckStreamFailure(t *testing.T, c Column) {
 					})
 				}
 				ssetest.CheckStreamFailureAfter(t, c.New(c.Base, store), sent, func(ctx context.Context) *http.Request {
-					return In(SessA, StreamRequest().WithContext(ctx))
+					return In(SessA, c.Stream().WithContext(ctx))
 				}, "todomvc", c.Name, "/stream")
 			})
 		})
 	}
 }
 
-// CheckClosedWhileStreaming closes the store while a Datastar column's
-// stream is open: the stream ends by itself.
+// CheckClosedWhileStreaming closes the store while c's stream is open: the
+// stream ends by itself.
 func CheckClosedWhileStreaming(t *testing.T, c Column) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		store := todos.New()
-		s := OpenStream(t, c.New(c.Base, store), SessA, StreamRequest())
+		s := OpenStream(t, c.New(c.Base, store), SessA, c.Stream())
 		store.Close()
 		synctest.Wait()
 		if !s.Ended() {

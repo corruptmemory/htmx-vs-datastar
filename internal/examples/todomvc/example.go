@@ -62,7 +62,7 @@ func New() lab.Example {
 			lab.HTMX: {
 				Handler: hx.New(base(lab.HTMX), stores[lab.HTMX]),
 				State:   stores[lab.HTMX],
-				Sources: lab.MustSources(lab.Package{FS: hx.Files, Dir: dir + "hx"}),
+				Sources: lab.MustSources(lab.Package{FS: hx.Files, Dir: dir + "hx"}, sseLib),
 				Domain:  domainDirs,
 			},
 		},
