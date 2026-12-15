@@ -1,0 +1,92 @@
+package ds
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/firehose"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the fire hose at base for a session whose status is s and whose
+// current table is t: the rate choice, "Updates a second", with s's rate
+// selected, Start and Stop, the status line, a live region, and the table.
+// Choosing a rate posts it, as the payload {"rate": …}, to base + "/rate";
+// Start and Stop post to base + "/start" and base + "/stop". Each answer
+// puts the session's new status in the status line, and each control is
+// aria-busy while its request is in flight. When the page loads it opens
+// the update stream at base + "/updates", each of whose patches replaces
+// the table, and keeps it open for as long as the page is shown.
+templ Page(base string, s firehose.Status, t firehose.Table) {
+	@lab.DatastarPage("Fire hose") {
+		<main class="hose-page">
+			// Each control's local signal is true while its request is in
+			// flight.
+			<div class="hose-controls">
+				<label>Updates a second <select data-indicator:_rate data-attr:aria-busy="$_rate && 'true'" data-on:change={ fmt.Sprintf("@post('%s/rate', {payload: {rate: +el.value}})", base) }>
+					for _, r := range firehose.Rates {
+						<option selected?={ r == s.Rate }>{ strconv.Itoa(r) }</option>
+					}
+				</select></label>
+				<button class="button" data-indicator:_start data-attr:aria-busy="$_start && 'true'" data-on:click={ fmt.Sprintf("@post('%s/start')", base) }>Start</button>
+				<button class="button" data-indicator:_stop data-attr:aria-busy="$_stop && 'true'" data-on:click={ fmt.Sprintf("@post('%s/stop')", base) }>Stop</button>
+			</div>
+			<p id="status" role="status">
+				@Status(s)
+			</p>
+			// A live stream: reconnect after a clean end too, never give up,
+			// and wait at most 5s between attempts.
+			<section data-init={ fmt.Sprintf("@get('%s/updates', {retry: 'always', retryMaxCount: Infinity, retryMaxWait: 5000})", base) }>
+				@Table(t)
+			</section>
+		</main>
+	}
+}
+
+// Status is the status line's text for s: "Running at 10 a second." while
+// s is running, and "Stopped." otherwise.
+templ Status(s firehose.Status) {
+	if s.Running {
+		Running at { strconv.Itoa(s.Rate) } a second.
+	} else {
+		Stopped.
+	}
+}
+
+// Table is t: a table whose id, "hose", is what a patch matches it by,
+// captioned "Update" and t's update number, with a header row naming the
+// columns A to J and a row for each of t's rows, "Row 1" to "Row 50", each
+// number grouped by commas.
+templ Table(t firehose.Table) {
+	<table id="hose">
+		<caption>Update { group(t.Update) }</caption>
+		<thead>
+			<tr>
+				<td></td>
+				for c := range firehose.Cols {
+					<th>{ string(rune('A' + c)) }</th>
+				}
+			</tr>
+		</thead>
+		<tbody>
+			for r, row := range t.Cells {
+				<tr>
+					<th>Row { strconv.Itoa(r + 1) }</th>
+					for _, v := range row {
+						<td>{ group(v) }</td>
+					}
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+// group writes n, which must not be negative, with its thousands grouped
+// by commas: 1234 becomes "1,234".
+func group(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}

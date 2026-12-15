@@ -720,3 +720,55 @@
 .todo-page[data-route="#/completed"] .todo-list li:not(.completed) {
   display: none;
 }
+
+/* The fire hose: its controls on one line, the status line under them, and
+   a compact table of right-aligned figures that scrolls sideways in a
+   narrow pane. A control is dimmed while its request is in flight: htmx
+   gives it the htmx-request class, and the Datastar page sets aria-busy. */
+.hose-page {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.hose-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.hose-controls :is(.htmx-request, [aria-busy="true"]) {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.hose-page > p {
+  margin: 0;
+}
+
+.hose-page section {
+  overflow-x: auto;
+}
+
+.hose-page table {
+  border-collapse: collapse;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.hose-page caption {
+  padding-bottom: var(--space-1);
+  text-align: left;
+  font-weight: 600;
+}
+
+.hose-page :is(th, td) {
+  padding: 0 var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+
+.hose-page td {
+  text-align: right;
+}

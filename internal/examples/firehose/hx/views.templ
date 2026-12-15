@@ -1,0 +1,95 @@
+package hx
+
+import (
+	"strconv"
+
+	"github.com/corruptmemory/htmx-vs-datastar/internal/domain/firehose"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/lab"
+)
+
+// Page is the fire hose at base for a session whose status is s and whose
+// current table is t: the rate choice, "Updates a second", with s's rate
+// selected, Start and Stop, the status line, a live region, and the table.
+// Choosing a rate posts its field, rate, to base + "/rate", aborting a
+// change still in flight; Start and Stop post to base + "/start" and
+// base + "/stop". Each answer is the session's new status, which the page
+// swaps into the status line, and htmx gives each control its request
+// class while its request is in flight. On load
+// the page opens the update stream at base + "/updates" and keeps it open,
+// asking again a second after a first connection that fails. Each message
+// is a whole table, which the page morphs into the table.
+templ Page(base string, s firehose.Status, t firehose.Table) {
+	@lab.HTMXPage("Fire hose", []string{"hx-sse"}) {
+		<main class="hose-page">
+			<div class="hose-controls" hx-target:inherited="#status">
+				// A new choice aborts the change still in flight, so the last
+				// choice made is the one the server keeps.
+				<label>Updates a second <select name="rate" hx-post={ base + "/rate" } hx-sync="this:replace">
+					for _, r := range firehose.Rates {
+						<option selected?={ r == s.Rate }>{ strconv.Itoa(r) }</option>
+					}
+				</select></label>
+				<button class="button" hx-post={ base + "/start" }>Start</button>
+				<button class="button" hx-post={ base + "/stop" }>Stop</button>
+			</div>
+			<p id="status" role="status">
+				@Status(s)
+			</p>
+			// The section opens the event stream, whose messages are morphed
+			// into the table. A first connection that fails is not retried by
+			// hx-sse, so a network error connects again after 1s; while a
+			// stream exists that does nothing.
+			<section hx-sse:connect={ base + "/updates" } hx-trigger="load, htmx:error delay:1s" hx-target="#hose" hx-swap="outerMorph">
+				@Table(t)
+			</section>
+		</main>
+	}
+}
+
+// Status is the status line's text for s: "Running at 10 a second." while
+// s is running, and "Stopped." otherwise.
+templ Status(s firehose.Status) {
+	if s.Running {
+		Running at { strconv.Itoa(s.Rate) } a second.
+	} else {
+		Stopped.
+	}
+}
+
+// Table is t: a table whose id, "hose", is what the page morphs each
+// message into, captioned "Update" and t's update number, with a header row
+// naming the columns A to J and a row for each of t's rows, "Row 1" to
+// "Row 50", each number grouped by commas.
+templ Table(t firehose.Table) {
+	<table id="hose">
+		<caption>Update { group(t.Update) }</caption>
+		<thead>
+			<tr>
+				<td></td>
+				for c := range firehose.Cols {
+					<th>{ string(rune('A' + c)) }</th>
+				}
+			</tr>
+		</thead>
+		<tbody>
+			for r, row := range t.Cells {
+				<tr>
+					<th>Row { strconv.Itoa(r + 1) }</th>
+					for _, v := range row {
+						<td>{ group(v) }</td>
+					}
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+// group writes n, which must not be negative, with its thousands grouped
+// by commas: 1234 becomes "1,234".
+func group(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}

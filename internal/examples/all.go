@@ -10,6 +10,7 @@ import (
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/busyform"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/chart"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/dashboard"
+	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/firehose"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/livelist"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/longjob"
 	"github.com/corruptmemory/htmx-vs-datastar/internal/examples/scrolltabs"
@@ -46,5 +47,6 @@ func All(d Deps) []lab.Example {
 		scrolltabs.New(cat),
 		livelist.New(),
 		todomvc.New(),
+		firehose.New(d.Clock, d.Seed),
 	}
 }
